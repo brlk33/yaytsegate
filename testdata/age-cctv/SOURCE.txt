@@ -1,0 +1,4 @@
+age test vectors from https://github.com/C2SP/CCTV/tree/main/age/testdata
+commit b88c4b206254ac543df240097e0f1fcc6a664821 (copied 2026-12-09)
+License: Zero-Clause BSD / CC0 1.0 / Unlicense, at your choice. Copyright (c) 2022 The age Authors.
+Used only by test_age_vectors.py; not part of the installer.

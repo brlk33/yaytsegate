@@ -1,0 +1,747 @@
+"""Windows Firewall rules that keep rule apps from reaching the internet past the gate, and the system-wide
+kill switch.
+
+Each app with a rule gets one outbound Block rule for every address except loopback, so it can
+only talk to the local gate or proxy. Setup registers an elevated helper task once (one UAC
+prompt); afterwards the app asks that task to resync the rules without prompting again.
+
+The system-wide kill switch ("Без VPN — без интернета" for every program) is the firewall's own default:
+outbound traffic is blocked for every program, and only the VPN app's executables, Yaytsegate's core,
+Windows' DNS and DHCP, the local network and a VPN (TUN) adapter are allowed. It lives in Windows Firewall,
+so it works from boot, before any window or the core starts, and it holds when the VPN or Yaytsegate
+crashes (it fails closed). The previous default is saved and put back when the switch is turned off.
+The helper is the only thing with administrator rights, and it runs one fixed script that only reads two
+lists (programs to block, the kill-switch settings) and checks every path against a strict pattern.
+"""
+import base64
+import json
+import os
+from pathlib import Path
+import sys
+import time
+
+import automatic
+import gate
+from i18n import tr
+import integration
+import product
+
+GROUP = product.APP_ID + " strict"
+HELPER = product.APP_ID + " Firewall"
+WANTED = gate.ENV / "firewall-programs.json"
+BLOCKED = gate.ENV / "network-blocked.json"  # apps the user cut off from the network
+RESULT = gate.ENV / "firewall-result.txt"
+KILL = gate.ENV / "kill-switch.json"             # {"on": bool, "allow": [exe, ...], "lan": bool}
+KILL_PREVIOUS = gate.ENV / "kill-switch-previous.json"  # the firewall defaults before the switch
+KILL_GROUP = product.APP_ID + " kill switch"
+TUN_PATTERN = "Wintun|WireGuard|TAP-Windows|sing-?box|Hiddify|Clash|Mihomo|xray|v2ray|OpenVPN|tun"
+LAN = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fe80::/10", "fc00::/7",
+       "224.0.0.0/4", "255.255.255.255")
+EXE_PATTERN = r"^[A-Za-z]:\\[^*?\"<>|]+\.exe$"
+REMOTE = ("0.0.0.0-126.255.255.255", "128.0.0.0-255.255.255.255",
+          "::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff")
+
+
+# Rules are applied by difference, never "delete the group, then build it again" (that left the protected
+# apps with a direct way out and the VPN without its allows for seconds on every sync). Each rule carries a
+# key of its own parameters in its Description: a rule that is already there with the same key stays
+# untouched, new ones are added first and only then the ones nobody wants any more are removed. If an
+# addition fails, nothing is removed: the last working set stays in force. Only rules of our own groups are
+# ever touched.
+#
+# YgApply is the whole helper: the elevated task runs it with this user's files, and the Start menu recovery
+# (recovery.ps1, no window, tray or core needed) runs the very same function.
+TUN_GROUP = "YaytsegateTunSwitch"
+TUN_PREVIOUS = gate.ENV / "tun-switch-previous.json"   # the profiles before a TUN switch closed the firewall
+REQUEST = gate.ENV / "firewall-request.txt"            # the id of the latest request; the result echoes it
+
+SYNC_CONSTANTS = (
+    f"$YgApp={integration.literal(product.APP_ID)}; $YgExe={integration.literal(EXE_PATTERN)}; "
+    f"$YgTun={integration.literal(TUN_PATTERN)}; "
+    "$YgLan=@(" + ",".join(integration.literal(item) for item in LAN) + "); "
+    "$YgRemote=@(" + ",".join(integration.literal(item) for item in REMOTE) + "); "
+)
+
+SYNC_FUNCTIONS = SYNC_CONSTANTS + r"""
+function YgKey($s){
+ $parts=foreach($name in ($s.Keys | Sort-Object)){ $name+'='+((@($s[$name]) | ForEach-Object { [string]$_ }) -join ',') };
+ $bytes=[Text.Encoding]::UTF8.GetBytes(($parts -join ';'));
+ $hash=[Security.Cryptography.SHA256]::Create().ComputeHash($bytes);
+ 'yg1:'+(($hash[0..11] | ForEach-Object { $_.ToString('x2') }) -join '')
+}
+function YgSync($g, $specs){
+ $have=@{}; foreach($r in @(Get-NetFirewallRule -Group $g -ErrorAction SilentlyContinue)){ $have[[string]$r.Name]=[string]$r.Description };
+ $want=@{}; foreach($s in @($specs)){ $want[(YgKey $s)]=$s };
+ $kept=@{}; foreach($name in @($have.Keys)){ $key=$have[$name]; if($want.ContainsKey($key) -and -not $kept.ContainsKey($key)){ $kept[$key]=$name } };
+ foreach($key in @($want.Keys)){ if(-not $kept.ContainsKey($key)){ $s=$want[$key];
+  try { New-NetFirewallRule @s -Group $g -Description $key -Direction Outbound -Profile Any -ErrorAction Stop | Out-Null; $script:ygchanged++ }
+  catch {
+   # an adapter Windows lists but won't take in a rule (hidden, gone a moment ago) is skipped; any other
+   # failure stops here, before anything is removed
+   if($s.ContainsKey('InterfaceAlias') -and $s.Action -eq 'Allow'){ $script:ygskipped++ }
+   elseif($s.ContainsKey('InterfaceAlias')){ $s.Remove('InterfaceAlias'); New-NetFirewallRule @s -Group $g -Description $key -Direction Outbound -Profile Any -ErrorAction Stop | Out-Null; $script:ygchanged++ }
+   else { throw }
+  } } };
+ $keep=@($kept.Values);
+ foreach($name in @($have.Keys)){ if($keep -notcontains $name){ Remove-NetFirewallRule -Name $name -ErrorAction SilentlyContinue; $script:ygchanged++ } }
+}
+$script:ygchanged=0; $script:ygdamaged=@(); $script:ygskipped=0;
+function YgRead($path){
+ if(-not (Test-Path -LiteralPath $path)){ return $null }
+ try { return (Get-Content -Raw -LiteralPath $path -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop) }
+ catch { $script:ygdamaged+=[IO.Path]::GetFileName($path); return $null }
+}
+function YgProfiles($store){
+ @(Get-NetFirewallProfile -PolicyStore $store | ForEach-Object { [ordered]@{name=[string]$_.Name; enabled=[string]$_.Enabled; outbound=[string]$_.DefaultOutboundAction} })
+}
+function YgBlocked(){ @(Get-NetFirewallProfile -PolicyStore PersistentStore | Where-Object { [string]$_.DefaultOutboundAction -eq 'Block' }).Count -gt 0 }
+function YgValidProfiles($items, $withEnabled){
+ $ok=@($items | Where-Object { $_ -and ($_.name -in 'Domain','Private','Public') -and ($_.action -in 'Allow','Block','NotConfigured') -and
+  ((-not $withEnabled) -or ($_.enabled -in 'True','False','NotConfigured')) });
+ if($ok.Count -ge 1 -and $ok.Count -eq @($items | Where-Object { $_ }).Count){ return ,$ok } return $null
+}
+function YgSavePrevious($prev, $tungroup){
+ if(Test-Path -LiteralPath $prev){ return }
+ # a Block left by a cut-off TUN switch is not the user's own default: never save it as "previous"
+ $tunleft=@(Get-NetFirewallRule -Group $tungroup -ErrorAction SilentlyContinue).Count -gt 0;
+ @(Get-NetFirewallProfile -PolicyStore PersistentStore | ForEach-Object { $a=[string]$_.DefaultOutboundAction;
+   if($tunleft -and $a -eq 'Block'){ $a='NotConfigured' }; @{name=[string]$_.Name; action=$a} }) | ConvertTo-Json | Set-Content -LiteralPath $prev -Encoding UTF8
+}
+function YgRestorePrevious($prev){
+ if(-not (Test-Path -LiteralPath $prev)){ return 'none' }
+ $items=YgValidProfiles @(YgRead $prev) $false;
+ if(-not $items){ return 'damaged' }
+ # only where our Block still stands: a value Windows, an administrator or another program set since then stays
+ foreach($e in $items){ $now=[string](Get-NetFirewallProfile -PolicyStore PersistentStore -Name $e.name).DefaultOutboundAction;
+  if($now -eq 'Block'){ Set-NetFirewallProfile -Name $e.name -DefaultOutboundAction $e.action } };
+ Remove-Item -LiteralPath $prev -Force -ErrorAction SilentlyContinue; return 'restored'
+}
+function YgTunLeftover($tunfile, $tungroup, $minAge){
+ # the temporary Block of an interrupted "turn on TUN": put back what that switch saved before closing
+ $rules=@(Get-NetFirewallRule -Group $tungroup -ErrorAction SilentlyContinue); $has=Test-Path -LiteralPath $tunfile;
+ if(-not $rules.Count -and -not $has){ return 'none' }
+ if($has -and (((Get-Date)-(Get-Item -LiteralPath $tunfile).LastWriteTime).TotalSeconds -lt $minAge)){ return 'running' }
+ if(-not $has){ return 'unknown' }
+ $items=YgValidProfiles @(YgRead $tunfile) $true;
+ if(-not $items){ return 'damaged' }
+ if($rules.Count){
+  foreach($e in $items){ Set-NetFirewallProfile -Name $e.name -Enabled $e.enabled -DefaultOutboundAction $e.action -ErrorAction Stop }
+ }
+ YgCheckProfiles $items
+ $rules | Remove-NetFirewallRule -ErrorAction Stop
+ if(Get-NetFirewallRule -ErrorAction Stop | Where-Object { $_.Group -eq $tungroup }){ throw 'TUN rules' }
+ Remove-Item -LiteralPath $tunfile -Force -ErrorAction Stop; return 'restored'
+}
+function YgKillSpecs($k){
+ $specs=@(); $m=0; $t=0;
+ foreach($x in @($k.allow)){ if(($x -is [string]) -and ($x -match $YgExe) -and (Test-Path -LiteralPath $x)){
+  $specs+=@{DisplayName=($YgApp+' VPN: '+[IO.Path]::GetFileNameWithoutExtension($x)); Action='Allow'; Program=$x}; $m++ } };
+ $specs+=@{DisplayName=($YgApp+': DNS'); Action='Allow'; Service='Dnscache'; Protocol='UDP'; RemotePort='53'};
+ $specs+=@{DisplayName=($YgApp+': DNS TCP'); Action='Allow'; Service='Dnscache'; Protocol='TCP'; RemotePort='53'};
+ $specs+=@{DisplayName=($YgApp+': DHCP'); Action='Allow'; Service='Dhcp'; Protocol='UDP'; RemotePort='67'};
+ $specs+=@{DisplayName=($YgApp+': DHCPv6'); Action='Allow'; Service='Dhcp'; Protocol='UDP'; RemotePort='547'};
+ if($k.lan -ne $false){ $specs+=@{DisplayName=($YgApp+': local network'); Action='Allow'; RemoteAddress=$YgLan} };
+ foreach($a in @(Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { ($_.InterfaceDescription -match $YgTun) -or ($_.Name -match $YgTun) })){
+  $specs+=@{DisplayName=($YgApp+' VPN adapter: '+$a.Name); Action='Allow'; InterfaceAlias=[string]$a.Name}; $t++ };
+ return @{specs=$specs; m=$m; t=$t}
+}
+function YgConflicts($own){
+ # rules of others that let every program out to every address: they beat a Block default, so the block
+ # would only look on. They are reported, never changed.
+ $rules=@(Get-NetFirewallRule -PolicyStore ActiveStore -Direction Outbound -Action Allow -Enabled True -ErrorAction SilentlyContinue |
+   Where-Object { $own -notcontains [string]$_.Group });
+ if(-not $rules.Count){ return @() }
+ $app=@{}; foreach($f in @(Get-NetFirewallApplicationFilter -PolicyStore ActiveStore -ErrorAction SilentlyContinue)){ $app[[string]$f.InstanceID]=$f };
+ $svc=@{}; foreach($f in @(Get-NetFirewallServiceFilter -PolicyStore ActiveStore -ErrorAction SilentlyContinue)){ $svc[[string]$f.InstanceID]=[string]$f.Service };
+ $adr=@{}; foreach($f in @(Get-NetFirewallAddressFilter -PolicyStore ActiveStore -ErrorAction SilentlyContinue)){ $adr[[string]$f.InstanceID]=(@($f.RemoteAddress) -join ',') };
+ return @($rules | Where-Object { $id=[string]$_.InstanceID; $a=$app[$id];
+   $a -and ([string]$a.Program -eq 'Any') -and (-not [string]$a.Package) -and (-not [string]$_.Owner) -and
+   ($svc[$id] -eq 'Any') -and ($adr[$id] -eq 'Any') } | ForEach-Object { [string]$_.DisplayName } | Sort-Object -Unique)
+}
+function YgApply($p, $tunAge){
+ # one at a time: the helper task and the Start menu recovery never change the rules together
+ $lock=New-Object Threading.Mutex($false, 'Global\Yaytsegate.FirewallApply'); $locked=$false;
+ try { $locked=$lock.WaitOne(90000) } catch [Threading.AbandonedMutexException] { $locked=$true }
+ try { return (YgApplyNow $p $tunAge) } finally { if($locked){ $lock.ReleaseMutex() }; $lock.Dispose() }
+}
+function YgApplyNow($p, $tunAge){
+ if($tunAge -eq $null){ $tunAge=180 }
+ $step='start';
+ $script:ygdamaged=@(); $req=[int64]0;
+ try { if(Test-Path -LiteralPath $p.request){ $req=[int64]((Get-Content -Raw -LiteralPath $p.request).Trim()) } } catch { }
+ $res=[ordered]@{format=2; id=$req; ok=$false; blocked=0; allowed=0; adapters=0; kill='off'; previous=''; tun=''; vpn='';
+                 conflicts=@(); profiles=@(); damaged=@(); error=''};
+ try {
+  $w=YgRead $p.wanted; $list=@(); if($w){ $list=@($w | ForEach-Object { $_ }) };
+  # with a VPN TUN adapter up, the TUN is the VPN: the apps are closed on the real adapters only, so they still
+  # go online through the TUN (blocking every adapter cut them off completely)
+  $tunUp=@(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { ($_.Status -eq 'Up') -and (($_.InterfaceDescription -match $YgTun) -or ($_.Name -match $YgTun)) }).Count -gt 0;
+  $real=@(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { -not (($_.InterfaceDescription -match $YgTun) -or ($_.Name -match $YgTun)) } | ForEach-Object { [string]$_.Name } | Sort-Object);
+  $bspecs=@(); foreach($x in $list){ if(($x -is [string]) -and ($x -match $YgExe)){
+   $b=@{DisplayName=($YgApp+': '+[IO.Path]::GetFileNameWithoutExtension($x)); Action='Block'; Program=$x; RemoteAddress=$YgRemote};
+   if($tunUp -and $real.Count){ $b.InterfaceAlias=$real };
+   $bspecs+=$b } };
+  $step='apps'; YgSync $p.group $bspecs; $res.blocked=$bspecs.Count;
+  $step='tun';
+  $vpnAge=$tunAge
+  if($p.vpnnow -and (Test-Path -LiteralPath $p.vpnnow)){ $vpnAge=0; Remove-Item -LiteralPath $p.vpnnow -Force -ErrorAction SilentlyContinue }
+  # Hold the same lock as setup before touching either half of an interrupted switch.
+  $guard=$null
+  if($p.vpnrb -and (Test-Path -LiteralPath (Join-Path $p.vpnrb 'pending.json'))){
+   try { $guard=[IO.File]::Open((Join-Path $p.vpnrb 'setup.lock'),'OpenOrCreate','ReadWrite','None') }
+   catch { $res.vpn='running'; $res.tun='running' }
+  }
+  if(-not $res.vpn){
+   try {
+    $res.tun=YgTunLeftover $p.tunfile $p.tungroup $vpnAge
+    $step='vpn'
+    if($guard){ $res.vpn=YgVpnLeftover $p.vpnrb $p.vpntask $vpnAge $res.tun } else { $res.vpn='none' }
+   } finally { if($guard){ $guard.Dispose() } }
+  }
+  # the user's intent is read now, from both files: an older request computed before "Restore internet"
+  # can never put the block back
+  $k=YgRead $p.kill; $s=YgRead $p.strict;
+  $want=[bool]($k -and ($k.on -eq $true) -and $s -and ($s.enabled -eq $true) -and ($s.kill_all -eq $true) -and ($s.kill_firewall -eq $true));
+  $step='kill';
+  if($want){
+   YgSavePrevious $p.previous $p.tungroup; $ks=YgKillSpecs $k;
+   YgSync $p.kgroup $ks.specs;   # the allows are in force before the default turns to Block
+   Set-NetFirewallProfile -Profile Domain,Private,Public -DefaultOutboundAction Block;
+   $res.allowed=$ks.m; $res.adapters=$ks.t; $res.kill='on';
+   $res.conflicts=@(YgConflicts @($p.group, $p.kgroup, $p.tungroup))
+  } else {
+   # the user's default comes back first, the allows go only after it: never Block without them
+   $res.previous=YgRestorePrevious $p.previous;
+   if((YgBlocked) -and @(Get-NetFirewallRule -Group $p.kgroup -ErrorAction SilentlyContinue).Count){ $res.kill='stuck' }
+   else { YgSync $p.kgroup @() }
+  }
+  $res.profiles=@(YgProfiles ActiveStore); $res.ok=$true
+ } catch {
+  $why=[string]$_.Exception.Message; if(-not $why){ $why=[string]$_.FullyQualifiedErrorId }; if(-not $why){ $why='unknown' }
+  $res.error=$step+': '+$why }
+ $res.skipped=$script:ygskipped;
+ $res.damaged=@($script:ygdamaged);
+ $res | ConvertTo-Json -Depth 4 -Compress | Set-Content -LiteralPath $p.result -Encoding UTF8;
+ return $res
+}
+"""
+
+
+import v2rayn_setup as _v2rayn_setup   # noqa: E402  (its rollback is part of the helper's script)
+SYNC_FUNCTIONS = SYNC_FUNCTIONS + _v2rayn_setup.ROLLBACK_FUNCTIONS
+
+
+def helper_paths(env=None):
+    """The files YgApply works with, as a PowerShell hashtable. `env` is the data folder as PowerShell code
+    (recovery.ps1 finds it at run time); by default the literal folder of this user."""
+    files = {"wanted": WANTED, "kill": KILL, "previous": KILL_PREVIOUS, "result": RESULT, "request": REQUEST,
+             "tunfile": TUN_PREVIOUS, "strict": gate.ENV / "strict.json"}
+    groups = {"group": GROUP, "kgroup": KILL_GROUP, "tungroup": TUN_GROUP,
+              "vpnrb": str(_v2rayn_setup.ROLLBACK), "vpntask": _v2rayn_setup.TASK,
+              "vpnnow": str(_v2rayn_setup.BACK_NOW)}
+    parts = [f"{key}={integration.literal(value)}" for key, value in groups.items()]
+    for key, path in files.items():
+        parts.append(f"{key}={integration.literal(path)}" if env is None
+                     else f"{key}=(Join-Path {env} {integration.literal(Path(path).name)})")
+    return "@{" + "; ".join(parts) + "}"
+
+
+def sync_script():
+    """PowerShell run elevated: bring only this app's rule groups in line with the lists, then report what
+    Windows really has in force (the active store, so a group policy that overrides us is seen)."""
+    import admin_ops
+    import policy_sync
+    import system_block
+    return (
+        policy_sync.script() + admin_ops.script() + system_block.script() +
+        "$ErrorActionPreference='Stop'; " + SYNC_FUNCTIONS +
+        f"$r=YgApply {helper_paths()}; if(-not $r.ok){{ exit 1 }}"
+    )
+
+
+RECOVERY_BODY = Path(__file__).with_name("recovery_body.ps1")
+
+
+def recovery_script(body=None):
+    """recovery.ps1 shipped next to the app (Start menu → Network recovery): the same YgApply as the helper,
+    with the data folder found at run time."""
+    body = RECOVERY_BODY.read_text(encoding="utf-8") if body is None else body
+    marker = "# @@FUNCTIONS@@"
+    assert body.count(marker) == 1
+    return body.replace(marker, SYNC_FUNCTIONS + "\n$P=" + helper_paths(env="$Data") + "\n")
+
+
+def hidden_host():
+    """conhost --headless runs PowerShell without the console window that otherwise flashes for a moment."""
+    host = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "conhost.exe"
+    try:
+        build = sys.getwindowsversion().build
+    except AttributeError:
+        build = 0
+    return host if host.is_file() and build >= 18362 else None
+
+
+def packed(code):
+    """Long code as a small self-unpacking command: the script stays inline in the task (an elevated task
+    never runs a file a user could change), and still fits Windows' 32 767-character command line.
+    gzip without a timestamp, so the same code always gives the same arguments."""
+    import gzip
+    data = base64.b64encode(gzip.compress(code.encode("utf-8"), mtime=0)).decode("ascii")
+    return ("$s=New-Object IO.MemoryStream(,[Convert]::FromBase64String('" + data + "')); "
+            "$z=New-Object IO.Compression.GZipStream($s,[IO.Compression.CompressionMode]::Decompress); "
+            "$c=(New-Object IO.StreamReader($z,[Text.Encoding]::UTF8)).ReadToEnd(); "
+            "& ([ScriptBlock]::Create($c))")
+
+
+def launch(code):
+    """(program, arguments) that run this PowerShell code without a window."""
+    if len(code) > 6000:
+        code = packed(code)
+    arguments = f"-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand {encoded(code)}"
+    host = hidden_host()
+    if host:
+        return str(host), f'--headless "{integration.PS}" {arguments}'
+    return str(integration.PS), arguments
+
+
+def current_user():
+    """DOMAIN\\user of the person at the keyboard. An elevated PowerShell may run as another (admin) account,
+    so the name is taken here, before elevation."""
+    domain, user = os.environ.get("USERDOMAIN", ""), os.environ.get("USERNAME", "")
+    return f"{domain}\\{user}" if domain and user else user
+
+
+def encoded(code):
+    return base64.b64encode(code.encode("utf-16-le")).decode("ascii")
+
+
+ELEVATED_TIMEOUT = 300   # the v2rayN setup waits up to a minute for TUN and then puts everything back
+
+
+def elevated(code, stage):
+    """Run PowerShell code with administrator rights: one UAC prompt.
+    The code is passed as a file: encoded twice it would not fit on a command line. Waits for the step to end
+    (up to ELEVATED_TIMEOUT): reading its result while it still works would judge a half-done step."""
+    import tempfile
+    folder = Path(tempfile.mkdtemp(prefix="yg-admin-"))
+    script = folder / "run.ps1"
+    script.write_text("$ErrorActionPreference='Stop'; " + code, encoding="utf-8-sig")
+    arguments = f'-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "{script}"'
+    host = hidden_host()
+    program, arguments = (str(host), f'--headless "{integration.PS}" {arguments}') if host else         (str(integration.PS), arguments)
+    try:
+        integration.ps(
+            f"$p=Start-Process -FilePath {integration.literal(program)} -Verb RunAs -Wait -PassThru "
+            f"-WindowStyle Hidden -ArgumentList {integration.literal(arguments)}; "
+            "if($p.ExitCode){ throw ('exit '+$p.ExitCode) }", stage, timeout=ELEVATED_TIMEOUT)
+    finally:
+        import shutil
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def helper_state():
+    """"missing", "old" (opens a console window or runs as another account) or "ok"."""
+    try:
+        output = integration.ps(
+            f"$t=Get-ScheduledTask -TaskName {integration.literal(HELPER)} -TaskPath '\\' -ErrorAction SilentlyContinue; "
+            "if($t){ $t.Actions[0].Execute + '|' + $t.Principal.UserId + '|' + [string]$t.Settings.MultipleInstances + '|' + $t.Actions[0].Arguments }",
+            tr("Проверка помощника брандмауэра", "Checking the firewall helper")).strip()
+    except OSError:
+        return "missing"
+    if not output:
+        return "missing"
+    execute, _sep, rest = output.partition("|")
+    user, _sep, rest = rest.partition("|")
+    instances, _sep, arguments = rest.partition("|")
+    if instances.strip() != "Queue":
+        return "old"   # IgnoreNew dropped a request that came while the helper was busy
+    if arguments.strip() != launch(sync_script())[1].strip():
+        return "old"   # an earlier version of the helper script
+    wanted_host = hidden_host()
+    if wanted_host and Path(execute).name.casefold() != "conhost.exe":
+        return "old"
+    own = os.environ.get("USERNAME", "").casefold()
+    if own and user and user.split("\\")[-1].casefold() != own:
+        return "old"
+    return "ok"
+
+
+def helper_installed():
+    return helper_state() != "missing"
+
+
+def install_helper():
+    """Register the elevated helper task and apply the current list (asks for admin rights once)."""
+    elevated(helper_install_code(), tr("Настройка брандмауэра Windows", "Setting up Windows Firewall"))
+
+
+def helper_install_code(user=None):
+    """PowerShell (run as administrator) that registers the helper task. Queue: a start while it runs waits
+    its turn instead of being dropped."""
+    program, arguments = launch(sync_script())
+    code = (
+        f"$task={integration.literal(HELPER)}; "
+        f"$user={integration.literal(user or current_user())}; "
+        f"$a=New-ScheduledTaskAction -Execute {integration.literal(program)} "
+        f"-Argument {integration.literal(arguments)}; "
+        "$p=New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest; "
+        "$s=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries "
+        "-MultipleInstances Queue -ExecutionTimeLimit (New-TimeSpan -Minutes 2); "
+        "Register-ScheduledTask -TaskPath '\\' -TaskName $task -Action $a -Principal $p -Settings $s -Force | Out-Null; "
+        "Start-ScheduledTask -TaskPath '\\' -TaskName $task"
+    )
+    return code
+
+
+def wanted():
+    """Executables that must not bypass the gate: app rules minus the apps neighbours keep, while enhanced
+    protection is on (off, the apps are free again), plus the apps the person cut off from the network."""
+    import neighbors
+    import routing_rules
+    import strict_gate
+    skip = neighbors.bypass_apps()
+    programs = []
+    for rule in (routing_rules.load() if strict_gate.enabled() else []):
+        if (rule.kind == "app" and getattr(rule, "route", "vpn") != "direct"
+                and Path(rule.target).name.casefold() not in skip and Path(rule.target).is_file()):
+            programs.append(rule.target)
+    programs += blocked()
+    return sorted(dict.fromkeys(programs), key=str.casefold)
+
+
+def blocked():
+    """Programs the user took the network from (Privacy > Apps). Same firewall rule as strict mode."""
+    try:
+        data = automatic.read_json(BLOCKED)
+    except (OSError, ValueError):
+        return []
+    return [item for item in data if isinstance(item, str) and Path(item).is_file()] if isinstance(data, list) else []
+
+
+def set_blocked(exe, on):
+    """Add or remove one program; the caller then runs sync(). Returns the new list."""
+    exe = str(Path(exe))
+    items = [item for item in blocked() if os.path.normcase(item) != os.path.normcase(exe)]
+    if on:
+        items.append(exe)
+    automatic.write_json(BLOCKED, sorted(items, key=str.casefold))
+    return items
+
+
+def is_blocked(exe):
+    return any(os.path.normcase(item) == os.path.normcase(str(exe)) for item in blocked())
+
+
+def current():
+    output = integration.ps(
+        f"Get-NetFirewallRule -Group {integration.literal(GROUP)} -ErrorAction SilentlyContinue | "
+        "Get-NetFirewallApplicationFilter | ForEach-Object { $_.Program }",
+        tr("Чтение правил брандмауэра", "Reading firewall rules"))
+    return sorted({line.strip() for line in output.splitlines() if line.strip()}, key=str.casefold)
+
+
+def in_sync(programs=None):
+    programs = wanted() if programs is None else programs
+    return {os.path.normcase(item) for item in current()} == {os.path.normcase(item) for item in programs}
+
+
+def sync(programs=None, *, allow_prompt=True):
+    """Bring the firewall in line with the rules and the kill switch. Returns the number of blocked apps; the full
+    answer of Windows is in last_state()."""
+    programs = wanted() if programs is None else programs
+    import diagnostics
+    automatic.write_json(WANTED, programs)
+    automatic.write_json(KILL, kill_wanted())
+    state = helper_state()
+    diagnostics.log("firewall", f"sync start: {len(programs)} apps, helper {state}, prompt {allow_prompt}")
+    if state == "ok" or (state == "old" and not allow_prompt):
+        start = start_helper
+    elif allow_prompt:
+        start = install_helper   # registers the task and starts it once
+    else:
+        raise OSError(tr("Помощник брандмауэра не установлен.", "The firewall helper is not installed."))
+    data = run_request(start, start_helper)
+    diagnostics.log("firewall", f"sync result: ok={data.get('ok')} kill={data.get('kill')} prev={data.get('previous')} "
+                                f"tun={data.get('tun')} conflicts={len(data.get('conflicts') or [])}")
+    if not data.get("ok"):
+        raise OSError(data.get("error") or tr("Брандмауэр не применил правила.", "The firewall did not apply the rules."))
+    count = data["blocked"]
+    automatic.write_json(STATE, {"at": time.time(), **data})
+    if count < len(programs):   # say so instead of silently asking to update again
+        raise OSError(tr(f"Брандмауэр закрыл {count} из {len(programs)} программ. Отправь отчёт из «Диагностики».",
+                         f"The firewall covered {count} of {len(programs)} apps. Send the report from Diagnostics."))
+    return count
+
+
+def tun_up():
+    """A VPN TUN adapter is up (v2rayN TUN, Hiddify, WireGuard…): every program goes through the VPN anyway."""
+    import re
+    import psutil
+    try:
+        names = [name for name, stats in psutil.net_if_stats().items() if stats.isup]
+    except OSError:
+        return False
+    return any(re.search(TUN_PATTERN, name, re.IGNORECASE) for name in names)
+
+
+def network_signature():
+    """Which adapters are up: the app blocks follow them (only the real ones while a VPN TUN is up)."""
+    import psutil
+    try:
+        return tuple(sorted(name for name, stats in psutil.net_if_stats().items() if stats.isup))
+    except OSError:
+        return ()
+
+
+def follow_network(state):
+    """Background: when adapters come or go (the TUN starts, another Wi-Fi), the app blocks are applied again
+    without a prompt. `state` is the caller's dict that keeps the last signature."""
+    import strict_gate
+    now = time.monotonic()
+    if now - state.get("at", 0.0) < 10:
+        return
+    state["at"] = now
+    signature = network_signature()
+    if signature == state.get("signature"):
+        return
+    first = "signature" not in state
+    state["signature"] = signature
+    if first or state.get("busy") or not strict_gate.enabled() or helper_state() != "ok" or not wanted():
+        return
+    import threading
+
+    def work():
+        state["busy"] = True
+        try:
+            sync(allow_prompt=False)
+        except OSError:
+            pass
+        finally:
+            state["busy"] = False
+    threading.Thread(target=work, daemon=True).start()
+
+
+def start_helper():
+    integration.ps(f"Start-ScheduledTask -TaskPath '\\' -TaskName {integration.literal(HELPER)}",
+                   tr("Обновление брандмауэра", "Updating the firewall"))
+
+
+def new_request():
+    """A fresh request id (milliseconds): the helper echoes the id it read, so an answer to an older request
+    is never taken for this one."""
+    number = int(time.time() * 1000)
+    try:
+        number = max(number, int(REQUEST.read_text(encoding="utf-8").strip()) + 1)
+    except (OSError, ValueError):
+        pass
+    REQUEST.write_text(str(number), encoding="utf-8")
+    return number
+
+
+def read_result():
+    try:
+        return parse_result(RESULT.read_text(encoding="utf-8-sig").strip())
+    except OSError:
+        return None
+
+
+def run_request(start, again, timeout=45.0, every=10.0):
+    """Ask the helper and wait for ITS answer. A start that comes while the helper is busy is queued (and, with
+    an old task that drops new starts, repeated), so the request is never lost."""
+    number = new_request()
+    asked = time.time()
+    start()
+    deadline = time.monotonic() + timeout
+    next_try = time.monotonic() + every
+    while time.monotonic() < deadline:
+        data = read_result()
+        if data is not None:
+            answered = data.get("id")
+            if answered is not None and answered >= number:
+                return data
+            try:
+                legacy = answered is None and RESULT.stat().st_mtime >= asked   # a helper from before ids
+            except OSError:
+                legacy = False
+            if legacy:
+                return data
+        if time.monotonic() >= next_try:
+            next_try = time.monotonic() + every
+            try:
+                again()
+            except OSError:
+                pass
+        time.sleep(.3)
+    raise OSError(tr("Брандмауэр не ответил.", "The firewall did not respond."))
+
+
+def remove_all():
+    """Delete this app's firewall rules and helper task, and put the firewall's own default back (one UAC prompt)."""
+    restore = (f"$prev={integration.literal(KILL_PREVIOUS)}; if(Test-Path -LiteralPath $prev){{ "
+               "foreach($e in @(Get-Content -Raw -LiteralPath $prev | ConvertFrom-Json)){ "
+               "if(($e.name -in 'Domain','Private','Public') -and ($e.action -in 'Allow','Block','NotConfigured')){ "
+               "Set-NetFirewallProfile -Name $e.name -DefaultOutboundAction $e.action } }; "
+               "Remove-Item -LiteralPath $prev -Force }; ")
+    elevated(restore + f"Get-NetFirewallRule -Group {integration.literal(KILL_GROUP)} -ErrorAction SilentlyContinue | Remove-NetFirewallRule; "
+             f"Get-NetFirewallRule -Group {integration.literal(GROUP)} -ErrorAction SilentlyContinue | Remove-NetFirewallRule; "
+             f"Unregister-ScheduledTask -TaskName {integration.literal(HELPER)} -TaskPath '\\' -Confirm:$false -ErrorAction SilentlyContinue",
+             tr("Удаление правил брандмауэра", "Removing firewall rules"))
+    WANTED.unlink(missing_ok=True)
+    KILL.unlink(missing_ok=True)
+
+
+# ------------------------------------------------------------------ the system-wide kill switch
+
+STATE = gate.ENV / "firewall-state.json"
+
+
+def kill_requested():
+    """The user asked for the system-wide kill switch (strict mode on, "No VPN, no internet" on, for all programs)."""
+    import strict_gate
+    data = strict_gate.settings()
+    return bool(data.get("enabled") and data.get("kill_all") and data.get("kill_firewall"))
+
+
+def vpn_programs():
+    """Executables of the VPN apps found on this computer: the app and its cores (xray, sing-box…), so the VPN can
+    still reach its server when everything else is closed. Paths already allowed before are kept, so a VPN app
+    that is not running at this moment does not lose its way out."""
+    import clients
+    found = set()
+    try:
+        for item in clients.scan().values():
+            exe = getattr(item, "exe", None)
+            if not exe:
+                continue
+            root = Path(exe).parent
+            found.add(str(Path(exe)))
+            for index, path in enumerate(root.rglob("*.exe")):
+                if index > 400:
+                    break
+                if len(path.relative_to(root).parts) <= 4:
+                    found.add(str(path))
+    except Exception:  # detection is best effort; what was allowed before stays below
+        pass
+    try:
+        before = automatic.read_json(KILL).get("allow", [])
+    except (OSError, ValueError, AttributeError):
+        before = []
+    found |= {item for item in before if isinstance(item, str) and Path(item).is_file()}
+    return sorted(found, key=str.casefold)
+
+
+def own_programs():
+    """Yaytsegate's core: it carries the "without VPN" rules the user chose and talks to the VPN app's port."""
+    if getattr(sys, "frozen", False):
+        core = Path(sys.executable).with_name("yaytsegate-core.exe")
+        return [str(core)] if core.is_file() else []
+    return []
+
+
+def kill_wanted():
+    on = kill_requested()
+    vpn = vpn_programs() if on else []
+    if not vpn:   # without a VPN program to let out, the block would close the internet completely
+        return {"on": False, "allow": [], "lan": True}
+    allow = vpn + own_programs()
+    return {"on": True, "allow": sorted(dict.fromkeys(allow), key=str.casefold), "lan": True}
+
+
+def parse_result(text):
+    """The helper's answer: JSON with the request id (format 2), or the older text
+    "ok 3 kill 5 tun 1 Domain:True:Block,…". Profiles are what Windows has in force."""
+    if text.startswith("{"):
+        try:
+            raw = json.loads(text)
+        except ValueError:
+            return {"ok": False, "error": "damaged answer", "profiles": {}}
+        profiles = {}
+        for item in raw.get("profiles") or []:
+            if isinstance(item, dict) and item.get("name"):
+                profiles[item["name"]] = {"enabled": item.get("enabled") == "True", "outbound": item.get("outbound", "")}
+        return {"ok": bool(raw.get("ok")), "id": raw.get("id"), "error": raw.get("error") or "",
+                "blocked": int(raw.get("blocked") or 0), "allowed": int(raw.get("allowed") or 0),
+                "adapters": int(raw.get("adapters") or 0), "kill": raw.get("kill") or "off",
+                "previous": raw.get("previous") or "", "tun": raw.get("tun") or "",
+                "conflicts": [str(item) for item in raw.get("conflicts") or []],
+                "damaged": [str(item) for item in raw.get("damaged") or []], "profiles": profiles}
+    parts = text.split()
+    data = {"ok": text.startswith("ok"), "blocked": 0, "allowed": 0, "adapters": 0, "profiles": {},
+            "error": text.removeprefix("error ").strip() if text.startswith("error") else ""}
+    try:
+        data["blocked"] = int(parts[1])
+        if len(parts) >= 6 and parts[2] == "kill" and parts[4] == "tun":
+            data["allowed"], data["adapters"] = int(parts[3]), int(parts[5])
+            for item in " ".join(parts[6:]).split(","):
+                name, _sep, rest = item.strip().partition(":")
+                enabled, _sep, action = rest.partition(":")
+                if name:
+                    data["profiles"][name] = {"enabled": enabled == "True", "outbound": action}
+    except (IndexError, ValueError):
+        pass
+    return data
+
+
+def last_state():
+    try:
+        data = automatic.read_json(STATE)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def kill_status(state=None):
+    """What Windows really has in force, never what the switch says:
+    "off", "on" (every enabled profile blocks by default), "firewall-off" (a profile is disabled, e.g. another
+    firewall took over), "overridden" (a group policy keeps outbound allowed), "conflict" (Block is set, but a
+    rule of another program lets every program out), "unknown" (not applied yet)."""
+    state = last_state() if state is None else state
+    profiles = state.get("profiles") or {}
+    if not profiles:
+        return "unknown"
+    if not kill_requested():
+        return "off"
+    if any(not item["enabled"] for item in profiles.values()):
+        return "firewall-off"
+    if all(item["outbound"] == "Block" for item in profiles.values()):
+        return "conflict" if state.get("conflicts") else "on"
+    return "overridden"
+
+
+def kill_active():
+    """The block is (or may be) in Windows now: it was applied and not yet lifted."""
+    try:
+        return bool(automatic.read_json(KILL).get("on")) or KILL_PREVIOUS.exists()
+    except (OSError, ValueError, AttributeError):
+        return KILL_PREVIOUS.exists()
+
+
+def lift_kill(allow_prompt=True):
+    """Give the internet back: the system-wide block is removed and the firewall's own default restored. Used by
+    every way of turning protection off, so turning Yaytsegate off never leaves the computer offline."""
+    if not kill_active():
+        return False
+    automatic.write_json(KILL, {"on": False, "allow": [], "lan": True})
+    sync(allow_prompt=allow_prompt)
+    return True
+
+
+def probe_direct(host="1.1.1.1", port=443, timeout=3.0):
+    """A real test: can this process (not a VPN program) open a direct connection? Returns "blocked", "open"
+    or "vpn" (it went out, but through a VPN adapter, which is fine)."""
+    import socket
+    try:
+        with socket.create_connection((host, port), timeout=timeout) as sock:
+            local = sock.getsockname()[0]
+    except OSError:
+        return "blocked"
+    try:
+        import psutil
+        import re
+        for name, addresses in psutil.net_if_addrs().items():
+            if re.search(TUN_PATTERN, name, re.IGNORECASE) and any(item.address == local for item in addresses):
+                return "vpn"
+    except Exception:
+        pass
+    return "open"
+

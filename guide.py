@@ -1,0 +1,600 @@
+"""The first-run guide, the tour of the window, the two browsers and the privacy tools.
+
+The guide explains in plain words what Yaytsegate does and asks only what matters: which VPN app,
+which browser stays private and which one is for every day, and which protections to turn on.
+The tour then dims the window and points at each place where these things live.
+"""
+from pathlib import Path
+
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QTimer, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import (QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QPlainTextEdit,
+                               QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
+
+import browser_roles
+import browser_ui
+import integration
+import privacy_guard
+import privacy_tools
+import product
+import strict_gate
+from i18n import language, tr
+from interface import C, Dialog, FadeStack, Switch, animations_enabled, px, spy_egg
+from widgets import alert, label, run_task, set_row, show_dialog, wrapped
+
+def russian():
+    return language() == "ru"
+
+
+# ------------------------------------------------------------------ the guide
+
+class Guide(Dialog):
+    def __init__(self, window, start=0):
+        super().__init__(window)
+        self.app_window = window
+        self.reached_end = False
+        self.setWindowTitle(tr("Знакомство", "Getting started"))
+        self.setMinimumWidth(px(560))
+        self.resize(px(600), px(620))
+        guarded = privacy_guard.settings()
+        body = self.content()
+        body.setContentsMargins(px(28), 0, px(28), px(22))
+        body.setSpacing(px(14))
+        self.stack = FadeStack()
+        body.addWidget(self.stack, 1)
+        self.pages = [self.welcome(), self.vpn(), self.browsers(guarded), self.protection(guarded), self.finish()]
+        for page in self.pages:
+            self.stack.addWidget(page)
+        row = QHBoxLayout()
+        self.counter = label("", "desc")
+        row.addWidget(self.counter)
+        row.addStretch()
+        self.skip = QPushButton(tr("Пропустить", "Skip"), objectName="quiet")
+        self.skip.clicked.connect(self.reject)
+        self.back = QPushButton(tr("Назад", "Back"), objectName="quiet")
+        self.back.clicked.connect(lambda: self.go(-1))
+        self.next = QPushButton("", objectName="primary")
+        self.next.clicked.connect(lambda: self.go(1))
+        for button in (self.skip, self.back, self.next):
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            row.addWidget(button)
+        body.addLayout(row)
+        self.tour_after = False
+        self.go(0)
+        if 0 < start < len(self.pages):
+            self.go(start)
+
+    # pages
+    def page(self, title, text):
+        page = QWidget()
+        column = QVBoxLayout(page)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(px(10))
+        headline = label(title, "big")
+        headline.setWordWrap(True)
+        column.addWidget(headline)
+        if text:
+            column.addWidget(wrapped(text, "muted"))
+        return page, column
+
+    def scrolled(self, inner):
+        area = QScrollArea(widgetResizable=True)
+        area.setFrameShape(QFrame.Shape.NoFrame)
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        holder = QWidget(objectName="list")
+        holder.setLayout(inner)
+        area.setWidget(holder)
+        return area
+
+    def welcome(self):
+        picture = QLabel()
+        picture.setPixmap(spy_egg(px(96)))
+        page, column = self.page(tr("Привет! Это Яйцегейт", "Hi! This is Yaytsegate"), tr(
+            "Он сам решает, через какой сервер VPN открывать каждый сайт и программу: YouTube через одну страну, "
+            "ChatGPT через другую. И следит, чтобы настоящий адрес не утёк мимо VPN.\n\n"
+            "За минуту настроим главное: программу VPN, два браузера и защиту. Всё можно поменять потом "
+            "на вкладке «Защита».",
+            "It decides which VPN server opens each site and app: YouTube through one country, ChatGPT through "
+            "another. And it makes sure your real address doesn't leak past the VPN.\n\n"
+            "In a minute we'll set up the essentials: your VPN app, two browsers and protection. You can change "
+            "everything later on the Protection tab."))
+        column.insertWidget(0, picture, 0, Qt.AlignmentFlag.AlignLeft)
+        column.addStretch()
+        return page
+
+    def vpn_state(self):
+        data = self.app_window.data or {}
+        found = data.get("clients") or []
+        current = data.get("client")
+        if not data:
+            return tr("Ищу программу VPN…", "Looking for your VPN app…")
+        if current is not None:
+            state = tr(f"Нашёл: {current.name} — {current.status()}.", f"Found: {current.name}, {current.status()}.")
+        elif found:
+            state = tr("Нашёл: ", "Found: ") + ", ".join(item.name for item in found)
+        else:
+            state = tr("Пока не нашёл программу VPN. Установи v2rayN, Hiddify или Clash Verge, добавь туда свои "
+                       "серверы и запусти — Яйцегейт найдёт её сам.",
+                       "No VPN app found yet. Install v2rayN, Hiddify or Clash Verge, add your servers and start "
+                       "it: Yaytsegate will find it.")
+        return state
+
+    def vpn(self):
+        state = self.vpn_state()
+        page, column = self.page(tr("Шаг 1. Программа VPN", "Step 1. Your VPN app"), tr(
+            "Яйцегейт не заменяет VPN, а управляет твоей программой VPN. Серверы берутся из неё.\n\n"
+            "Что сделать:\n"
+            "1. Запусти программу VPN (v2rayN, Hiddify или Clash).\n"
+            "2. На вкладке «Серверы» отметь галочками серверы, которым доверяешь.\n"
+            "3. На вкладке «Правила» добавь сайты и программы и выбери для них страну.",
+            "Yaytsegate doesn't replace your VPN, it drives your VPN app and takes servers from it.\n\n"
+            "What to do:\n"
+            "1. Start your VPN app (v2rayN, Hiddify or Clash).\n"
+            "2. On the Servers tab, tick the servers you trust.\n"
+            "3. On the Rules tab, add sites and apps and pick a country for them."))
+        note = QFrame(objectName="card")
+        line = QVBoxLayout(note)
+        line.setContentsMargins(px(12), px(10), px(12), px(10))
+        self.vpn_note = wrapped(state, "bannerText")
+        line.addWidget(self.vpn_note)
+        column.addWidget(note)
+        self.vpn_timer = QTimer(self, interval=1000)
+        self.vpn_timer.timeout.connect(lambda: self.vpn_note.setText(self.vpn_state()))
+        self.vpn_timer.start()
+        column.addStretch()
+        return page
+
+    def browsers(self, guarded):
+        page, column = self.page(tr("Шаг 2. Три браузера", "Step 2. Three browsers"), tr(
+            "Сайты узнают человека по cookies, аккаунтам и истории. Поэтому у каждого браузера своя задача — "
+            "и тогда приватное не смешается с личным. Яйцегейт сам настроит каждый.",
+            "Sites recognise people by cookies, accounts and history. So each browser gets one job, and the private "
+            "never mixes with the personal. Yaytsegate sets each one up."))
+        inner = QVBoxLayout()
+        inner.setContentsMargins(0, 0, px(6), 0)
+        inner.setSpacing(px(6))
+        self.tiers = browser_ui.TierPanel(self)
+        self.tiers.changed.connect(lambda: self.app_window.refresh_browsers())
+        inner.addWidget(self.tiers)
+        inner.addStretch()
+        column.addWidget(self.scrolled(inner), 1)
+        return page
+
+    def protection(self, guarded):
+        page, column = self.page(tr("Шаг 3. Защита", "Step 3. Protection"), tr(
+            "Включено то, что советуем всем. Каждый пункт можно выключить сейчас или позже.",
+            "What we suggest for everyone is on. Turn anything off now or later."))
+        inner = QVBoxLayout()
+        inner.setContentsMargins(0, 0, px(6), 0)
+        inner.setSpacing(0)
+        self.choices = {}
+        settings = privacy_guard.settings()
+        for key, title, text, value in (
+                ("light", tr("Экономный режим", "Economy mode"), tr(
+                    "Меньше места и памяти: без большого списка трекеров (остаётся короткий встроенный), "
+                    "фоновая часть отдаёт память Windows. Защита от утечек та же.",
+                    "Less disk and memory: no big tracker list (a short built-in one stays), the background part "
+                    "hands memory back to Windows. Leak protection is the same."), settings["light"]),
+                ("strict", tr("Усиленная защита", "Enhanced protection"), tr(
+                    "Сайты из правил открываются только через VPN. Отвалился VPN — они просто не грузятся, "
+                    "а не открываются с настоящего адреса.",
+                    "Rule sites open only through the VPN. If it drops, they stop loading instead of opening "
+                    "from your real address."), True),
+                ("guard", tr("Защита браузеров", "Browser protection"), tr(
+                    "Звонки и видео в браузере (WebRTC) и HTTP/3 не обходят VPN, геолокация закрыта.",
+                    "Browser calls and video (WebRTC) and HTTP/3 don't bypass the VPN; location is closed."), True),
+                ("windows", tr("Приватность Windows", "Windows privacy"), tr(
+                    "Рекламный ID выключен, сайты не видят список языков, программы — местоположение.",
+                    "Advertising ID off, sites don't see your language list, apps don't see your location."), True),
+                ("trackers", tr("Блокировать трекеры", "Block trackers"), tr(
+                    "Около 80 000 рекламных и следящих адресов (список HaGeZi) не загрузятся.",
+                    "About 80,000 ad and tracking hosts (HaGeZi's list) won't load."), True),
+                ("links", tr("Чистые ссылки", "Clean links"), tr(
+                    "Из ссылок убираются метки слежки: utm, fbclid, si у YouTube и ещё 200 сайтов (ClearURLs).",
+                    "Tracking tags leave links: utm, fbclid, YouTube's si and 200 more sites (ClearURLs)."),
+                 True)):
+            switch = Switch()
+            switch.setChecked(bool(value))
+            self.choices[key] = switch
+            inner.addWidget(set_row(title, text, switch))
+        inner.addStretch()
+        column.addWidget(self.scrolled(inner), 1)
+        return page
+
+    def finish(self):
+        admin = "" if integration.state() else tr(
+            "\n\nПотом Windows один раз спросит разрешение администратора — для брандмауэра. Нажми «Да».",
+            "\n\nThen Windows asks once for administrator permission, for the firewall. Press “Yes”.")
+        page, column = self.page(tr("Готово!", "All set!"), tr(
+            "Показать, где что находится? Подсвечу каждое место в окне и коротко объясню.\n\n"
+            "Гайд всегда можно открыть снова кнопкой «?» внизу слева.",
+            "Shall I show you around? I'll highlight each place in the window with a short note.\n\n"
+            "Open this guide again any time with the “?” button at the bottom left.") + admin)
+        column.addStretch()
+        return page
+
+    # navigation
+    def go(self, step):
+        index = self.stack.currentIndex()
+        if step > 0 and index == 3:
+            self.apply()
+        if step > 0 and index == len(self.pages) - 1:
+            self.tour_after = True
+            self.accept()
+            return
+        index = max(0, min(len(self.pages) - 1, index + step))
+        self.stack.show_page(index)
+        try:
+            privacy_guard.update(guide_step=index)
+        except OSError:
+            pass
+        self.counter.setText(tr(f"{index + 1} из {len(self.pages)}", f"{index + 1} of {len(self.pages)}"))
+        self.back.setVisible(index > 0)
+        self.skip.setVisible(index < len(self.pages) - 1)
+        self.next.setText(tr("Начать", "Start") if index == 0 else tr("Применить", "Apply") if index == 3 else
+                          tr("Показать", "Show me") if index == len(self.pages) - 1 else tr("Далее", "Next"))
+        if index == len(self.pages) - 1:
+            self.reached_end = True
+            self.skip.setVisible(False)
+            self.back.setText(tr("Закрыть", "Close"))
+            self.back.clicked.disconnect()
+            self.back.clicked.connect(self.reject)
+
+    def apply(self):
+        window = self.app_window
+        on = {key: switch.isChecked() for key, switch in self.choices.items()}
+        current = privacy_guard.settings()
+        if on["guard"] != current["browser_guard"]:
+            window.guard_toggle.setChecked(on["guard"])
+            window.toggle_guard(on["guard"])
+        if on["windows"] != current["windows_privacy"]:
+            window.windows_toggle.setChecked(on["windows"])
+            window.toggle_windows_privacy(on["windows"])
+        if on["light"] != current["light"]:
+            window.store_privacy(light=on["light"])
+        if on["light"]:
+            import filter_lists
+            filter_lists.drop()
+        window.tracker_toggle.setChecked(on["trackers"])
+        window.links_toggle.setChecked(on["links"])
+        window.store_privacy(block_trackers=on["trackers"], clean_links=on["links"])
+        if on["trackers"] or on["links"]:
+            window.refresh_lists(force=False)
+        window.guide_strict = on["strict"]
+        if integration.state() and on["strict"] and not strict_gate.settings().get("enabled"):
+            window.store_strict(enabled=True)
+            window.sync_firewall(prompt=True)
+        window.refresh_browsers()
+
+
+def run(window, start=0):
+    """Show the guide; afterwards the tour, then the one-time Windows setup when it hasn't been done.
+    A guide closed half-way is offered again from the same step next time."""
+    guide = Guide(window, start)
+    guide.exec()
+    try:
+        privacy_guard.update(guide_done=guide.reached_end)
+    except OSError:
+        pass
+
+    def setup():
+        if not integration.state() and not getattr(window, "setting_up", False):
+            window.first_run(strict_default=getattr(window, "guide_strict", True))
+        else:
+            window.offer_admin()
+    if guide.tour_after:
+        Tour(window, finished=setup).start()
+    else:
+        QTimer.singleShot(0, setup)
+
+
+# ------------------------------------------------------------------ the tour
+
+class Tour(QWidget):
+    """Dims the window except one place and explains it in a small card next to it."""
+
+    def __init__(self, window, finished=None):
+        super().__init__(window)
+        self.app_window = window
+        self.finished = finished
+        self.index = 0
+        self.target = QRect()
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+        self.steps = self.make_steps()
+        self.bubble = QFrame(self, objectName="tourBubble")
+        self.bubble.setFixedWidth(px(320))
+        column = QVBoxLayout(self.bubble)
+        column.setContentsMargins(px(16), px(14), px(16), px(12))
+        column.setSpacing(px(8))
+        self.title = label("", "setLabel")
+        self.title.setWordWrap(True)
+        self.text = wrapped("", "desc")
+        head = QHBoxLayout()
+        head.addWidget(self.title, 1)
+        column.addLayout(head)
+        column.addWidget(self.text)
+        row = QHBoxLayout()
+        self.counter = label("", "desc")
+        row.addWidget(self.counter)
+        row.addStretch()
+        self.close_button = QPushButton(tr("Пропустить", "Skip"), objectName="quiet")
+        self.close_button.clicked.connect(self.stop)
+        head.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignTop)
+        self.back = QPushButton(tr("Назад", "Back"), objectName="quiet")
+        self.back.clicked.connect(lambda: self.show_step(self.index - 1))
+        self.next = QPushButton(tr("Далее", "Next"), objectName="primary")
+        self.next.clicked.connect(lambda: self.show_step(self.index + 1))
+        self.close_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        for button in (self.back, self.next):
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            row.addWidget(button)
+        column.addLayout(row)
+        window.installEventFilter(self)
+
+    def make_steps(self):
+        w = self.app_window
+        steps = [
+            (lambda: w.hero, 0, tr("Главная", "Home"), tr(
+                "Яйцо показывает, защищён ли ты сейчас. «Настроить» найдёт VPN, подготовит защиту и проверит, "
+                "что видят сайты.",
+                "The egg shows whether you're protected right now. “Set up” finds the VPN, prepares protection and "
+                "checks what sites see.")),
+            (lambda: w.home_steel_row, 0, tr("Усиленная защита", "Enhanced protection"), tr(
+                "Сайты и приложения из списка не выйдут в интернет без VPN. Яйцо станет стальным только после "
+                "проверки.",
+                "Sites and apps on the list won't go online without the VPN. The egg turns to steel only after the "
+                "check.")),
+            (lambda: w.nav[1], 1, tr("Сайты и приложения", "Sites and apps"), tr(
+                "Добавь сайт или приложение: у каждого свой путь, сервер, браузер и очистка. Нажми на запись, "
+                "чтобы её раскрыть.",
+                "Add a site or app: each gets its own route, server, browser and cleanup. Click a record to open "
+                "it.")),
+            (lambda: w.nav[2], "conn/servers", tr("Серверы", "Servers"), tr(
+                "Серверы из твоей программы VPN. Отметь те, которым доверяешь: только через них пойдут сайты.",
+                "Servers from your VPN app. Tick the ones you trust: sites go only through them.")),
+            (lambda: w.browser_panel, "browsers", tr("Браузеры", "Browsers"), tr(
+                "Каждый день, приватно и максимально скрытно: здесь их можно поменять, установить и настроить.",
+                "Every day, private and maximum stealth: change, install and set them up here.")),
+            (lambda: w.leak_button, "check", tr("Проверка утечек", "Leak check"), tr(
+                "Нажми, когда VPN включён: покажу, что видят сайты, и предложу исправить проблемы.",
+                "Press it with the VPN on: you'll see what sites see and get fixes for problems.")),
+            (lambda: w.settings_area.search, "mydata", tr("Мои данные и поиск", "My data and search"), tr(
+                "Очистка браузеров, что о тебе знают приложения и подготовка фото к отправке. Любую настройку "
+                "можно найти поиском.",
+                "Browser cleanup, what apps know about you and getting photos ready to send. Any setting can be "
+                "found with the search.")),
+            (lambda: w.help_button, "help", tr("Помощь", "Help"), tr(
+                "Если пропал интернет — здесь. Эти подсказки тоже можно открыть снова.",
+                "If the internet is gone, it's here. These tips can be opened again too.")),
+        ]
+        return steps
+
+    def start(self):
+        self.setGeometry(self.app_window.rect())
+        self.show()
+        self.raise_()
+        self.show_step(0)
+
+    def stop(self):
+        self.app_window.removeEventFilter(self)
+        self.hide()
+        self.deleteLater()
+        if self.finished:
+            QTimer.singleShot(0, self.finished)
+
+    def eventFilter(self, watched, event):
+        if watched is self.app_window and event.type() in (QEvent.Type.Resize, QEvent.Type.Show):
+            QTimer.singleShot(0, self.place)
+        return False
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape:
+            self.stop()
+        elif event.key() in (Qt.Key.Key_Right, Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.show_step(self.index + 1)
+        elif event.key() == Qt.Key.Key_Left:
+            self.show_step(self.index - 1)
+
+    def mousePressEvent(self, event):
+        event.accept()   # the dimmed part doesn't take clicks; the highlighted places do (see the mask)
+
+    def fade_bubble(self):
+        if not animations_enabled():
+            return
+        from PySide6.QtCore import QEasingCurve, QPropertyAnimation
+        from PySide6.QtWidgets import QGraphicsOpacityEffect
+        effect = QGraphicsOpacityEffect(self.bubble)
+        self.bubble.setGraphicsEffect(effect)
+        fade = QPropertyAnimation(effect, b"opacity", self.bubble)
+        fade.setDuration(260)
+        fade.setStartValue(0.0)
+        fade.setEndValue(1.0)
+        fade.setEasingCurve(QEasingCurve.Type.OutCubic)
+        fade.finished.connect(lambda: self.bubble.setGraphicsEffect(None))
+        self.bubble._fade = fade
+        fade.start()
+
+    def show_step(self, index):
+        if index >= len(self.steps):
+            self.stop()
+            return
+        self.index = max(0, index)
+        getter, page, title, text = self.steps[self.index]
+        if page is not None and self.app_window.page_index != page:
+            self.app_window.select_page(page)
+        self.title.setText(title)
+        self.text.setText(text)
+        self.counter.setText(f"{self.index + 1}/{len(self.steps)}")
+        self.back.setVisible(self.index > 0)
+        self.next.setText(tr("Готово", "Finish") if self.index == len(self.steps) - 1 else tr("Далее", "Next"))
+        try:
+            target = getter()
+        except (AttributeError, IndexError):
+            target = None
+        if target is not None:
+            parent = target.parentWidget()
+            while parent is not None and not isinstance(parent, QScrollArea):
+                parent = parent.parentWidget()
+            if parent is not None:
+                parent.ensureWidgetVisible(target, px(40), px(120))
+        self.current = target
+        self.whole_page = page is not None and target in getattr(self.app_window, "nav", [])
+        self.setFocus()
+        QTimer.singleShot(260, self.place)   # after the page fade and scrolling
+        QTimer.singleShot(260, self.fade_bubble)
+
+    def place(self):
+        if not self.isVisible():
+            return
+        self.setGeometry(self.app_window.rect())
+        target = getattr(self, "current", None)
+        try:
+            if target is not None and target.isVisible():
+                top_left = target.mapTo(self.app_window, QPoint(0, 0))
+                self.target = QRect(top_left, target.size()).adjusted(-px(6), -px(6), px(6), px(6))
+            else:
+                self.target = QRect()
+        except RuntimeError:
+            self.target = QRect()
+        self.extra = QRect()
+        if getattr(self, "whole_page", False) and not self.target.isNull():
+            pages = self.app_window.pages
+            self.extra = QRect(pages.mapTo(self.app_window, QPoint(0, 0)), pages.size())
+        if not self.extra.isNull():   # the card sits under the sidebar's buttons, next to the shown tab
+            self.bubble.setFixedWidth(max(px(226), min(px(320), self.extra.left() - px(20))))
+        else:
+            self.bubble.setFixedWidth(px(320))
+        self.bubble.adjustSize()
+        size = self.bubble.sizeHint()
+        width = self.bubble.width()
+        height = max(size.height(), self.bubble.layout().totalHeightForWidth(width))
+        area = self.rect().adjusted(px(12), px(12), -px(12), -px(12))
+        if self.target.isNull():
+            x, y = area.center().x() - width // 2, area.center().y() - height // 2
+        elif not self.extra.isNull():   # a whole tab is shown: the card waits under the sidebar's buttons
+            x, y = area.left(), area.bottom() - height
+        elif self.target.right() + px(16) + width <= area.right():
+            x, y = self.target.right() + px(16), self.target.center().y() - height // 2
+        elif self.target.bottom() + px(12) + height <= area.bottom():
+            x, y = self.target.left(), self.target.bottom() + px(12)
+        else:
+            x, y = self.target.left(), self.target.top() - px(12) - height
+        x = max(area.left(), min(x, area.right() - width))
+        y = max(area.top(), min(y, area.bottom() - height))
+        self.bubble.setGeometry(x, y, width, height)
+        from PySide6.QtGui import QRegion
+        region = QRegion(self.rect())
+        for hole in (self.target, self.extra):
+            if not hole.isNull():
+                region = region.subtracted(QRegion(hole.adjusted(px(3), px(3), -px(3), -px(3))))
+        self.setMask(region)   # clicks inside the highlighted places reach the window
+        self.raise_()
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        shade = QPainterPath()
+        shade.addRect(QRectF(self.rect()))
+        holes = [rect for rect in (self.target, getattr(self, "extra", QRect())) if not rect.isNull()]
+        for rect in holes:
+            hole = QPainterPath()
+            hole.addRoundedRect(QRectF(rect), px(8), px(8))
+            shade = shade.subtracted(hole)
+        painter.fillPath(shade, QColor(0, 0, 0, 150))
+        painter.setPen(QPen(QColor(C["blue"]), 2))
+        for rect in holes:
+            painter.drawRoundedRect(QRectF(rect), px(8), px(8))
+        painter.end()
+
+
+# ------------------------------------------------------------------ privacy tools
+
+def clean_photos(window):
+    files, _filter = QFileDialog.getOpenFileNames(window, tr("Фото без скрытых данных", "Photos without hidden data"),
+                                                  str(Path.home() / "Pictures"),
+                                                  tr("Изображения", "Images") + f" ({' '.join(privacy_tools.PHOTO_TYPES)})")
+    if not files:
+        return
+
+    def work():
+        done, failed = [], []
+        for item in files:
+            try:
+                done.append(privacy_tools.clean_photo(item))
+            except OSError as error:
+                failed.append(f"{Path(item).name}: {error}")
+        return done, failed
+
+    def finished(result, error):
+        if error:
+            alert(window, product.NAME, str(error))
+            return
+        done, failed = result
+        text = tr(f"Сохранено копий без скрытых данных: {len(done)}. Рядом с оригиналами, с пометкой «(clean)». "
+                  "Убраны место съёмки (GPS), модель и серийный номер камеры, дата и программа.",
+                  f"Copies without hidden data saved: {len(done)}. Next to the originals, marked “(clean)”. "
+                  "Removed: GPS place, camera model and serial, date and software.")
+        if failed:
+            text += "\n\n" + tr("Не получилось: ", "Failed: ") + "\n".join(failed)
+        if show_dialog(window, tr("Фото", "Photos"), tr("Готово", "Done"), text,
+                       actions=(("close", tr("Закрыть", "Close")), ("open", tr("Открыть папку", "Open folder"))),
+                       default="close") == "open" and done:
+            import os
+            os.startfile(str(Path(done[0]).parent))
+    run_task(window, work, finished)
+
+
+class Relay(QObject):
+    moved = Signal(int)
+
+
+class TextTool(Dialog):
+    def __init__(self, window):
+        super().__init__(window)
+        self.app_window = window
+        self.setWindowTitle(tr("Текст без личного", "Text without personal details"))
+        self.setMinimumWidth(px(600))
+        self.resize(px(680), px(640))
+        body = self.content()
+        body.setContentsMargins(px(26), 0, px(26), px(22))
+        body.setSpacing(px(10))
+        headline = label(tr("Текст без личного", "Text without personal details"), "big")
+        body.addWidget(headline)
+        body.addWidget(wrapped(tr(
+            "Вставь текст перед публикацией: почта, телефоны, номера карт, IP и ники заменятся. "
+            "Текст не уходит из компьютера.",
+            "Paste text before posting: e-mail, phones, card numbers, IPs and handles get replaced. "
+            "The text never leaves the computer."), "muted"))
+        self.source = QPlainTextEdit()
+        self.source.setPlaceholderText(tr("Твой текст", "Your text"))
+        body.addWidget(self.source, 1)
+        row = QHBoxLayout()
+        scrub = QPushButton(tr("Убрать личное", "Remove personal"), objectName="primary")
+        scrub.clicked.connect(self.scrub)
+        row.addWidget(scrub)
+        row.addStretch()
+        body.addLayout(row)
+        self.status = wrapped("", "desc")
+        body.addWidget(self.status)
+        self.result = QPlainTextEdit()
+        self.result.setReadOnly(True)
+        self.result.setPlaceholderText(tr("Результат", "Result"))
+        body.addWidget(self.result, 1)
+        bottom = QHBoxLayout()
+        bottom.addStretch()
+        copy = QPushButton(tr("Скопировать", "Copy"), objectName="quiet")
+        copy.clicked.connect(lambda: QApplication.clipboard().setText(self.result.toPlainText()))
+        bottom.addWidget(copy)
+        body.addLayout(bottom)
+
+    def scrub(self):
+        text, found = privacy_tools.scrub(self.source.toPlainText(), russian())
+        self.result.setPlainText(text)
+        total = sum(found.values())
+        self.status.setText(tr(f"Заменено: {total}.", f"Replaced: {total}.") if total else
+                            tr("Ничего личного не нашёл.", "Nothing personal found."))
+
+
+def text_tool(window):
+    TextTool(window).exec()

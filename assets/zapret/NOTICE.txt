@@ -1,0 +1,6 @@
+Discord Fix inside Yaytsegate uses, unchanged:
+- winws.exe from zapret (https://github.com/bol-van/zapret, zapret-win-bundle), MIT license;
+- WinDivert 2.x (https://github.com/basil00/WinDivert), LGPL-3.0 / GPL-2.0;
+- cygwin1.dll (https://cygwin.com), LGPL-3.0;
+- Discord address and domain lists from zapret-discord-youtube (https://github.com/Flowseal/zapret-discord-youtube), MIT.
+Sources of these components are available at the addresses above.

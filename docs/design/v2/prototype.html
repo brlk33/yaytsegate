@@ -1,0 +1,1036 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Яйцегейт — прототип нового интерфейса</title>
+<meta name="claude:search" content="Кликабельный прототип окна Windows-приложения для VPN и приватности с персонажем-яйцом. Можно нажать «Настроить» и увидеть прогресс и результат, открыть картотеку сайтов и приложений со значками, найти настройку, сменить тему и язык и включить усиленную защиту, при которой скорлупа становится стальной. Спокойный интерфейс в духе Apple Passwords.">
+<style>
+/* VOICE calm utility · IDEA library card catalog · PICTURE the egg · COLOUR neutral + status only · TYPE Segoe UI Variable */
+:root{
+  --bg:#F4F4F2; --side:#ECEBE8; --surface:#FFFFFF; --sunken:#F5F5F3; --hover:rgba(0,0,0,.045);
+  --line:rgba(28,28,30,.09); --line2:rgba(28,28,30,.14); --focus:rgba(28,28,30,.28);
+  --text:#1C1C1E; --text2:#5F5F65; --text3:#7A7A80;
+  --accent:#0A64D6; --accent-h:#0957BB;
+  --ok:#1F7F47; --ok-soft:#E5F3EA; --warn:#A45C05; --warn-soft:#FBF0E1; --bad:#B8322A; --bad-soft:#FBE8E6;
+  --steel:#566270; --steel-soft:#E9EDF1; --app-bg:#EEF0FA; --app-tx:#3D4A9E; --priv-bg:#F2ECF8; --priv-tx:#6A3F96;
+  --sw-off:#D1D1D6; --backdrop:#DCDCD8; --shadow:0 1px 2px rgba(0,0,0,.05); --pop:0 8px 24px rgba(0,0,0,.08);
+  --toast:#2C2C2E; --egg-shadow:#2B2016;
+  --r-s:8px; --r-m:12px; --r-l:16px;
+  --font:"Segoe UI Variable Text","Segoe UI",Inter,system-ui,sans-serif;
+  --font-d:"Segoe UI Variable Display","Segoe UI",Inter,system-ui,sans-serif;
+  --ease:cubic-bezier(.2,.7,.2,1);
+  color-scheme:light;
+}
+[data-theme="dark"]{
+  --bg:#1B1B1D; --side:#222224; --surface:#2A2A2D; --sunken:#323236; --hover:rgba(255,255,255,.06);
+  --line:rgba(255,255,255,.08); --line2:rgba(255,255,255,.14); --focus:rgba(255,255,255,.34);
+  --text:#F2F2F4; --text2:#A9A9B0; --text3:#8C8C94;
+  --accent:#4C8DFF; --accent-h:#6A9FFF;
+  --ok:#4CC27A; --ok-soft:#1D3326; --warn:#F0A23A; --warn-soft:#3A2C17; --bad:#FF6B60; --bad-soft:#3D201E;
+  --steel:#A7B3C0; --steel-soft:#2D3339; --app-bg:#262B45; --app-tx:#B4BEFF; --priv-bg:#33283F; --priv-tx:#D3B2F2;
+  --sw-off:#4A4A50; --backdrop:#0E0E10; --shadow:0 1px 2px rgba(0,0,0,.3); --pop:0 10px 30px rgba(0,0,0,.45);
+  --toast:#3A3A3E; --egg-shadow:#000;
+  color-scheme:dark;
+}
+*{box-sizing:border-box;scrollbar-width:none}
+*::-webkit-scrollbar{display:none}
+html,body{margin:0;height:100%}
+body{font:14px/1.45 var(--font);color:var(--text);background:var(--backdrop);display:flex;align-items:center;justify-content:center;padding:24px;min-height:100vh}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;transition:background-color .18s,color .18s,box-shadow .18s,transform .12s}
+button:active:not(:disabled){transform:scale(.97)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+input[type=text]:focus-visible,input:not([type]):focus-visible{outline:none}
+::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
+.lang-swap::view-transition-old(root){animation:vtOut .16s ease-in both}
+.lang-swap::view-transition-new(root){animation:vtIn .24s ease-out both}
+@keyframes vtOut{to{opacity:0}}@keyframes vtIn{from{opacity:0}}
+
+/* Window */
+.win{width:min(1180px,100%);height:min(760px,calc(100vh - 48px));min-height:600px;background:var(--bg);border-radius:10px;box-shadow:0 0 0 1px rgba(0,0,0,.14),0 24px 60px rgba(0,0,0,.22);display:flex;flex-direction:column;overflow:hidden}
+.titlebar{height:36px;display:flex;align-items:center;justify-content:space-between;padding-left:14px;background:var(--side);font-size:12px;color:var(--text2);flex:none}
+.titlebar .caps{display:flex;height:100%}
+.titlebar .caps span{width:46px;display:grid;place-items:center}
+.win>.app{flex:1;display:flex;min-height:0}
+
+/* Sidebar */
+.side{width:252px;flex:none;background:var(--side);display:flex;flex-direction:column;padding:6px 12px 14px;border-right:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;padding:6px 4px 18px 8px;font:600 16px var(--font-d)}
+.brand .eg{width:26px;height:32px;flex:none}
+.brand .nm{flex:1;white-space:nowrap}
+.ibtn{width:32px;height:32px;border-radius:9px;border:0;background:none;display:grid;place-items:center;color:var(--text2);flex:none}
+.ibtn:hover{background:var(--hover);color:var(--text)}
+.ibtn svg{width:18px;height:18px}
+.ibtn .lng{font:700 11.5px var(--font);letter-spacing:.02em;border:1.5px solid currentColor;border-radius:5px;padding:1px 4px;line-height:1.1}
+.ibtn .swapin{animation:swapIn .38s var(--ease)}
+@keyframes swapIn{from{opacity:0;transform:rotate(-70deg) scale(.6)}}
+.nav{position:relative;display:flex;flex-direction:column;gap:2px}
+.ind{position:absolute;left:0;right:0;top:0;border-radius:var(--r-s);background:var(--surface);box-shadow:var(--shadow);transition:transform .34s var(--ease),height .34s var(--ease);pointer-events:none}
+.nav button{position:relative;display:flex;align-items:center;gap:11px;height:40px;padding:0 10px;border:0;background:none;border-radius:var(--r-s);text-align:left;font-size:14px;white-space:nowrap}
+.nav button:hover:not([aria-current]){background:var(--hover)}
+.nav .ic{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;color:#fff;flex:none}
+.nav .ic svg{width:16px;height:16px}
+.nav .lbl{flex:1;overflow:hidden;text-overflow:ellipsis}
+.nav .count{font-size:12px;color:var(--text3);min-width:20px;text-align:right}
+.side .spacer{flex:1}
+.mini{display:flex;align-items:center;gap:10px;padding:10px;border-radius:var(--r-m);background:var(--hover)}
+.mini .eg{width:30px;height:38px;flex:none}
+.mini b{display:block;font-weight:600;font-size:13px}
+.mini span{font-size:12px;color:var(--text2)}
+
+/* Main + quiet scroll */
+.mainwrap{flex:1;min-width:0;position:relative;display:flex}
+main{flex:1;overflow:auto;position:relative}
+.sbar{position:absolute;right:3px;top:0;width:4px;border-radius:2px;background:var(--focus);opacity:0;transition:opacity .35s;pointer-events:none}
+.mainwrap.scrolling .sbar{opacity:.8}
+.mainwrap::after{content:"";position:absolute;left:0;right:0;bottom:0;height:40px;background:linear-gradient(to bottom,transparent,var(--bg));pointer-events:none;opacity:0;transition:opacity .3s}
+.mainwrap.more::after{opacity:1}
+.view{display:none;padding:28px 40px 56px;max-width:860px;margin:0 auto}
+.view.on{display:block}
+h1{font:600 26px/1.2 var(--font-d);margin:0 0 4px}
+.sub{color:var(--text2);margin:0}
+.head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:20px;flex-wrap:wrap}
+
+/* Buttons */
+.btn{height:34px;padding:0 16px;border-radius:var(--r-s);border:1px solid var(--line2);background:var(--surface);font-weight:500;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.btn:hover{background:var(--sunken)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{background:var(--accent-h)}
+.btn.big{height:44px;padding:0 26px;font-size:15px;border-radius:22px}
+.btn.danger{color:var(--bad)}
+.btn.link{border:0;background:none;color:var(--accent);padding:0 4px;height:auto}
+.btn:disabled{opacity:.5;cursor:default}
+
+/* Hero */
+.hero{background:var(--surface);border-radius:var(--r-l);box-shadow:var(--shadow);padding:28px 32px 30px;display:flex;flex-direction:column;align-items:center;text-align:center}
+.hero .egg-wrap{width:176px;height:220px;margin-bottom:6px}
+.hero h2{font:600 22px/1.25 var(--font-d);margin:6px 0 6px}
+.hero p{margin:0;color:var(--text2);max-width:440px}
+.hero .actions{margin-top:20px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center}
+.when{font-size:12px;color:var(--text3);margin-top:14px;min-height:17px}
+.steps{list-style:none;margin:18px auto 0;padding:0;width:100%;max-width:380px;text-align:left}
+.steps li{display:flex;align-items:center;gap:10px;padding:7px 0;color:var(--text3);transition:color .25s}
+.steps li.now{color:var(--text)}
+.steps li.done,.steps li.warn,.steps li.fail{color:var(--text2)}
+.steps .mk{width:18px;height:18px;border-radius:50%;border:1.5px solid var(--line2);flex:none;display:grid;place-items:center;transition:background .25s,border-color .25s}
+.steps li.now .mk{border-color:var(--accent);border-top-color:transparent;animation:spin .8s linear infinite}
+.steps li.done .mk{background:var(--ok);border-color:var(--ok);animation:pop .3s var(--ease)}
+.steps li.warn .mk{background:var(--warn);border-color:var(--warn);animation:pop .3s var(--ease)}
+.steps li.fail .mk{background:var(--bad);border-color:var(--bad);animation:pop .3s var(--ease)}
+.steps .mk svg{width:10px;height:10px;color:#fff}
+.steps .note{color:var(--text3)}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pop{0%{transform:scale(.6)}70%{transform:scale(1.12)}}
+.bar{width:100%;max-width:380px;height:4px;border-radius:2px;background:var(--sunken);margin:16px auto 0;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:2px;transition:width .5s var(--ease)}
+details.more{margin:14px auto 0;width:100%;max-width:380px;text-align:left}
+details.more summary{cursor:pointer;color:var(--accent);font-size:13px;list-style:none;text-align:center}
+details.more summary::-webkit-details-marker{display:none}
+details.more[open] .steps{animation:fadeUp .26s var(--ease)}
+@keyframes fadeUp{from{opacity:0;transform:translateY(6px)}}
+
+/* Groups and rows */
+.group-title{font-size:13px;font-weight:600;color:var(--text2);margin:26px 4px 8px}
+.group-note{font-size:12px;color:var(--text2);margin:-4px 4px 8px}
+.group{background:var(--surface);border-radius:var(--r-m);box-shadow:var(--shadow);overflow:hidden}
+.row{display:flex;align-items:center;gap:14px;min-height:52px;padding:10px 16px;border-top:1px solid var(--line);transition:background-color .18s}
+.row:first-child{border-top:0}
+.row .tx{flex:1;min-width:0}
+.row .tx b{font-weight:500;display:block}
+.row .tx span{font-size:12.5px;color:var(--text2);display:block}
+.row .tx b span{display:inline;font-size:inherit}
+.row .val{color:var(--text2);font-size:13px}
+button.row{width:100%;border:0;background:none;text-align:left;color:inherit}
+button.row:hover{background:var(--sunken)}
+button.row:active{transform:none}
+.chev{color:var(--text3);width:16px;height:16px;flex:none;transition:transform .25s var(--ease)}
+button.row:hover .chev{transform:translateX(2px)}
+select.sel{height:30px;border-radius:7px;border:1px solid var(--line2);background:var(--surface);padding:0 8px;font-size:13px;max-width:230px}
+
+/* Switch */
+.sw{position:relative;width:42px;height:24px;flex:none}
+.sw input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.sw i{position:absolute;inset:0;border-radius:12px;background:var(--sw-off);transition:background .22s}
+.sw i::after{content:"";position:absolute;left:2px;top:2px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .26s var(--ease)}
+.sw input:checked+i{background:var(--ok)}
+.sw input:checked+i::after{transform:translateX(18px)}
+.sw.steel input:checked+i{background:#566270}
+.sw input:disabled+i{opacity:.6}
+.sw input:focus-visible+i{outline:2px solid var(--accent);outline-offset:2px}
+
+/* Chips and icons */
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none;transition:background .3s}
+.chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 9px 0 4px;border-radius:12px;background:var(--sunken);font-size:12.5px;color:var(--text2);white-space:nowrap}
+.chip.plain{padding-left:9px}
+.chip>svg{width:13px;height:13px;margin-left:4px}
+.chip.vpn{background:var(--ok-soft);color:var(--ok)}
+.chip.direct{background:var(--sunken);color:var(--text2)}
+.chip.block{background:var(--bad-soft);color:var(--bad)}
+.chip.app{background:var(--app-bg);color:var(--app-tx)}
+.chip.priv{background:var(--priv-bg);color:var(--priv-tx)}
+.tile{display:grid;place-items:center;flex:none;overflow:hidden}
+.tile svg{width:72%;height:72%}
+.tag-steel{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--steel);background:var(--steel-soft);padding:2px 9px;border-radius:10px;font-weight:500}
+
+/* Sites */
+.tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.search{flex:1;min-width:200px;position:relative;display:block}
+.search input{width:100%;height:36px;border-radius:var(--r-s);border:1px solid var(--line2);background:var(--surface);padding:0 12px 0 34px;transition:border-color .2s,background-color .2s}
+.search input:focus{outline:none;border-color:var(--focus)}
+.search svg{position:absolute;left:11px;top:10px;width:16px;height:16px;color:var(--text3)}
+.seg{position:relative;display:inline-flex;background:var(--hover);border-radius:9px;padding:2px}
+.seg .thumb{position:absolute;top:2px;left:0;height:30px;border-radius:7px;background:var(--surface);box-shadow:0 1px 2px rgba(0,0,0,.12);transition:transform .3s var(--ease),width .3s var(--ease)}
+.seg button{position:relative;border:0;background:none;height:30px;padding:0 12px;border-radius:7px;font-size:13px;color:var(--text2)}
+.seg button[aria-pressed="true"]{color:var(--text)}
+.seg.static button[aria-pressed="true"]{background:var(--surface);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.cards{display:flex;flex-direction:column;gap:8px}
+.rec{background:var(--surface);border-radius:var(--r-m);box-shadow:var(--shadow);transition:box-shadow .25s}
+.rec.open{box-shadow:0 0 0 1px var(--line2),var(--pop)}
+.rec-head{width:100%;display:flex;align-items:center;gap:14px;padding:12px 16px;border:0;background:none;text-align:left;border-radius:var(--r-m)}
+.rec-head:hover{background:var(--sunken)}
+.rec-head:active{transform:none}
+.rec-main{flex:1;min-width:0}
+.rec-main b{font-weight:600;font-size:14.5px;display:flex;align-items:center;gap:8px}
+.rec-line{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.rec.open .chev{transform:rotate(90deg)}
+.rec-body{display:grid;grid-template-rows:0fr;transition:grid-template-rows .3s var(--ease)}
+.rec.open .rec-body{grid-template-rows:1fr}
+.rec-body>div{overflow:hidden}
+.card{margin:2px 16px 16px;border-top:1px solid var(--line);opacity:0;transform:translateY(-4px);transition:opacity .25s,transform .3s var(--ease)}
+.rec.open .card{opacity:1;transform:none;transition-delay:.05s}
+.field{display:grid;grid-template-columns:150px 1fr;gap:14px;padding:12px 0;border-bottom:1px solid var(--line);align-items:start}
+.field>label,.field>.lbl{font-size:12.5px;color:var(--text2);padding-top:5px;display:flex;gap:6px;align-items:center}
+.field .ctl{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.check{display:flex;align-items:center;gap:8px;font-size:13px}
+.check input{width:16px;height:16px;accent-color:var(--accent);margin:0}
+.card-foot{display:flex;justify-content:space-between;align-items:center;padding-top:12px}
+.add{background:var(--surface);border-radius:var(--r-m);padding:14px 16px;margin-bottom:10px;box-shadow:0 0 0 1px var(--line2);animation:fadeUp .26s var(--ease)}
+.add .line input{flex:1;min-width:220px;height:36px;border-radius:var(--r-s);border:1px solid var(--line2);background:var(--surface);padding:0 12px;transition:border-color .2s}
+.add .line input:focus{outline:none;border-color:var(--focus)}
+.hint{font-size:12.5px;color:var(--text2);margin-top:10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.empty{text-align:center;color:var(--text2);padding:40px 0}
+
+/* Settings */
+.set-wrap{display:grid;grid-template-columns:196px 1fr;gap:28px;align-items:start}
+.set-nav{position:sticky;top:0;display:flex;flex-direction:column;gap:2px}
+.set-nav button{position:relative;display:flex;align-items:center;gap:10px;height:36px;padding:0 10px;border:0;background:none;border-radius:var(--r-s);text-align:left;font-size:13.5px;white-space:nowrap}
+.set-nav button:hover:not([aria-current="true"]){background:var(--hover)}
+.set-nav button[aria-current="true"]{font-weight:500}
+.set-nav.searching .ind{opacity:0}
+.set-nav .ic{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;color:#fff;flex:none}
+.set-nav .ic svg{width:13px;height:13px}
+.set-pane h2{font:600 20px var(--font-d);margin:0 0 2px;display:flex;align-items:center;gap:10px}
+.found{font-size:12px;color:var(--text3)}
+
+/* Toast */
+.toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);background:var(--toast);color:#fff;padding:10px 16px;border-radius:10px;font-size:13px;opacity:0;pointer-events:none;transition:.28s var(--ease);z-index:50}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+
+/* Demo panel */
+.demo{position:fixed;right:16px;bottom:16px;width:262px;background:var(--surface);color:var(--text);border-radius:12px;box-shadow:0 0 0 1px var(--line2),0 12px 32px rgba(0,0,0,.2);font-size:12.5px;z-index:40}
+.demo summary{padding:10px 14px;font-weight:600;cursor:pointer;list-style:none;display:flex;justify-content:space-between}
+.demo summary::-webkit-details-marker{display:none}
+.demo .in{padding:0 14px 14px;display:flex;flex-direction:column;gap:10px}
+.demo fieldset{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.demo legend{color:var(--text2);margin-bottom:4px;padding:0}
+.demo label{display:flex;gap:7px;align-items:center}
+
+/* Gallery */
+.gal-bg{position:fixed;inset:0;background:rgba(0,0,0,.4);display:none;align-items:center;justify-content:center;z-index:60;padding:24px}
+.gal-bg.on{display:flex;animation:fade .2s}
+.gal-bg.on .gal{animation:rise .3s var(--ease)}
+@keyframes fade{from{opacity:0}}@keyframes rise{from{opacity:0;transform:translateY(10px) scale(.98)}}
+.gal{background:var(--surface);border-radius:16px;padding:24px 28px;max-width:980px;width:100%;max-height:90vh;overflow:auto}
+.gal-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:18px;margin-top:16px}
+.gal-grid figure{margin:0;text-align:center}
+.gal-grid figcaption b{display:block;font-size:13px}
+.gal-grid figcaption span{font-size:12px;color:var(--text2)}
+
+/* Egg */
+.egg{display:block;width:100%;height:100%;overflow:visible}
+.egg .body{transform-box:fill-box;transform-origin:50% 100%}
+.egg .shadow{fill:var(--egg-shadow);opacity:.15;transform-box:fill-box;transform-origin:center}
+.egg .gloss,.egg .gloss2{fill:#fff;opacity:0;transition:opacity .4s}
+.egg[data-state="ok"] .gloss,.egg[data-state="attention"] .gloss{opacity:.85}
+.egg[data-state="ok"] .gloss2,.egg[data-state="attention"] .gloss2{opacity:.6}
+.egg[data-state="fail"] .gloss,.egg[data-state="leak"] .gloss{opacity:.35}
+.egg .crack{opacity:0;transition:opacity .35s}
+.egg[data-state="attention"] .crack.s{opacity:1}
+.egg[data-state="fail"] .crack.b,.egg[data-state="leak"] .crack.b{opacity:1}
+.egg .dent{opacity:0}.egg[data-state="fail"] .dent{opacity:1}
+.egg .hole{opacity:0}.egg[data-state="leak"] .hole{opacity:1}
+.egg .brows{opacity:0;transition:opacity .2s}
+.egg .brows path{display:none}
+.egg[data-state="attention"] .brows,.egg[data-state="fail"] .brows,.egg[data-state="leak"] .brows{opacity:1}
+.egg[data-state="attention"] .brows .bA{display:inline}
+.egg[data-state="fail"] .brows .bF,.egg[data-state="leak"] .brows .bF{display:inline}
+.egg .eyes{transform-box:fill-box;transform-origin:center;animation:blink 5.5s infinite}
+.egg .look{transition:transform .35s var(--ease)}
+.egg[data-state="attention"] .look{transform:translate(3px,-3px)}
+.egg[data-state="working"] .look{animation:look 1.8s ease-in-out infinite}
+.egg[data-state="fail"] .look,.egg[data-state="leak"] .look{transform:translate(0,2px)}
+@keyframes blink{0%,94%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
+@keyframes look{0%,100%{transform:translateX(-4px)}50%{transform:translateX(4px)}}
+.egg .brush{opacity:0}
+.egg .front,.egg .scan,.egg .spec{opacity:0}
+.egg .cheek{fill:#F29A8A;opacity:.28}
+.egg[data-state="steel"] .cheek{opacity:.18}
+.egg.small .eyes{animation:none}
+@media (prefers-reduced-motion:reduce){.egg .eyes,.egg[data-state="working"] .look{animation:none}}
+.reduced .egg .eyes,.reduced .egg[data-state="working"] .look{animation:none}
+.reduced *{transition-duration:0s!important}
+.reduced .steps .mk{animation:none!important}
+
+@media (max-width:820px){
+  body{padding:0}.win{height:100vh;border-radius:0}
+  .side{width:68px;padding:6px 8px}.brand .nm,.brand .ibtn,.nav .lbl,.nav .count,.mini div{display:none}
+  .view{padding:20px}.set-wrap{grid-template-columns:1fr}.set-nav{position:static;flex-direction:row;overflow:auto}.set-nav .ind{display:none}
+  .field{grid-template-columns:1fr;gap:4px}
+}
+</style>
+</head>
+<body>
+<div class="win" id="win">
+  <div class="titlebar"><span>Яйцегейт</span><div class="caps" aria-hidden="true"><span>&#8212;</span><span>&#9633;</span><span>&#10005;</span></div></div>
+  <div class="app">
+    <aside class="side">
+      <div class="brand"><span class="eg" id="brandEgg"></span><span class="nm">Яйцегейт</span>
+        <button class="ibtn" id="btnLang" aria-label="Switch to English"><span class="lng">EN</span></button>
+        <button class="ibtn" id="btnTheme" aria-label="Тёмная тема"></button>
+      </div>
+      <nav class="nav" id="nav" aria-label="Разделы">
+        <span class="ind" aria-hidden="true"></span>
+        <button data-go="home" aria-current="page"><span class="ic" style="background:#E0A325"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7 8 2.5 13.5 7v6a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5z"/><path d="M6.5 13.5v-4h3v4"/></svg></span><span class="lbl">Главная</span></button>
+        <button data-go="sites"><span class="ic" style="background:#2F7FE0"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="5.8"/><path d="M2.3 8h11.4M8 2.2c-2.2 2.4-2.2 9.2 0 11.6M8 2.2c2.2 2.4 2.2 9.2 0 11.6"/></svg></span><span class="lbl">Сайты и приложения</span><span class="count" id="navCount">7</span></button>
+        <button data-go="settings"><span class="ic" style="background:#7A7F88"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 4.5h10M3 11.5h10"/><circle cx="6" cy="4.5" r="1.7" fill="#7A7F88"/><circle cx="10.5" cy="11.5" r="1.7" fill="#7A7F88"/></svg></span><span class="lbl">Настройки</span></button>
+      </nav>
+      <div class="spacer"></div>
+      <div class="mini" aria-live="polite"><span class="eg" id="miniEgg"></span><div><b id="miniT">Не настроено</b><span id="miniS">Нажми «Настроить»</span></div></div>
+    </aside>
+
+    <div class="mainwrap" id="mainwrap">
+    <main id="main">
+      <!-- HOME -->
+      <section class="view on" id="v-home" aria-labelledby="h-home">
+        <div class="head"><div><h1 id="h-home">Главная</h1><p class="sub">Здесь видно, защищён ли ты сейчас.</p></div></div>
+        <div class="hero" aria-live="polite">
+          <div class="egg-wrap" id="heroEgg"></div>
+          <h2 id="heroT">Яйцегейт ещё не настроен</h2>
+          <p id="heroP">Он найдёт VPN-программу, подготовит защиту и проверит, что всё работает.</p>
+          <div id="heroExtra" style="width:100%"></div>
+          <div class="actions" id="heroA"><button class="btn primary big" id="btnSetup">Настроить</button></div>
+          <div class="when" id="heroWhen"></div>
+        </div>
+        <div class="group-title">Сейчас</div>
+        <div class="group">
+          <div class="row"><div class="tx"><b>Подключение</b><span id="connText">Ещё не проверено</span></div><span class="dot" id="connDot" style="background:#C7C7CC"></span></div>
+          <button class="row" data-go="sites"><div class="tx"><b>Сайты и приложения</b><span id="sitesSummary"></span></div><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m6 3.5 4.5 4.5L6 12.5"/></svg></button>
+          <div class="row"><div class="tx"><b>Усиленная защита</b><span id="steelText">Сайты и приложения из списка не выйдут в интернет без VPN.</span></div><label class="sw steel"><input type="checkbox" id="steelHome" aria-label="Усиленная защита"><i></i></label></div>
+        </div>
+        <div class="group-title">Быстро</div>
+        <div class="group">
+          <button class="row" data-open-set="check"><div class="tx"><b>Проверить утечки</b><span>Что видят сайты: страна, часы, адрес</span></div><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m6 3.5 4.5 4.5L6 12.5"/></svg></button>
+          <button class="row" data-open-set="help"><div class="tx"><b>Пропал интернет</b><span>Вернуть всё как было</span></div><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m6 3.5 4.5 4.5L6 12.5"/></svg></button>
+        </div>
+      </section>
+
+      <!-- SITES -->
+      <section class="view" id="v-sites" aria-labelledby="h-sites">
+        <div class="head"><div><h1 id="h-sites">Сайты и приложения</h1><p class="sub">Каждому сайту — свой путь, браузер и приложения.</p></div><button class="btn primary" id="btnAdd">+ Добавить</button></div>
+        <div class="tools">
+          <label class="search"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="7" cy="7" r="4.6"/><path d="m10.5 10.5 3 3"/></svg><input type="text" id="q" placeholder="Найти сайт или приложение" aria-label="Найти сайт или приложение" autocomplete="off"></label>
+          <div class="seg" role="group" aria-label="Показать" id="filt">
+            <span class="thumb" aria-hidden="true"></span>
+            <button aria-pressed="true" data-f="all">Все</button><button aria-pressed="false" data-f="vpn">Через VPN</button><button aria-pressed="false" data-f="direct">Без VPN</button><button aria-pressed="false" data-f="apps">Только приложения</button>
+          </div>
+        </div>
+        <div id="addBox"></div>
+        <div class="cards" id="cards"></div>
+      </section>
+
+      <!-- SETTINGS -->
+      <section class="view" id="v-settings" aria-labelledby="h-set">
+        <div class="head"><div><h1 id="h-set">Настройки</h1><p class="sub">Всё ручное управление — здесь.</p></div>
+          <label class="search" style="max-width:300px"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="7" cy="7" r="4.6"/><path d="m10.5 10.5 3 3"/></svg><input type="text" id="sq" placeholder="Найти настройку" aria-label="Найти настройку" autocomplete="off"></label></div>
+        <div class="set-wrap">
+          <nav class="set-nav" id="setNav" aria-label="Группы настроек"><span class="ind" aria-hidden="true"></span></nav>
+          <div class="set-pane" id="setPane"></div>
+        </div>
+      </section>
+    </main>
+    <span class="sbar" id="sbar" aria-hidden="true"></span>
+    </div>
+  </div>
+</div>
+
+<details class="demo" open>
+  <summary>Прототип <span style="color:var(--text3);font-weight:400">панель проверки</span></summary>
+  <div class="in">
+    <fieldset><legend>Чем закончится «Настроить»</legend>
+      <label><input type="radio" name="out" value="ok" checked> Всё готово</label>
+      <label><input type="radio" name="out" value="attention"> Нужен один шаг</label>
+      <label><input type="radio" name="out" value="fail"> Серьёзный сбой</label>
+      <label><input type="radio" name="out" value="leak"> Утечка данных</label>
+    </fieldset>
+    <fieldset><legend>Проверка усиленной защиты</legend>
+      <label><input type="radio" name="conf" value="yes" checked> Подтвердится</label>
+      <label><input type="radio" name="conf" value="no"> Не подтвердится</label>
+    </fieldset>
+    <label><input type="checkbox" id="reduced"> Меньше движения</label>
+    <button class="btn" id="btnGal">Все состояния яйца</button>
+    <button class="btn" id="btnReset">Начать заново</button>
+  </div>
+</details>
+
+<div class="gal-bg" id="gal" role="dialog" aria-modal="true" aria-labelledby="galT">
+  <div class="gal">
+    <div class="head" style="margin:0"><div><h1 id="galT" style="font-size:20px">Состояния яйца</h1><p class="sub">Яйцо говорит о защите целиком. Подпись всегда рядом.</p></div><button class="btn" id="galClose">Закрыть</button></div>
+    <div class="gal-grid" id="galGrid"></div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+{
+/* ================= Translation ================= */
+const EN={
+'Яйцегейт':'Yaytsegate','Главная':'Home','Сайты и приложения':'Sites and apps','Настройки':'Settings','Разделы':'Sections',
+'Не настроено':'Not set up','Нажми «Настроить»':'Press “Set up”','Настраиваем…':'Setting up…','Подожди немного':'Just a moment',
+'Защищено':'Protected','Базовая защита':'Basic protection','Усиленная защита':'Strong protection','Проверено':'Checked',
+'Нужен шаг':'One step needed','Открой «Главную»':'Open Home','Сбой VPN':'VPN failure','Сайты не откроются':'Sites won’t open',
+'Утечка':'Leak','Сайты видят адрес':'Sites see your address','Проверяем…':'Checking…',
+'Здесь видно, защищён ли ты сейчас.':'See whether you are protected right now.',
+'Яйцегейт ещё не настроен':'Yaytsegate isn’t set up yet',
+'Он найдёт VPN-программу, подготовит защиту и проверит, что всё работает.':'It will find your VPN app, prepare protection and check that everything works.',
+'Настроить':'Set up','Сейчас':'Now','Подключение':'Connection','Ещё не проверено':'Not checked yet',
+'Сайты и приложения из списка не выйдут в интернет без VPN.':'Sites and apps on your list won’t go online without VPN.',
+'Быстро':'Quick','Проверить утечки':'Check for leaks','Что видят сайты: страна, часы, адрес':'What sites see: country, clock, address',
+'Пропал интернет':'Internet is gone','Вернуть всё как было':'Put everything back',
+'Это займёт меньше минуты. Ничего нажимать не нужно.':'This takes under a minute. Nothing to press.',
+'Включаем запуск вместе с Windows':'Turning on start with Windows','Ищем VPN-программу':'Looking for the VPN app','Готовим брандмауэр':'Preparing the firewall','Проверяем серверы':'Checking servers','Проверяем, что видят сайты':'Checking what sites see',
+'Нужно разрешение Windows':'Windows permission needed','Не получилось':'Didn’t work','Что проверили':'What we checked',
+'Базовая защита проверена':'Basic protection checked','Сайты из списка идут через VPN. Сайты не видят твой адрес.':'Sites on your list go through VPN. Sites can’t see your address.',
+'Остался один шаг':'One step left','Windows должна разрешить Яйцегейту настроить брандмауэр. Это спросят один раз.':'Windows must allow Yaytsegate to set up the firewall. You’ll be asked once.',
+'Разрешить':'Allow','VPN не отвечает':'VPN isn’t responding','v2rayN запущен, но ни один сервер не отвечает. Сайты из списка сейчас не откроются.':'v2rayN is running, but no server responds. Sites on your list won’t open now.',
+'Переключить сервер':'Switch server','Сайты видят твой адрес':'Sites see your address','Chrome показывает сайтам твой настоящий адрес.':'Chrome shows sites your real address.',
+'Закрыть утечку':'Close the leak','Проверить снова':'Check again','Ждём ответа Windows…':'Waiting for Windows…','Переключаем…':'Switching…','Закрываем…':'Closing…',
+'Windows разрешила. Брандмауэр готов.':'Windows allowed it. Firewall is ready.','Сервер: Германия · Франкфурт':'Server: Germany · Frankfurt','Утечка закрыта в Chrome':'Leak closed in Chrome',
+'Включаем усиленную защиту…':'Turning on strong protection…','Перекрываем выход в интернет без VPN и проверяем, что он закрыт.':'Closing the way online without VPN and checking it’s closed.',
+'Пробуем выйти в интернет без VPN…':'Trying to go online without VPN…','Усиленная защита работает':'Strong protection is on',
+'Проверено: сайты и приложения из списка не выходят в интернет без VPN.':'Checked: sites and apps on your list don’t go online without VPN.',
+'Не удалось подтвердить':'Couldn’t confirm','Steam вышел в интернет без VPN. Усиленная защита не включена, обычная работает.':'Steam went online without VPN. Strong protection is off; basic protection works.',
+'Не включена: проверка не прошла.':'Off: the check failed.','Попробовать снова':'Try again','Усиленная защита выключена':'Strong protection is off',
+'Сначала нажми «Настроить» на главной':'First press “Set up” on Home','Сначала реши задачу на главной':'First fix the issue on Home',
+'VPN не отвечает ':'VPN isn’t responding',
+'Каждому сайту — свой путь, браузер и приложения.':'Each site gets its own route, browser and apps.','+ Добавить':'+ Add',
+'Найти сайт или приложение':'Find a site or app','Показать':'Show','Все':'All','Через VPN':'Via VPN','Без VPN':'Without VPN','Только приложения':'Apps only','Не открывать':'Don’t open',
+'Сервер':'Server','Не менять сервер — здесь есть вход в аккаунт':'Keep the server — you’re signed in here','Браузер':'Browser',
+'Отдельный профиль: свой вход и cookies':'Separate profile: own sign-in and cookies','Открывать только в приватном браузере':'Open only in the private browser',
+'Приложения':'Apps','идёт тем же путём':'uses the same route','Отвязать':'Unlink','Не привязаны':'None linked','+ Привязать приложение':'+ Link an app',
+'Мои данные':'My data','При очистке':'When cleaning','Оставить вход':'Keep sign-in','Удалить всё':'Delete everything','Чистить кэш':'Clear cache',
+'Никогда':'Never','Раз в день':'Daily','Раз в неделю':'Weekly','Раз в месяц':'Monthly','Чистые cookies перед каждым открытием':'Fresh cookies every time it opens',
+'Сайт':'Site','Не привязан. Ссылки из приложения откроются как обычно.':'Not linked. Links from the app open as usual.','+ Привязать сайт':'+ Link a site',
+'Изменения сохраняются сразу':'Changes save right away','Удалить запись':'Delete entry','Только приватно':'Private only','Приложение без сайта':'App without a site',
+'без VPN — нельзя':'no VPN — blocked','Ничего не нашлось.':'Nothing found.','Адрес сайта или название приложения':'Site address or app name',
+'Добавить':'Add','Отмена':'Cancel','Например: spotify.com. Путь и браузер выберешь в записи.':'For example: spotify.com. You’ll pick the route and browser in the entry.',
+'На компьютере есть':'This computer has','— привяжем его к сайту.':'— we’ll link it to the site.',
+'Как обычно':'As usual','Brave (приватный)':'Brave (private)','Выбирать самому':'Choose automatically',
+'Нидерланды · Амстердам':'Netherlands · Amsterdam','Германия · Франкфурт':'Germany · Frankfurt','США · Нью-Йорк':'USA · New York','Финляндия · Хельсинки':'Finland · Helsinki',
+'Нидерланды':'Netherlands','Германия':'Germany','США':'USA','Финляндия':'Finland','сам выберет':'auto',
+'Всё ручное управление — здесь.':'All manual controls live here.','Найти настройку':'Find a setting','Группы настроек':'Setting groups',
+'Проверка утечек':'Leak check','Браузеры':'Browsers','История':'History','Программа':'App','Помощь':'Help','Защита':'Protection',
+'VPN-программа':'VPN app','Найдена и работает':'Found and running','Сменить':'Change','Найти программу заново':'Find the app again','v2rayN, Hiddify, Clash и похожие':'v2rayN, Hiddify, Clash and similar','Найти':'Find',
+'Серверы':'Servers','Отметь те, которыми можно пользоваться.':'Tick the ones you may use.','Слабое шифрование — только если других нет':'Weak encryption — only if nothing else works',
+'Поиск сайтов по имени':'Finding sites by name','Спрашивать адреса у':'Ask for addresses from','Как в v2rayN':'Same as v2rayN',
+'Другие сетевые программы':'Other network apps','Найдена':'Found','Не мешать':'Leave alone','Работать поверх':'Work on top',
+'Сайты и приложения из списка — только через свой VPN. Сервер переключается сам.':'Sites and apps on your list go only through their VPN. The server switches by itself.',
+'Без VPN — никакого интернета':'No VPN — no internet','Если VPN выключится, интернет закроется для всех.':'If VPN turns off, the internet closes for everything.',
+'Блокировать трекеры':'Block trackers','Счётчики и реклама, которые следят за тобой':'Counters and ads that follow you',
+'Предупреждать о часах':'Warn about the clock','Перед входом скажет, если часы не совпадают со страной VPN':'Before you sign in, it warns if your clock doesn’t match the VPN country',
+'Брандмауэр':'Firewall','Не пускать приложения в интернет без VPN':'Keep apps offline without VPN','Правила брандмауэра':'Firewall rules','14 правил, конфликтов нет':'14 rules, no conflicts',
+'Что видят сайты':'What sites see','Проверено сегодня':'Checked today','Проверить':'Check','Результат':'Result','Страна':'Country',
+'Часы совпадают со страной':'Clock matches the country','Да':'Yes','Браузер не выдаёт адрес':'Browser doesn’t give away your address','Поиск сайтов идёт через VPN':'Site lookup goes through VPN',
+'Запасной адрес закрыт':'Backup address closed','Местоположение скрыто':'Location hidden','Вернуть свой часовой пояс':'Restore my time zone','Вернуть':'Restore',
+'Какой браузер для чего':'Which browser for what','На каждый день':'Everyday','Приватный':'Private','Самый скрытный':'Most hidden','Не установлен':'Not installed',
+'Установить недостающий':'Install a missing one','На любой диск':'To any drive','Выбрать':'Choose','Защита браузеров':'Browser protection',
+'Не выдавать адрес без VPN':'Don’t give away your address without VPN','Chrome, Edge, Brave, Vivaldi, Яндекс, Firefox':'Chrome, Edge, Brave, Vivaldi, Yandex, Firefox',
+'Меньше слежки':'Less tracking','Без сторонних cookies, предзагрузки и отчётов разработчику':'No third-party cookies, preloading or reports to developers',
+'Убирать метки слежки из ссылок':'Strip tracking tags from links','Открывать ссылки в нужном браузере':'Open links in the right browser','Ссылки из Telegram и Discord попадут куда надо':'Links from Telegram and Discord land where they should',
+'Сайты':'Sites','При очистке у остальных сайтов':'When cleaning other sites','Чистить кэш браузеров':'Clear browser cache',
+'Что о тебе знают приложения':'What apps know about you','Проверено 23. Хранят имя компьютера и вход.':'23 checked. They keep the computer name and sign-in.','Открыть':'Open',
+'Перед отправкой':'Before sending','Очистить фото':'Clean a photo','Убрать место съёмки и модель камеры':'Remove the place and camera model','Выбрать фото':'Choose photo',
+'Очистить текст':'Clean text','Убрать телефоны, почту и номера карт':'Remove phones, emails and card numbers','Вставить текст':'Paste text',
+'Стереть следы Яйцегейта':'Erase Yaytsegate traces','Настройки, журналы, кэш программы':'Settings, logs, app cache','Стереть':'Erase',
+'Не давать рекламный номер':'Don’t share the ad ID','Скрывать от сайтов список языков':'Hide your language list from sites','Закрыть приложениям местоположение':'Block apps from location',
+'Проверить Windows':'Check Windows','Отчёты разработчику, разрешения, фоновые задачи':'Reports to developers, permissions, background tasks',
+'Сегодня':'Today','Вчера':'Yesterday','youtube.com: сервер Германия':'youtube.com: server Germany','Блокировка трекеров включена':'Tracker blocking turned on','Discord привязан к discord.com':'Discord linked to discord.com',
+'Запускать вместе с Windows':'Start with Windows','Экономный режим':'Saving mode','Меньше памяти, без большого списка трекеров':'Less memory, no big tracker list',
+'Язык':'Language','Русский':'Русский','Тема':'Theme','Как в Windows':'Same as Windows','Светлая':'Light','Тёмная':'Dark',
+'Меньше движения':'Less motion','Спокойные переходы без полётов':'Calm transitions without movement','Обновления':'Updates','Версия 1.14.4':'Version 1.14.4','Это последняя версия':'This is the latest version',
+'Выключить Яйцегейт':'Turn off Yaytsegate','Сначала спросит подтверждение':'Asks to confirm first','Выключить':'Turn off',
+'Вернуть настройки Windows как до Яйцегейта':'Put Windows settings back as before Yaytsegate','Восстановить':'Restore','Отчёт для разработчика':'Report for the developer',
+'Без адресов, имён и ключей':'Without addresses, names or keys','Сохранить':'Save','Показать подсказки заново':'Show tips again','Показать':'Show',
+'Такой настройки нет. Попробуй другое слово.':'No such setting. Try another word.',
+'Прототип':'Prototype','панель проверки':'test panel','Чем закончится «Настроить»':'How “Set up” ends','Всё готово':'All set','Нужен один шаг':'One step needed','Серьёзный сбой':'Serious failure','Утечка данных':'Data leak',
+'Проверка усиленной защиты':'Strong protection check','Подтвердится':'Will confirm','Не подтвердится':'Won’t confirm','Все состояния яйца':'All egg states','Начать заново':'Start over',
+'Состояния яйца':'Egg states','Яйцо говорит о защите целиком. Подпись всегда рядом.':'The egg shows overall protection. A caption is always next to it.','Закрыть':'Close',
+'Не проверено':'Not checked','Матовая скорлупа. Яйцегейт ещё не настроен.':'Matte shell. Not set up yet.','Проверяем':'Checking','Глаза бегают. Идёт настройка или проверка.':'Eyes dart around. Setup or a check is running.',
+'Целая скорлупа с блеском: всё проверено.':'Whole, glossy shell: everything checked.','Нужно внимание':'Needs attention','Небольшая трещина: остался один шаг.':'A small crack: one step left.',
+'Сильные трещины: защита сейчас не работает.':'Heavy cracks: protection isn’t working.','Сквозь пролом виден желток — твои данные.':'Yolk shows through the break — your data.',
+'Сталь: проверено, что без VPN не выйти.':'Steel: checked that nothing goes out without VPN.',
+'Тёмная тема':'Dark theme','Светлая тема':'Light theme','Switch to English':'Switch to English',
+'Найдена и работает ':'Found and running','Приложение…':'App…','Прототип: действие':'Prototype: action'
+};
+const RU={};for(const k in EN)RU[EN[k]]=k;
+const RULES=[ // [ru regex, en template, en regex, ru template]
+ [/^(\d+) записей · (\d+) через VPN$/,'$1 entries · $2 via VPN',/^(\d+) entries · (\d+) via VPN$/,'$1 записей · $2 через VPN'],
+ [/^Проверено сегодня в (.+)$/,'Checked today at $1',/^Checked today at (.+)$/,'Проверено сегодня в $1'],
+ [/^Проверено в (.+)$/,'Checked at $1',/^Checked at (.+)$/,'Проверено в $1'],
+ [/^Найдено: (\d+)$/,'Found: $1',/^Found: (\d+)$/,'Найдено: $1'],
+ [/^Добавить «(.*)»$/,'Add “$1”',/^Add “(.*)”$/,'Добавить «$1»'],
+ [/^Прототип: «(.*)»$/,'Prototype: “$1”',/^Prototype: “(.*)”$/,'Прототип: «$1»']
+];
+let LANG='ru';
+function tr(s){
+  const t=s.trim();if(!t)return s;
+  const map=LANG==='en'?EN:RU;let out=map[t];
+  if(out===undefined){for(const r of RULES){const re=LANG==='en'?r[0]:r[2];if(re.test(t)){out=t.replace(re,LANG==='en'?r[1]:r[3]);break}}}
+  if(out===undefined||out===t)return s;
+  return s.replace(t,out);
+}
+function translateTree(root){
+  const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,{acceptNode:n=>n.parentNode&&/^(SCRIPT|STYLE)$/.test(n.parentNode.nodeName)?2:1});
+  let n;while(n=w.nextNode()){const v=tr(n.nodeValue);if(v!==n.nodeValue)n.nodeValue=v}
+  (root.querySelectorAll?root:document).querySelectorAll('[placeholder],[aria-label],[title]').forEach(el=>{
+    for(const a of ['placeholder','aria-label','title']){const v=el.getAttribute(a);if(v){const t=tr(v);if(t!==v)el.setAttribute(a,t)}}});
+}
+new MutationObserver(ms=>{if(LANG==='ru')return;for(const m of ms){
+  if(m.type==='characterData'){const v=tr(m.target.nodeValue);if(v!==m.target.nodeValue)m.target.nodeValue=v}
+  else m.addedNodes.forEach(n=>{if(n.nodeType===3){const v=tr(n.nodeValue);if(v!==n.nodeValue)n.nodeValue=v}else if(n.nodeType===1)translateTree(n)})}})
+ .observe(document.body,{subtree:true,childList:true,characterData:true});
+
+/* ================= Egg ================= */
+const EGG='M100 14C146 14 178 92 178 148C178 198 144 230 100 230C56 230 22 198 22 148C22 92 54 14 100 14Z';
+const MOUTH={plain:'M92 168Q100 173 108 168',ok:'M89 166Q100 177 111 166',working:'M94 169Q100 171 106 169',attention:'M93 170Q100 167 107 170',fail:'M89 174Q100 163 111 174',leak:'M89 174Q100 163 111 174',steel:'M89 166Q100 177 111 166'};
+// Cracks: jagged hairlines that stay on the shell. Each line is drawn twice: a dark fissure and a light lip below it.
+const CRACK_S=[['M151 45l-2 4 1 3-3 3 1 4-4 3 0 4-3 2 1 4-3 3',1.3],['M146 59l4 3 3-1 2 3',.8],['M143 68l-4 1-2 3',.7]];
+const CRACK_B=[
+ ['M136 72l-3-4-4-1-2-5-4-2-1-5-5-3-2-6-4-3',1.7],['M136 72l2-5-1-4 3-4-1-4 2-5-1-6',1.6],['M136 72l5 0 3 3 5-1 3 3 6 0 4 3',1.5],
+ ['M136 72l2 5-2 4 3 4-1 5 4 4-1 5 3 4 0 6 3 5-1 6 2 5',1.7],['M136 72l-4 3-1 4-5 2-2 5',1.2],
+ ['M130 66l3-3 4 0 3-3',.9],['M128 75l3 3 4 0 2 3 4-1',.9],['M143 66l2 4 4 1',.8],
+ ['M139 95l5 2 2 4 5 1',.8],['M141 113l-4 3-1 4',.7],['M118 52l-5 1-3 4',.7],['M149 75l2 5 4 1',.7],
+ ['M22 172l5 1 3-2 4 3 4 0 3 4 5 0 2 3 5 1 3 4',1.4],['M44 179l1 5-2 3 1 4',.8]
+];
+function crackPaths(list){return list.map(([d,w])=>`<path d="${d}" stroke="#fff" stroke-opacity=".6" stroke-width="${(w*.7).toFixed(2)}" transform="translate(.7 .9)"/><path d="${d}" stroke="#4E3822" stroke-opacity=".85" stroke-width="${w}"/>`).join('')}
+let uid=0;
+function eggSVG(cls){
+  const n=++uid;
+  return `<svg class="egg ${cls||''}" viewBox="0 0 200 250" data-state="plain" aria-hidden="true">
+<defs>
+ <radialGradient id="sh${n}" cx="36%" cy="28%" r="80%"><stop offset="0" stop-color="#FFFEFB"/><stop offset=".5" stop-color="#F8F0E2"/><stop offset="1" stop-color="#DCC9AC"/></radialGradient>
+ <linearGradient id="st${n}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F3F6F9"/><stop offset=".2" stop-color="#B3BDC8"/><stop offset=".38" stop-color="#E9EEF2"/><stop offset=".58" stop-color="#7F8B98"/><stop offset=".78" stop-color="#BCC5CF"/><stop offset="1" stop-color="#58636F"/></linearGradient>
+ <radialGradient id="sd${n}" cx="50%" cy="38%" r="70%"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#1E2833" stop-opacity=".45"/></radialGradient>
+ <pattern id="br${n}" width="200" height="2.6" patternUnits="userSpaceOnUse"><rect width="200" height=".9" fill="#fff"/></pattern>
+ <clipPath id="cl${n}"><path d="${EGG}"/></clipPath>
+ <linearGradient id="mk${n}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".84" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>
+ <mask id="m${n}" maskUnits="userSpaceOnUse" x="-20" y="-300" width="240" height="600"><rect class="wipe" x="-20" y="-262" width="240" height="262" fill="url(#mk${n})"/></mask>
+ <linearGradient id="fr${n}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+ <linearGradient id="sc${n}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#D8E8FF" stop-opacity="0"/><stop offset=".5" stop-color="#D8E8FF" stop-opacity=".75"/><stop offset="1" stop-color="#D8E8FF" stop-opacity="0"/></linearGradient>
+ <linearGradient id="sp${n}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".95"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+ <radialGradient id="yk${n}" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#FFD36B"/><stop offset="1" stop-color="#E89A12"/></radialGradient>
+ <radialGradient id="dn${n}" cx="50%" cy="50%" r="60%"><stop offset="0" stop-color="#6B4E2E" stop-opacity=".35"/><stop offset="1" stop-color="#6B4E2E" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse class="shadow" cx="100" cy="238" rx="58" ry="8"/>
+<g class="body">
+ <path class="shell" d="${EGG}" fill="url(#sh${n})"/>
+ <g class="steel" mask="url(#m${n})" clip-path="url(#cl${n})">
+  <rect width="200" height="250" fill="url(#st${n})"/><rect class="brush" width="200" height="250" fill="url(#br${n})"/><rect width="200" height="250" fill="url(#sd${n})"/>
+  <path d="${EGG}" fill="none" stroke="#3E4853" stroke-opacity=".45" stroke-width="3"/>
+ </g>
+ <g clip-path="url(#cl${n})">
+  <rect class="front" x="-20" y="-28" width="240" height="14" fill="url(#fr${n})"/>
+  <rect class="scan" x="-20" y="-40" width="240" height="46" fill="url(#sc${n})"/>
+  <rect class="spec" x="-60" y="-40" width="34" height="340" fill="url(#sp${n})" transform="rotate(24 100 125)"/>
+ </g>
+ <ellipse class="gloss" cx="70" cy="64" rx="15" ry="24" transform="rotate(-24 70 64)"/>
+ <ellipse class="gloss2" cx="57" cy="102" rx="4" ry="6" transform="rotate(-20 57 102)"/>
+ <g clip-path="url(#cl${n})" fill="none" stroke-linecap="round" stroke-linejoin="miter">
+  <g class="crack s">${crackPaths(CRACK_S)}</g>
+  <g class="crack b"><ellipse class="dent" cx="136" cy="71" rx="11" ry="9" fill="url(#dn${n})" stroke="none"/>${crackPaths(CRACK_B)}</g>
+  <g class="hole"><path d="M129 66l4-3 4 1 3-3 4 3-1 4 3 3-3 4 1 4-5 1-2 3-4-2-4 1 0-4-3-3 2-3z" fill="#5E4226" stroke="none"/><path d="M131 67l3-2 3 1 3-2 3 3-1 3 2 3-2 3 1 3-4 1-2 2-3-2-3 1 0-3-2-2 1-3z" fill="url(#yk${n})" stroke="none"/><path d="M131 67l3-2 3 1 3-2" stroke="#fff" stroke-opacity=".55" stroke-width=".8"/></g>
+ </g>
+ <g class="face">
+  <g class="brows" fill="none" stroke="#3A2E24" stroke-width="3.2" stroke-linecap="round"><path class="bA" d="M70 117Q79 112 88 116"/><path class="bA" d="M112 114Q121 109 130 114"/><path class="bF" d="M70 121L88 113"/><path class="bF" d="M112 113L130 121"/></g>
+  <g class="look"><g class="eyes"><ellipse cx="80" cy="140" rx="8" ry="11" fill="#2B231C"/><ellipse cx="120" cy="140" rx="8" ry="11" fill="#2B231C"/><circle cx="83" cy="135" r="3.2" fill="#fff"/><circle cx="123" cy="135" r="3.2" fill="#fff"/></g></g>
+  <ellipse class="cheek" cx="64" cy="158" rx="9" ry="5"/><ellipse class="cheek" cx="136" cy="158" rx="9" ry="5"/>
+  <path class="mouth" d="${MOUTH.plain}" fill="none" stroke="#2B231C" stroke-width="3.2" stroke-linecap="round"/>
+ </g>
+</g>
+</svg>`;
+}
+function mountEgg(host,cls){host.innerHTML=eggSVG(cls);return host.querySelector('svg')}
+function setEgg(svg,state){
+  svg.dataset.state=state;
+  svg.querySelector('.mouth').setAttribute('d',MOUTH[state]||MOUTH.plain);
+  const steel=state==='steel';
+  svg.querySelector('.wipe').style.transform=steel?'translateY(262px)':'translateY(0)';
+  svg.querySelector('.brush').style.opacity=steel?'.22':'0';
+  const sh=svg.querySelector('.shadow');sh.style.opacity=steel?'.3':'.15';sh.style.transform=steel?'scaleX(.9)':'none';
+}
+
+/* ================= Brand icons (stand-ins for real favicons and app icons) ================= */
+const G={
+ discord:['#5865F2','<path d="M5.5 8.2C7.6 7 9.3 6.7 12 6.7s4.4.3 6.5 1.5l1.4 7.3c-1.5 1.3-3.2 2-4.6 2.3l-.9-1.5c-1.6.4-3.2.4-4.8 0l-.9 1.5C7.3 17.5 5.6 16.8 4.1 15.5z" fill="#fff"/><circle cx="9.6" cy="12.4" r="1.4" fill="#5865F2"/><circle cx="14.4" cy="12.4" r="1.4" fill="#5865F2"/>'],
+ youtube:['#FF0033','<rect x="4" y="7" width="16" height="10" rx="3" fill="#fff"/><path d="M10.5 9.6v4.8l4.1-2.4z" fill="#FF0033"/>'],
+ chatgpt:['#10A37F','<g fill="none" stroke="#fff" stroke-width="1.7"><rect x="9" y="4.6" width="6" height="14.8" rx="3"/><rect x="9" y="4.6" width="6" height="14.8" rx="3" transform="rotate(60 12 12)"/><rect x="9" y="4.6" width="6" height="14.8" rx="3" transform="rotate(120 12 12)"/></g>'],
+ instagram:['#D62976','<rect x="5" y="5" width="14" height="14" rx="4.5" fill="none" stroke="#fff" stroke-width="1.9"/><circle cx="12" cy="12" r="3.4" fill="none" stroke="#fff" stroke-width="1.9"/><circle cx="16.3" cy="7.7" r="1.1" fill="#fff"/>'],
+ gosuslugi:['#0D4CD3','<path d="M4.8 9.6 12 5.2l7.2 4.4z" fill="#fff"/><g fill="#fff"><rect x="6.2" y="10.6" width="2" height="5.8"/><rect x="11" y="10.6" width="2" height="5.8"/><rect x="15.8" y="10.6" width="2" height="5.8"/><rect x="4.8" y="17.2" width="14.4" height="1.8" rx=".4"/></g><circle cx="12" cy="8.2" r="1" fill="#EE3F58"/>'],
+ steam:['#171A21','<circle cx="15" cy="9.5" r="3.3" fill="none" stroke="#fff" stroke-width="1.6"/><circle cx="15" cy="9.5" r="1.4" fill="#fff"/><circle cx="8.6" cy="15.4" r="2.4" fill="#fff"/><path d="M3.8 13.4l4.6 1.9M10.4 14l2.4-2.2" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>'],
+ telegram:['#2AABEE','<path d="M4.6 11.5 18.6 6.1c.7-.3 1.3.2 1.1 1l-2.4 11c-.2.8-.9 1-1.5.6l-3.7-2.7-1.8 1.7c-.3.3-.8.1-.8-.3l.1-3 6.1-5.5-7.6 4.8-3.3-1.1c-.8-.3-.8-.8-.2-1.1z" fill="#fff"/>'],
+ spotify:['#1DB954','<g fill="none" stroke="#fff" stroke-linecap="round"><path d="M6.4 9.3c3.8-1.2 8-.9 11 .9" stroke-width="2.1"/><path d="M7.1 12.5c3.1-.9 6.4-.6 8.9.8" stroke-width="1.8"/><path d="M7.8 15.5c2.4-.6 4.8-.4 6.8.6" stroke-width="1.5"/></g>'],
+ web:['#7A8594','<g fill="none" stroke="#fff" stroke-width="1.6"><circle cx="12" cy="12" r="6.6"/><path d="M5.4 12h13.2M12 5.4c-2.5 2.7-2.5 10.5 0 13.2M12 5.4c2.5 2.7 2.5 10.5 0 13.2"/></g>'],
+ firefox:['#FF7139','<circle cx="12" cy="12.5" r="6.2" fill="#7542E5"/><path d="M12 6.3a6.2 6.2 0 1 1-6 7.7c1 1.5 2.7 2.4 4.6 2.2a3.8 3.8 0 0 0 .6-7.5c1.2-.3 2.1-1 2.4-2.4z" fill="#FFBD4F"/>'],
+ chrome:['#EEF1F4','<path d="M12 12 12 4.5A7.5 7.5 0 0 1 18.5 15.75Z" fill="#DB4437"/><path d="M12 12 18.5 15.75A7.5 7.5 0 0 1 5.5 15.75Z" fill="#0F9D58"/><path d="M12 12 5.5 15.75A7.5 7.5 0 0 1 12 4.5Z" fill="#F4B400"/><circle cx="12" cy="12" r="3.6" fill="#fff"/><circle cx="12" cy="12" r="2.7" fill="#4285F4"/>'],
+ brave:['#FB542B','<path d="M12 5l5 1.6.9 4.4c-.4 3.6-2.7 6.2-5.9 7.8-3.2-1.6-5.5-4.2-5.9-7.8L7 6.6z" fill="#fff"/><path d="M10 11.5l2 1.5 2-1.5" stroke="#FB542B" stroke-width="1.3" fill="none" stroke-linecap="round"/>'],
+ tor:['#7D4698','<circle cx="12" cy="13" r="6" fill="none" stroke="#fff" stroke-width="1.6"/><circle cx="12" cy="13" r="3.7" fill="none" stroke="#fff" stroke-width="1.4"/><circle cx="12" cy="13" r="1.6" fill="#fff"/><path d="M12 7c0-1.3.7-2.3 2-2.7" stroke="#fff" stroke-width="1.5" fill="none" stroke-linecap="round"/>'],
+ sys:['#8E8E93','<rect x="4.5" y="6" width="15" height="12" rx="2.5" fill="none" stroke="#fff" stroke-width="1.6"/><path d="M4.5 9.5h15" stroke="#fff" stroke-width="1.6"/>']
+};
+const APP_KEY={Discord:'discord',ChatGPT:'chatgpt',Steam:'steam',Spotify:'spotify',Telegram:'telegram'};
+const BROWSER_KEY={'Как обычно':'sys','Firefox':'firefox','Chrome':'chrome','Brave (приватный)':'brave','Tor Browser':'tor'};
+function tile(key,size,rad){const g=G[key]||G.web;return `<span class="tile" style="width:${size}px;height:${size}px;border-radius:${rad}px;background:${g[0]}${key==='chrome'?';box-shadow:inset 0 0 0 1px rgba(0,0,0,.08)':''}"><svg viewBox="0 0 24 24" aria-hidden="true">${g[1]}</svg></span>`}
+
+/* ================= State & helpers ================= */
+const S={setup:'none',steel:false,steelBusy:false,outcome:'ok',confirm:'yes',reduced:false,checkedAt:null,theme:'light'};
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const heroEgg=mountEgg($('#heroEgg')), miniEgg=mountEgg($('#miniEgg'),'small'), brandEgg=mountEgg($('#brandEgg'),'small');
+setEgg(brandEgg,'ok');
+const reducedMQ=matchMedia('(prefers-reduced-motion: reduce)');
+const isReduced=()=>S.reduced||reducedMQ.matches;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function toast(t){const el=$('#toast');el.textContent=tr(t);el.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('on'),2200)}
+function soft(el,dy){if(!isReduced()&&el)el.animate([{opacity:0,transform:`translateY(${dy??6}px)`},{opacity:1,transform:'none'}],{duration:260,easing:'cubic-bezier(.2,.7,.2,1)'})}
+function hero(t,p){$('#heroT').textContent=t;$('#heroP').textContent=p;soft($('#heroT'),4);soft($('#heroP'),4)}
+const ICON_CHECK='<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m2 5.2 2 2 4-4.4"/></svg>';
+const ICON_EX='<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 2.2v3.4M5 7.6v.1"/></svg>';
+const ICON_X='<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m3 3 4 4M7 3 3 7"/></svg>';
+const now=()=>new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
+function moveInd(box,btn){const ind=box.querySelector('.ind');if(!ind||!btn)return;ind.style.height=btn.offsetHeight+'px';ind.style.transform=`translateY(${btn.offsetTop}px)`}
+
+/* ================= Quiet scrolling ================= */
+const main=$('#main'),wrap=$('#mainwrap'),sbar=$('#sbar');
+function syncScroll(show){
+  const h=main.clientHeight,H=main.scrollHeight,y=main.scrollTop;
+  const can=H>h+2;wrap.classList.toggle('more',can&&y+h<H-4);
+  if(!can){sbar.style.height='0';return}
+  const bh=Math.max(28,h*h/H);sbar.style.height=bh+'px';sbar.style.transform=`translateY(${(y/(H-h))*(h-bh)}px)`;
+  if(show){wrap.classList.add('scrolling');clearTimeout(syncScroll.t);syncScroll.t=setTimeout(()=>wrap.classList.remove('scrolling'),900)}
+}
+main.addEventListener('scroll',()=>syncScroll(true),{passive:true});
+new ResizeObserver(()=>syncScroll(false)).observe(main);
+new MutationObserver(()=>requestAnimationFrame(()=>syncScroll(false))).observe(main,{subtree:true,childList:true});
+
+/* ================= Navigation ================= */
+let curView='home';
+function go(v){
+  if(v===curView)return;
+  const from=$('#v-'+curView),to=$('#v-'+v);curView=v;
+  $$('#nav button').forEach(b=>b.dataset.go===v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
+  moveInd($('#nav'),$(`#nav button[data-go="${v}"]`));
+  const show=()=>{$$('.view').forEach(x=>x.classList.toggle('on',x.id==='v-'+curView));main.scrollTop=0;if(curView==='settings')moveInd($('#setNav'),$('#setNav [aria-current="true"]'));syncScroll(false)};
+  if(isReduced()){show();return}
+  from.animate([{opacity:1},{opacity:0,transform:'translateY(-4px)'}],{duration:110,easing:'ease-in'}).finished.then(()=>{show();soft($('#v-'+curView),10)});
+}
+document.addEventListener('click',e=>{
+  const g=e.target.closest('[data-go]');if(g){go(g.dataset.go);return}
+  const o=e.target.closest('[data-open-set]');if(o){openSet(o.dataset.openSet);go('settings')}
+});
+
+/* ================= Theme & language ================= */
+const MOON='<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M16 12.6A6.5 6.5 0 0 1 7.4 4a6.5 6.5 0 1 0 8.6 8.6z"/></svg>';
+const SUN='<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10" cy="10" r="3.4"/><path d="M10 2.5v1.6M10 15.9v1.6M2.5 10h1.6M15.9 10h1.6M4.7 4.7l1.1 1.1M14.2 14.2l1.1 1.1M4.7 15.3l1.1-1.1M14.2 5.8l1.1-1.1"/></svg>';
+const effTheme=()=>S.theme==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):S.theme;
+function paintThemeBtn(anim){const d=effTheme()==='dark';const b=$('#btnTheme');b.innerHTML=(d?SUN:MOON).replace('<svg',`<svg class="${anim?'swapin':''}"`);b.setAttribute('aria-label',tr(d?'Светлая тема':'Тёмная тема'))}
+function applyTheme(){document.documentElement.dataset.theme=effTheme();paintThemeBtn(true)}
+function setTheme(t,origin){
+  const change=()=>{S.theme=t;applyTheme();renderSettings(true)};
+  if(!document.startViewTransition||isReduced()||!origin){change();return}
+  const r=origin.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+  const R=Math.hypot(Math.max(x,innerWidth-x),Math.max(y,innerHeight-y));
+  document.startViewTransition(change).ready.then(()=>{
+    document.documentElement.animate({clipPath:[`circle(0px at ${x}px ${y}px)`,`circle(${R}px at ${x}px ${y}px)`]},{duration:560,easing:'cubic-bezier(.4,0,.2,1)',pseudoElement:'::view-transition-new(root)'});
+  });
+}
+$('#btnTheme').onclick=e=>setTheme(effTheme()==='dark'?'light':'dark',e.currentTarget);
+function paintLangBtn(anim){const b=$('#btnLang');b.innerHTML=`<span class="lng${anim?' swapin':''}">${LANG==='ru'?'EN':'RU'}</span>`;b.setAttribute('aria-label',LANG==='ru'?'Switch to English':'Переключить на русский')}
+function setLang(l){
+  const change=()=>{
+    const prev=LANG;LANG=l;document.documentElement.lang=l;
+    renderSites();renderSettings(true);syncStatus();
+    if(prev!==l)translateTree(document.body);
+    paintLangBtn(true);paintThemeBtn(false);
+  };
+  if(!document.startViewTransition||isReduced()){change();return}
+  document.documentElement.classList.add('lang-swap');
+  document.startViewTransition(change).finished.finally(()=>document.documentElement.classList.remove('lang-swap'));
+}
+$('#btnLang').onclick=()=>setLang(LANG==='ru'?'en':'ru');
+
+/* ================= Home: setup ================= */
+const STEPS=['Включаем запуск вместе с Windows','Ищем VPN-программу','Готовим брандмауэр','Проверяем серверы','Проверяем, что видят сайты'];
+const RESULTS={
+  ok:{egg:'ok',t:'Базовая защита проверена',p:'Сайты из списка идут через VPN. Сайты не видят твой адрес.',marks:['done','done','done','done','done']},
+  attention:{egg:'attention',t:'Остался один шаг',p:'Windows должна разрешить Яйцегейту настроить брандмауэр. Это спросят один раз.',marks:['done','done','warn','done','done'],next:['Разрешить','grant']},
+  fail:{egg:'fail',t:'VPN не отвечает',p:'v2rayN запущен, но ни один сервер не отвечает. Сайты из списка сейчас не откроются.',marks:['done','done','done','fail','done'],next:['Переключить сервер','server']},
+  leak:{egg:'leak',t:'Сайты видят твой адрес',p:'Chrome показывает сайтам твой настоящий адрес.',marks:['done','done','done','done','fail'],next:['Закрыть утечку','leak']}
+};
+const STEP_NOTE={warn:'Нужно разрешение Windows',fail:'Не получилось'};
+function stepLi(t,c){const ic=c==='done'?ICON_CHECK:c==='warn'?ICON_EX:c==='fail'?ICON_X:'';
+  return `<li class="${c||''}"><span class="mk">${ic}</span><span>${t}</span>${STEP_NOTE[c]?`<span class="note">—</span><span class="note">${STEP_NOTE[c]}</span>`:''}</li>`}
+async function runSetup(){
+  S.setup='running';setEgg(heroEgg,'working');
+  hero('Настраиваем…','Это займёт меньше минуты. Ничего нажимать не нужно.');
+  $('#heroA').innerHTML='';$('#heroWhen').textContent='';syncStatus();
+  $('#heroExtra').innerHTML='<ul class="steps">'+STEPS.map(t=>stepLi(t,'')).join('')+'</ul><div class="bar"><i></i></div>';
+  soft($('#heroExtra'));
+  const lis=$$('#heroExtra .steps li'),bar=$('#heroExtra .bar i');
+  for(let i=0;i<STEPS.length;i++){
+    lis[i].className='now';bar.style.width=(i/STEPS.length*100+8)+'%';
+    await sleep(isReduced()?350:650);
+    lis[i].className='done';lis[i].querySelector('.mk').innerHTML=ICON_CHECK;
+  }
+  bar.style.width='100%';await sleep(isReduced()?100:350);
+  showResult(S.outcome);
+}
+function showResult(kind){
+  const r=RESULTS[kind];S.setup=kind;S.checkedAt=now();
+  const steel=S.steel&&kind==='ok';
+  setEgg(heroEgg,steel?'steel':r.egg);
+  hero(steel?'Усиленная защита работает':r.t,steel?'Проверено: сайты и приложения из списка не выходят в интернет без VPN.':r.p);
+  $('#heroExtra').innerHTML=`<details class="more"><summary>Что проверили</summary><ul class="steps">${STEPS.map((t,i)=>stepLi(t,r.marks[i])).join('')}</ul></details>`;
+  if(r.next){$('#heroA').innerHTML=`<button class="btn primary big" id="btnNext">${r.next[0]}</button>`;$('#btnNext').onclick=()=>fixIssue(r.next[1])}
+  else{$('#heroA').innerHTML='<button class="btn" id="btnRecheck">Проверить снова</button>';$('#btnRecheck').onclick=()=>{S.outcome=$('input[name=out]:checked').value;runSetup()}}
+  soft($('#heroA'));
+  $('#heroWhen').textContent='Проверено сегодня в '+S.checkedAt;
+  syncStatus();
+}
+async function fixIssue(kind){
+  const btn=$('#btnNext');btn.disabled=true;
+  btn.textContent=tr(kind==='grant'?'Ждём ответа Windows…':kind==='server'?'Переключаем…':'Закрываем…');
+  setEgg(heroEgg,'working');await sleep(isReduced()?500:1300);
+  showResult('ok');
+  toast(kind==='grant'?'Windows разрешила. Брандмауэр готов.':kind==='server'?'Сервер: Германия · Франкфурт':'Утечка закрыта в Chrome');
+}
+$('#btnSetup').onclick=()=>{S.outcome=$('input[name=out]:checked').value;runSetup()};
+function syncStatus(){
+  const st=S.setup;let e='plain',t='Не настроено',s='Нажми «Настроить»';
+  if(st==='running'){e='working';t='Настраиваем…';s='Подожди немного'}
+  else if(st==='ok'){e=S.steel?'steel':'ok';t=S.steel?'Усиленная защита':'Защищено';s=S.steel?'Проверено':'Базовая защита'}
+  else if(st==='attention'){e='attention';t='Нужен шаг';s='Открой «Главную»'}
+  else if(st==='fail'){e='fail';t='Сбой VPN';s='Сайты не откроются'}
+  else if(st==='leak'){e='leak';t='Утечка';s='Сайты видят адрес'}
+  if(!S.steelBusy){setEgg(miniEgg,e);$('#miniT').textContent=t;$('#miniS').textContent=s}
+  const fresh=st==='none'||st==='running',okConn=st==='ok'||st==='attention'||st==='leak';
+  $('#connText').textContent=fresh?tr('Ещё не проверено'):okConn?'VPN · '+tr('Нидерланды')+' · v2rayN':tr('VPN не отвечает');
+  $('#connDot').style.background=fresh?'#C7C7CC':okConn?'var(--ok)':'var(--bad)';
+}
+
+/* ================= Steel ================= */
+function anim(el,frames,opts){return el.animate(frames,{fill:'forwards',...opts}).finished}
+const EASE_IO='cubic-bezier(.55,0,.25,1)',EASE_HEAVY='cubic-bezier(.5,0,.75,0)';
+async function steelSequence(svg,confirmed,reduced){
+  const q=s=>svg.querySelector(s);
+  const body=q('.body'),scan=q('.scan'),wipe=q('.wipe'),front=q('.front'),brush=q('.brush'),spec=q('.spec'),gloss=q('.gloss'),gloss2=q('.gloss2'),shadow=q('.shadow');
+  let scanA;
+  if(!reduced){
+    anim(body,[{transform:'translateY(0)'},{transform:'translateY(-7px)'}],{duration:420,easing:'cubic-bezier(.2,.7,.2,1)'});
+    anim(shadow,[{opacity:.15,transform:'scaleX(1)'},{opacity:.1,transform:'scaleX(.92)'}],{duration:420});
+    scanA=scan.animate([{opacity:0,transform:'translateY(0)'},{opacity:1,offset:.2},{opacity:1,offset:.8},{opacity:0,transform:'translateY(290px)'}],{duration:1300,iterations:Infinity,easing:'ease-in-out'});
+  }
+  await sleep(reduced?900:2400);
+  if(scanA)scanA.cancel();
+  if(!confirmed){
+    if(!reduced){anim(body,[{transform:'translateY(-7px)'},{transform:'translateY(0)'}],{duration:300,easing:'ease-out'});anim(shadow,[{opacity:.1},{opacity:.15,transform:'scaleX(1)'}],{duration:300})}
+    return false;
+  }
+  if(reduced){
+    const steel=q('.steel');wipe.style.transform='translateY(262px)';
+    await Promise.all([anim(steel,[{opacity:0},{opacity:1}],{duration:240}),anim(gloss,[{opacity:.85},{opacity:0}],{duration:240})]);
+    return true;
+  }
+  anim(gloss,[{opacity:.85,transform:'rotate(-24deg) scale(1)'},{opacity:1,transform:'rotate(-24deg) scale(.7,.85)'}],{duration:200,easing:'ease-in'});
+  await sleep(160);
+  const pl=950;
+  anim(wipe,[{transform:'translateY(0)'},{transform:'translateY(262px)'}],{duration:pl,easing:EASE_IO});
+  anim(front,[{transform:'translateY(0)',opacity:0},{opacity:.9,offset:.15},{opacity:.9,offset:.8},{transform:'translateY(262px)',opacity:0}],{duration:pl,easing:EASE_IO});
+  setTimeout(()=>{anim(brush,[{opacity:0},{opacity:.22}],{duration:650,easing:'ease-out'});anim(gloss,[{opacity:1},{opacity:0}],{duration:500});anim(gloss2,[{opacity:.6},{opacity:0}],{duration:400})},420);
+  await sleep(pl);
+  anim(spec,[{opacity:0,transform:'rotate(24deg) translateX(-40px)'},{opacity:1,offset:.2},{opacity:1,offset:.75},{opacity:0,transform:'rotate(24deg) translateX(300px)'}],{duration:520,easing:'cubic-bezier(.3,0,.2,1)'});
+  await sleep(260);
+  anim(shadow,[{opacity:.1,transform:'scaleX(.92)'},{opacity:.34,transform:'scaleX(.88)',offset:.45},{opacity:.3,transform:'scaleX(.9)'}],{duration:620});
+  await anim(body,[{transform:'translateY(-7px) scale(1,1)',easing:EASE_HEAVY},{transform:'translateY(0) scale(1.035,.955)',offset:.45,easing:'cubic-bezier(.2,.8,.3,1)'},{transform:'translateY(0) scale(.99,1.012)',offset:.72,easing:'ease-in-out'},{transform:'translateY(0) scale(1,1)'}],{duration:620});
+  return true;
+}
+function clearAnims(svg){svg.querySelectorAll('*').forEach(el=>el.getAnimations().forEach(a=>a.cancel()))}
+const STEEL_IDLE='Сайты и приложения из списка не выйдут в интернет без VPN.';
+async function setSteel(on){
+  const toggles=$$('.steel-toggle,#steelHome');
+  if(on===S.steel||S.steelBusy)return;
+  if(on&&S.setup!=='ok'){toggles.forEach(t=>t.checked=false);toast(S.setup==='none'?'Сначала нажми «Настроить» на главной':'Сначала реши задачу на главной');return}
+  const reduced=isReduced();
+  if(!on){
+    S.steel=false;clearAnims(heroEgg);
+    if(!reduced)await anim(heroEgg.querySelector('.wipe'),[{transform:'translateY(262px)'},{transform:'translateY(0)'}],{duration:380,easing:'ease-in'});
+    clearAnims(heroEgg);setEgg(heroEgg,'ok');hero(RESULTS.ok.t,RESULTS.ok.p);
+    $('#steelText').textContent=STEEL_IDLE;toggles.forEach(t=>t.checked=false);syncStatus();renderSettings(true);renderSites();toast('Усиленная защита выключена');return;
+  }
+  S.steelBusy=true;go('home');
+  toggles.forEach(t=>{t.checked=true;t.disabled=true});
+  hero('Включаем усиленную защиту…','Перекрываем выход в интернет без VPN и проверяем, что он закрыт.');
+  $('#heroA').innerHTML='';$('#heroExtra').innerHTML='';$('#steelText').textContent='Проверяем…';$('#miniT').textContent='Проверяем…';
+  setTimeout(()=>{if(S.steelBusy)hero('Включаем усиленную защиту…','Пробуем выйти в интернет без VPN…')},reduced?400:1200);
+  const ok=await steelSequence(heroEgg,S.confirm==='yes',reduced);
+  clearAnims(heroEgg);S.steelBusy=false;toggles.forEach(t=>t.disabled=false);
+  if(ok){S.steel=true;setEgg(heroEgg,'steel');hero('Усиленная защита работает','Проверено: сайты и приложения из списка не выходят в интернет без VPN.');
+    $('#steelText').innerHTML='<span class="tag-steel">Проверено в '+now()+'</span>'}
+  else{setEgg(heroEgg,'attention');toggles.forEach(t=>t.checked=false);hero('Не удалось подтвердить','Steam вышел в интернет без VPN. Усиленная защита не включена, обычная работает.');$('#steelText').textContent='Не включена: проверка не прошла.'}
+  $('#heroA').innerHTML=ok?'<button class="btn" id="btnRecheck">Проверить снова</button>':'<button class="btn primary big" id="btnRetry">Попробовать снова</button>';
+  soft($('#heroA'));
+  if(ok)$('#btnRecheck').onclick=()=>{S.outcome='ok';runSetup()};
+  else $('#btnRetry').onclick=()=>{S.setup='ok';setEgg(heroEgg,'ok');setSteel(true)};
+  syncStatus();renderSettings(true);renderSites();
+}
+$('#steelHome').addEventListener('change',e=>setSteel(e.target.checked));
+
+/* ================= Sites and apps ================= */
+const BROWSERS=['Как обычно','Firefox','Chrome','Brave (приватный)','Tor Browser'];
+const SERVERS=['Выбирать самому','Нидерланды · Амстердам','Германия · Франкфурт','США · Нью-Йорк','Финляндия · Хельсинки'];
+const KNOWN_APPS={'spotify.com':'Spotify','telegram.org':'Telegram','discord.com':'Discord','steampowered.com':'Steam','chatgpt.com':'ChatGPT'};
+const SITE_KEY={'discord.com':'discord','youtube.com':'youtube','chatgpt.com':'chatgpt','instagram.com':'instagram','gosuslugi.ru':'gosuslugi','steampowered.com':'steam','spotify.com':'spotify','telegram.org':'telegram','Telegram':'telegram','Spotify':'spotify','Discord':'discord','Steam':'steam'};
+let SITES=[
+  {id:1,name:'discord.com',kind:'site',route:'vpn',server:'Нидерланды · Амстердам',browser:'Firefox',apps:['Discord'],keep:'login',cleanBefore:false,cache:'Никогда',profile:false,lock:false,priv:false},
+  {id:2,name:'youtube.com',kind:'site',route:'vpn',server:'Германия · Франкфурт',browser:'Chrome',apps:[],keep:'login',cleanBefore:false,cache:'Раз в неделю',profile:false,lock:false,priv:false},
+  {id:3,name:'chatgpt.com',kind:'site',route:'vpn',server:'США · Нью-Йорк',browser:'Firefox',apps:['ChatGPT'],keep:'login',cleanBefore:false,cache:'Никогда',profile:true,lock:true,priv:false},
+  {id:4,name:'instagram.com',kind:'site',route:'vpn',server:'Выбирать самому',browser:'Brave (приватный)',apps:[],keep:'all',cleanBefore:true,cache:'Раз в день',profile:false,lock:false,priv:true},
+  {id:5,name:'gosuslugi.ru',kind:'site',route:'direct',server:'',browser:'Firefox',apps:[],keep:'login',cleanBefore:false,cache:'Никогда',profile:false,lock:false,priv:false},
+  {id:6,name:'steampowered.com',kind:'site',route:'direct',server:'',browser:'Как обычно',apps:['Steam'],keep:'login',cleanBefore:false,cache:'Никогда',profile:false,lock:false,priv:false},
+  {id:7,name:'Telegram',kind:'app',route:'vpn',server:'Выбирать самому',browser:'',apps:[],keep:'',cleanBefore:false,cache:'',profile:false,lock:false,priv:false}
+];
+let openId=1,filt='all';
+const ROUTE_LABEL={vpn:'Через VPN',direct:'Без VPN',block:'Не открывать'};
+const ic={
+  shield:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M8 2 13 4v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V4z"/></svg>',
+  arrow:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 8h10M9.5 4.5 13 8l-3.5 3.5"/></svg>',
+  stop:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="5.5"/><path d="m4.2 11.8 7.6-7.6"/></svg>',
+  lock:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>',
+  yolk:'<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="#fff" stroke="#E6DCCB"/><circle cx="8" cy="8.4" r="3.3" fill="#F2B233"/></svg>',
+  chev:'<svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m6 3.5 4.5 4.5L6 12.5"/></svg>'
+};
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const opt=(list,cur)=>list.map(x=>`<option value="${esc(x)}"${x===cur?' selected':''}>${esc(tr(x))}</option>`).join('');
+function routeChip(s){
+  if(s.route==='vpn'){const c=s.server==='Выбирать самому'?'сам выберет':s.server.split(' · ')[0];return `<span class="chip vpn">${ic.shield}VPN · ${esc(tr(c))}</span>`}
+  return `<span class="chip ${s.route}">${s.route==='direct'?ic.arrow:ic.stop}${tr(ROUTE_LABEL[s.route])}</span>`;
+}
+const segRoute=s=>`<div class="seg static" role="group" aria-label="Подключение">${['vpn','direct','block'].map(r=>`<button aria-pressed="${s.route===r}" data-act="route" data-v="${r}">${ROUTE_LABEL[r]}</button>`).join('')}</div>`;
+function recHTML(s){
+  const open=s.id===openId,line=[routeChip(s)];
+  if(s.kind==='site')line.push(`<span class="chip">${tile(BROWSER_KEY[s.browser],16,4)}${esc(s.browser)}</span>`);
+  s.apps.forEach(a=>line.push(`<span class="chip app">${tile(APP_KEY[a]||'web',16,4)}${esc(a)}</span>`));
+  if(s.priv)line.push(`<span class="chip priv plain">${ic.lock}Только приватно</span>`);
+  if(s.kind==='app')line.push(`<span class="chip plain">Приложение без сайта</span>`);
+  const steelTag=S.steel&&s.route==='vpn'?'<span class="tag-steel">без VPN — нельзя</span>':'';
+  const srv=s.route==='vpn'?`<div class="line"><label for="srv${s.id}" style="font-size:13px;color:var(--text2)">Сервер</label><select class="sel" id="srv${s.id}" data-act="server">${opt(SERVERS,s.server)}</select></div>`:'';
+  const card=s.kind==='site'?`
+   <div class="field"><span class="lbl">Подключение</span><div class="ctl">${segRoute(s)}${srv}
+     ${s.route==='vpn'?`<label class="check"><input type="checkbox" data-act="lock" ${s.lock?'checked':''}> Не менять сервер — здесь есть вход в аккаунт</label>`:''}</div></div>
+   <div class="field"><label for="br${s.id}">Браузер</label><div class="ctl">
+     <div class="line">${tile(BROWSER_KEY[s.browser],22,6)}<select class="sel" id="br${s.id}" data-act="browser">${opt(BROWSERS,s.browser)}</select></div>
+     <label class="check"><input type="checkbox" data-act="profile" ${s.profile?'checked':''}> Отдельный профиль: свой вход и cookies</label>
+     <label class="check"><input type="checkbox" data-act="priv" ${s.priv?'checked':''}> Открывать только в приватном браузере</label></div></div>
+   <div class="field"><span class="lbl">Приложения</span><div class="ctl">
+     ${s.apps.length?s.apps.map(a=>`<div class="line"><span class="chip app">${tile(APP_KEY[a]||'web',16,4)}${esc(a)}</span><span style="font-size:12.5px;color:var(--text2)">идёт тем же путём</span><button class="btn link" data-act="unlink" data-v="${esc(a)}">Отвязать</button></div>`).join(''):'<span style="font-size:13px;color:var(--text2)">Не привязаны</span>'}
+     <button class="btn link" data-act="linkapp">+ Привязать приложение</button></div></div>
+   <div class="field"><span class="lbl">${ic.yolk}<span>Мои данные</span></span><div class="ctl">
+     <div class="line"><label for="kp${s.id}" style="font-size:13px">При очистке</label><select class="sel" id="kp${s.id}" data-act="keep"><option value="login"${s.keep==='login'?' selected':''}>Оставить вход</option><option value="all"${s.keep==='all'?' selected':''}>Удалить всё</option></select></div>
+     <div class="line"><label for="ch${s.id}" style="font-size:13px">Чистить кэш</label><select class="sel" id="ch${s.id}" data-act="cache">${opt(['Никогда','Раз в день','Раз в неделю','Раз в месяц'],s.cache)}</select></div>
+     <label class="check"><input type="checkbox" data-act="clean" ${s.cleanBefore?'checked':''}> Чистые cookies перед каждым открытием</label></div></div>`
+  :`<div class="field"><span class="lbl">Подключение</span><div class="ctl">${segRoute(s)}${srv}</div></div>
+   <div class="field"><span class="lbl">Сайт</span><div class="ctl"><span style="font-size:13px;color:var(--text2)">Не привязан. Ссылки из приложения откроются как обычно.</span><button class="btn link" data-act="toast" data-v="+ Привязать сайт">+ Привязать сайт</button></div></div>`;
+  return `<article class="rec${open?' open':''}" data-id="${s.id}">
+   <button class="rec-head" aria-expanded="${open}" aria-controls="body${s.id}" data-act="toggle">
+     ${tile(SITE_KEY[s.name]||'web',38,10)}
+     <span class="rec-main"><b>${esc(s.name)} ${steelTag}</b><span class="rec-line">${line.join('')}</span></span>${ic.chev}
+   </button>
+   <div class="rec-body" id="body${s.id}"><div><div class="card">${card}
+     <div class="card-foot"><span style="font-size:12px;color:var(--text3)">Изменения сохраняются сразу</span><button class="btn danger" data-act="remove">Удалить запись</button></div>
+   </div></div></div></article>`;
+}
+function renderSites(animate){
+  const q=$('#q').value.trim().toLowerCase();
+  const list=SITES.filter(s=>(!q||s.name.toLowerCase().includes(q)||s.apps.join(' ').toLowerCase().includes(q))
+    &&(filt==='all'||(filt==='vpn'&&s.route==='vpn')||(filt==='direct'&&s.route==='direct')||(filt==='apps'&&s.kind==='app')));
+  $('#cards').innerHTML=list.length?list.map(recHTML).join(''):`<div class="empty"><div>Ничего не нашлось.</div><button class="btn link" id="emptyAdd">${esc(tr('Добавить «'+(q||'сайт')+'»'))}</button></div>`;
+  const ea=$('#emptyAdd');if(ea)ea.onclick=()=>openAdd(q);
+  if(animate&&!isReduced())$$('#cards>*').forEach((el,i)=>el.animate([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'none'}],{duration:260,delay:Math.min(i,8)*28,easing:'cubic-bezier(.2,.7,.2,1)',fill:'backwards'}));
+  $('#navCount').textContent=SITES.length;
+  $('#sitesSummary').textContent=tr(`${SITES.length} записей · ${SITES.filter(s=>s.route==='vpn').length} через VPN`);
+}
+$('#cards').addEventListener('click',e=>{
+  const a=e.target.closest('[data-act]');if(!a)return;
+  const rec=a.closest('.rec'),s=SITES.find(x=>x.id==rec.dataset.id),act=a.dataset.act;
+  if(act==='toggle'){openId=openId===s.id?null:s.id;
+    $$('.rec').forEach(r=>{const o=r.dataset.id==openId;r.classList.toggle('open',o);r.querySelector('.rec-head').setAttribute('aria-expanded',o)});return}
+  if(act==='route'){s.route=a.dataset.v;if(s.route==='vpn'&&!s.server)s.server='Выбирать самому';toast(`${s.name}: ${tr(ROUTE_LABEL[s.route]).toLowerCase()}`)}
+  else if(act==='unlink'){s.apps=s.apps.filter(x=>x!==a.dataset.v)}
+  else if(act==='linkapp'){const cand=KNOWN_APPS[s.name]||'Приложение…';if(!s.apps.includes(cand))s.apps.push(cand)}
+  else if(act==='remove'){
+    const done=()=>{SITES=SITES.filter(x=>x!==s);renderSites();toast(LANG==='en'?`${s.name} deleted · You can restore it in Settings → History`:`${s.name} удалён · Вернуть можно в «Настройки → История»`)};
+    if(isReduced())done();else rec.animate([{opacity:1,transform:'none'},{opacity:0,transform:'scale(.98)'}],{duration:180,easing:'ease-in',fill:'forwards'}).finished.then(done);return}
+  else if(act==='toast'){toast('Прототип: «'+a.dataset.v+'»');return}
+  else return;
+  renderSites();
+});
+$('#cards').addEventListener('change',e=>{
+  const a=e.target.closest('[data-act]');if(!a)return;
+  const s=SITES.find(x=>x.id==a.closest('.rec').dataset.id),v=a.type==='checkbox'?a.checked:a.value;
+  const map={server:'server',browser:'browser',lock:'lock',profile:'profile',priv:'priv',keep:'keep',cache:'cache',clean:'cleanBefore'};
+  if(map[a.dataset.act]){s[map[a.dataset.act]]=v;if(a.dataset.act==='priv'&&v)s.browser='Brave (приватный)';renderSites()}
+});
+$('#q').addEventListener('input',()=>renderSites(true));
+function moveThumb(){const b=$('#filt [aria-pressed="true"]'),t=$('#filt .thumb');if(!b||!b.offsetWidth)return;t.style.width=b.offsetWidth+'px';t.style.transform=`translateX(${b.offsetLeft}px)`}
+$('#filt').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;filt=b.dataset.f;$$('#filt button').forEach(x=>x.setAttribute('aria-pressed',x===b));moveThumb();renderSites(true)});
+new ResizeObserver(moveThumb).observe($('#filt'));
+function openAdd(pre){
+  $('#addBox').innerHTML=`<div class="add"><form class="line" id="addForm"><input type="text" id="addIn" placeholder="Адрес сайта или название приложения" aria-label="Адрес сайта или название приложения" value="${esc(pre||'')}" autocomplete="off"><button class="btn primary">Добавить</button><button type="button" class="btn" id="addCancel">Отмена</button></form><div class="hint" id="addHint"></div></div>`;
+  const inp=$('#addIn');inp.focus();
+  const norm=v=>v.trim().replace(/^https?:\/\//i,'').replace(/^www\./i,'').split('/')[0];
+  inp.oninput=()=>{const key=norm(inp.value).toLowerCase(),app=KNOWN_APPS[key];
+    $('#addHint').innerHTML=app?`<span>На компьютере есть</span><span class="chip app">${tile(APP_KEY[app],16,4)}${app}</span><span>— привяжем его к сайту.</span>`:'<span>Например: spotify.com. Путь и браузер выберешь в записи.</span>'};
+  inp.oninput();
+  $('#addCancel').onclick=()=>$('#addBox').innerHTML='';
+  $('#addForm').onsubmit=e=>{e.preventDefault();
+    const v=norm(inp.value);if(!v)return;const isSite=v.includes('.'),key=v.toLowerCase();
+    const s={id:Date.now(),name:isSite?key:v,kind:isSite?'site':'app',route:'vpn',server:'Выбирать самому',browser:isSite?'Как обычно':'',apps:KNOWN_APPS[key]?[KNOWN_APPS[key]]:[],keep:'login',cleanBefore:false,cache:'Никогда',profile:false,lock:false,priv:false};
+    SITES.unshift(s);openId=s.id;$('#addBox').innerHTML='';$('#q').value='';filt='all';
+    $$('#filt button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.f==='all'));moveThumb();
+    renderSites(true);toast(LANG==='en'?`${s.name} added: via VPN`:`${s.name} добавлен: через VPN`);
+  };
+}
+$('#btnAdd').onclick=()=>openAdd('');
+
+/* ================= Settings ================= */
+const SI={
+ globe:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="5.8"/><path d="M2.3 8h11.4M8 2.2c-2.2 2.4-2.2 9.2 0 11.6M8 2.2c2.2 2.4 2.2 9.2 0 11.6"/></svg>',
+ shield:ic.shield,
+ search:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="7" cy="7" r="4.6"/><path d="m10.5 10.5 3 3"/></svg>',
+ win:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="2.5" y="3" width="11" height="10" rx="2"/><path d="M2.5 6h11"/></svg>',
+ yolk:'<svg viewBox="0 0 16 16"><circle cx="8" cy="8.4" r="4" fill="#fff"/></svg>',
+ clock:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="8" cy="8" r="5.8"/><path d="M8 5v3l2 1.5"/></svg>',
+ app:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="10" height="10" rx="3"/></svg>',
+ help:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="8" cy="8" r="5.8"/><path d="M6.4 6.3a1.7 1.7 0 0 1 3.2.7c0 1.2-1.6 1.4-1.6 2.5M8 11.3v.1"/></svg>',
+ tab:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="5.6"/><circle cx="8" cy="8" r="2"/></svg>'
+};
+const SEC=[
+ {id:'conn',t:'Подключение',c:'#2F7FE0',i:SI.globe,g:[
+   {t:'VPN-программа',r:[{t:'v2rayN',d:'Найдена и работает',b:'Сменить'},{t:'Найти программу заново',d:'v2rayN, Hiddify, Clash и похожие',b:'Найти'}]},
+   {t:'Серверы',n:'Отметь те, которыми можно пользоваться.',r:[{t:'Нидерланды · Амстердам',sw:1},{t:'Германия · Франкфурт',sw:1},{t:'США · Нью-Йорк',sw:1},{t:'Финляндия · Хельсинки',d:'Слабое шифрование — только если других нет',sw:0,warn:1}]},
+   {t:'Поиск сайтов по имени',r:[{t:'Спрашивать адреса у',sel:['Cloudflare','Quad9','Google','Как в v2rayN']}]},
+   {t:'Другие сетевые программы',r:[{t:'Discord Fix',d:'Найдена',sel:['Не мешать','Работать поверх']},{t:'WARP',d:'Найдена',sel:['Не мешать','Работать поверх']}]}]},
+ {id:'protect',t:'Защита',c:'#566270',i:SI.shield,g:[
+   {r:[{t:'Усиленная защита',d:'Сайты и приложения из списка — только через свой VPN. Сервер переключается сам.',steel:1},
+       {t:'Без VPN — никакого интернета',d:'Если VPN выключится, интернет закроется для всех.',sw:0},
+       {t:'Блокировать трекеры',d:'Счётчики и реклама, которые следят за тобой',sw:1},
+       {t:'Предупреждать о часах',d:'Перед входом скажет, если часы не совпадают со страной VPN',sw:1}]},
+   {t:'Брандмауэр',r:[{t:'Не пускать приложения в интернет без VPN',sw:1},{t:'Правила брандмауэра',d:'14 правил, конфликтов нет',b:'Показать'}]}]},
+ {id:'check',t:'Проверка утечек',c:'#1F7F47',i:SI.search,g:[
+   {r:[{t:'Что видят сайты',d:'Проверено сегодня',b:'Проверить',primary:1}]},
+   {t:'Результат',r:[{t:'Страна',v:'Нидерланды'},{t:'Часы совпадают со страной',v:'Да'},{t:'Браузер не выдаёт адрес',v:'Да'},{t:'Поиск сайтов идёт через VPN',v:'Да'},{t:'Запасной адрес закрыт',v:'Да'},{t:'Местоположение скрыто',v:'Да'}]},
+   {r:[{t:'Вернуть свой часовой пояс',b:'Вернуть'}]}]},
+ {id:'browsers',t:'Браузеры',c:'#D9772B',i:SI.tab,g:[
+   {t:'Какой браузер для чего',r:[{t:'На каждый день',sel:['Firefox','Chrome','Edge'],icon:'firefox'},{t:'Приватный',sel:['Brave','Firefox'],icon:'brave'},{t:'Самый скрытный',sel:['Tor Browser','Не установлен'],icon:'tor'},{t:'Установить недостающий',d:'На любой диск',b:'Выбрать'}]},
+   {t:'Защита браузеров',r:[{t:'Не выдавать адрес без VPN',d:'Chrome, Edge, Brave, Vivaldi, Яндекс, Firefox',sw:1},{t:'Меньше слежки',d:'Без сторонних cookies, предзагрузки и отчётов разработчику',sw:1},{t:'Убирать метки слежки из ссылок',sw:1},{t:'Открывать ссылки в нужном браузере',d:'Ссылки из Telegram и Discord попадут куда надо',sw:1}]}]},
+ {id:'mydata',t:'Мои данные',c:'#E0A325',i:SI.yolk,g:[
+   {t:'Сайты',r:[{t:'При очистке у остальных сайтов',sel:['Оставить вход','Удалить всё']},{t:'Чистить кэш браузеров',sel:['Раз в неделю','Раз в день','Раз в месяц','Никогда']}]},
+   {t:'Приложения',r:[{t:'Что о тебе знают приложения',d:'Проверено 23. Хранят имя компьютера и вход.',b:'Открыть'}]},
+   {t:'Перед отправкой',r:[{t:'Очистить фото',d:'Убрать место съёмки и модель камеры',b:'Выбрать фото'},{t:'Очистить текст',d:'Убрать телефоны, почту и номера карт',b:'Вставить текст'}]},
+   {r:[{t:'Стереть следы Яйцегейта',d:'Настройки, журналы, кэш программы',b:'Стереть',danger:1}]}]},
+ {id:'windows',t:'Windows',c:'#3E7CB1',i:SI.win,g:[
+   {r:[{t:'Не давать рекламный номер',sw:1},{t:'Скрывать от сайтов список языков',sw:1},{t:'Закрыть приложениям местоположение',sw:1},{t:'Проверить Windows',d:'Отчёты разработчику, разрешения, фоновые задачи',b:'Проверить'}]}]},
+ {id:'history',t:'История',c:'#8A6FC4',i:SI.clock,g:[
+   {t:'Сегодня',r:[{t:'youtube.com: сервер Германия',d:'14:20',b:'Вернуть'},{t:'Блокировка трекеров включена',d:'14:02',b:'Вернуть'}]},
+   {t:'Вчера',r:[{t:'Discord привязан к discord.com',d:'21:47',b:'Вернуть'}]}]},
+ {id:'app',t:'Программа',c:'#7A7F88',i:SI.app,g:[
+   {r:[{t:'Запускать вместе с Windows',sw:1},{t:'Экономный режим',d:'Меньше памяти, без большого списка трекеров',sw:0},{t:'Язык',bind:'lang'},{t:'Тема',bind:'theme'},{t:'Меньше движения',d:'Спокойные переходы без полётов',bind:'reduced'}]},
+   {t:'Обновления',r:[{t:'Версия 1.14.4',d:'Это последняя версия',b:'Проверить'}]},
+   {r:[{t:'Выключить Яйцегейт',d:'Сначала спросит подтверждение',b:'Выключить',danger:1}]}]},
+ {id:'help',t:'Помощь',c:'#C8372D',i:SI.help,g:[
+   {r:[{t:'Пропал интернет',d:'Вернуть настройки Windows как до Яйцегейта',b:'Восстановить',primary:1},{t:'Отчёт для разработчика',d:'Без адресов, имён и ключей',b:'Сохранить'},{t:'Показать подсказки заново',b:'Показать'}]}]}
+];
+let setCur='conn';
+function rowHTML(r,path){
+  let right='';
+  if(r.steel)right=`<label class="sw steel"><input type="checkbox" class="steel-toggle" aria-label="${r.t}" ${S.steel?'checked':''} ${S.steelBusy?'disabled':''}><i></i></label>`;
+  else if(r.bind==='reduced')right=`<label class="sw"><input type="checkbox" data-bind="reduced" aria-label="${r.t}" ${S.reduced?'checked':''}><i></i></label>`;
+  else if(r.bind==='lang')right=`<select class="sel" data-bind="lang" aria-label="${r.t}"><option value="ru"${LANG==='ru'?' selected':''}>Русский</option><option value="en"${LANG==='en'?' selected':''}>English</option></select>`;
+  else if(r.bind==='theme')right=`<select class="sel" data-bind="theme" aria-label="${r.t}">${[['system','Как в Windows'],['light','Светлая'],['dark','Тёмная']].map(([v,l])=>`<option value="${v}"${S.theme===v?' selected':''}>${l}</option>`).join('')}</select>`;
+  else if(r.sw!==undefined)right=`<label class="sw"><input type="checkbox" aria-label="${r.t}" ${r.sw?'checked':''}><i></i></label>`;
+  else if(r.sel)right=`<select class="sel" aria-label="${r.t}">${r.sel.map(x=>`<option value="${x}">${x}</option>`).join('')}</select>`;
+  else if(r.b)right=`<button class="btn${r.primary?' primary':''}${r.danger?' danger':''}" data-toast="${r.t}">${r.b}</button>`;
+  else if(r.v)right=`<span class="val">${r.v}</span><span class="dot" style="background:var(--ok)"></span>`;
+  const lead=r.icon?tile(r.icon,26,7):'';
+  return `<div class="row">${lead}<div class="tx"><b>${r.t}${r.warn?' <span style="color:var(--warn)">!</span>':''}</b>${r.d?`<span>${r.d}</span>`:''}${path?`<span class="found">${path}</span>`:''}${r.steel&&S.steel?'<span class="tag-steel" style="margin-top:4px">Проверено</span>':''}</div>${right}</div>`;
+}
+$('#setNav').insertAdjacentHTML('beforeend',SEC.map(s=>`<button data-sec="${s.id}" aria-current="${s.id===setCur}"><span class="ic" style="background:${s.c}">${s.i}</span><span>${s.t}</span></button>`).join(''));
+function renderSettings(quiet){
+  const q=$('#sq').value.trim().toLowerCase();
+  $('#setNav').classList.toggle('searching',!!q);
+  $$('#setNav button').forEach(b=>b.setAttribute('aria-current',String(!q&&b.dataset.sec===setCur)));
+  moveInd($('#setNav'),$(`#setNav [data-sec="${setCur}"]`));
+  let html;
+  if(q){
+    const hits=[];SEC.forEach(s=>s.g.forEach(g=>g.r.forEach(r=>{const hay=[r.t,r.d||'',s.t,tr(r.t),tr(r.d||''),tr(s.t)].join(' ').toLowerCase();if(hay.includes(q))hits.push(rowHTML(r,tr(s.t)+(g.t?' → '+tr(g.t):'')))})));
+    html=`<h2>${tr('Найдено: '+hits.length)}</h2>`+(hits.length?`<div class="group" style="margin-top:14px">${hits.join('')}</div>`:'<p class="empty">Такой настройки нет. Попробуй другое слово.</p>');
+  }else{
+    const s=SEC.find(x=>x.id===setCur);
+    html=`<h2><span class="ic" style="width:28px;height:28px;border-radius:7px;display:grid;place-items:center;color:#fff;background:${s.c}">${s.i.replace('<svg','<svg width="16" height="16"')}</span>${s.t}</h2>`+
+      s.g.map(g=>`${g.t?`<div class="group-title">${g.t}</div>`:'<div style="height:18px"></div>'}${g.n?`<div class="group-note">${g.n}</div>`:''}<div class="group">${g.r.map(r=>rowHTML(r)).join('')}</div>`).join('');
+  }
+  $('#setPane').innerHTML=html;
+  if(!quiet)soft($('#setPane'),8);
+}
+function openSet(id){setCur=id;$('#sq').value='';renderSettings()}
+$('#setNav').addEventListener('click',e=>{const b=e.target.closest('button');if(b){$('#sq').value='';setCur=b.dataset.sec;renderSettings();main.scrollTop=0}});
+$('#sq').addEventListener('input',()=>renderSettings(true));
+$('#setPane').addEventListener('click',e=>{const b=e.target.closest('[data-toast]');if(b)toast('Прототип: «'+tr(b.dataset.toast)+'»')});
+$('#setPane').addEventListener('change',e=>{
+  const t=e.target;
+  if(t.classList.contains('steel-toggle'))setSteel(t.checked);
+  else if(t.dataset.bind==='reduced'){S.reduced=t.checked;$('#reduced').checked=S.reduced;applyReduced()}
+  else if(t.dataset.bind==='lang')setLang(t.value);
+  else if(t.dataset.bind==='theme')setTheme(t.value,t);
+});
+
+/* ================= Demo panel ================= */
+function applyReduced(){document.documentElement.classList.toggle('reduced',S.reduced)}
+$('#reduced').onchange=e=>{S.reduced=e.target.checked;applyReduced();renderSettings(true)};
+$$('input[name=conf]').forEach(r=>r.onchange=()=>S.confirm=r.value);
+$$('input[name=out]').forEach(r=>r.onchange=()=>S.outcome=r.value);
+$('#btnReset').onclick=()=>location.reload();
+const GAL=[['plain','Не проверено','Матовая скорлупа. Яйцегейт ещё не настроен.'],['working','Проверяем','Глаза бегают. Идёт настройка или проверка.'],['ok','Базовая защита','Целая скорлупа с блеском: всё проверено.'],['attention','Нужно внимание','Небольшая трещина: остался один шаг.'],['fail','Серьёзный сбой','Сильные трещины: защита сейчас не работает.'],['leak','Утечка данных','Сквозь пролом виден желток — твои данные.'],['steel','Усиленная защита','Сталь: проверено, что без VPN не выйти.']];
+$('#btnGal').onclick=()=>{
+  $('#galGrid').innerHTML=GAL.map(g=>`<figure><div class="ge" data-s="${g[0]}" style="width:110px;height:138px;margin:0 auto"></div><figcaption><b>${g[1]}</b><span>${g[2]}</span></figcaption></figure>`).join('');
+  $$('#galGrid .ge').forEach(h=>setEgg(mountEgg(h),h.dataset.s));
+  $('#gal').classList.add('on');$('#galClose').focus();
+};
+$('#galClose').onclick=()=>$('#gal').classList.remove('on');
+$('#gal').addEventListener('click',e=>{if(e.target.id==='gal')$('#gal').classList.remove('on')});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#gal').classList.remove('on')});
+
+paintLangBtn(false);applyTheme();renderSites();renderSettings(true);syncStatus();
+requestAnimationFrame(()=>{moveInd($('#nav'),$('#nav [aria-current="page"]'));moveThumb();syncScroll(false)});
+}
+</script>
+</body>
+</html>
