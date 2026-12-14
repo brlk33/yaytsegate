@@ -47,7 +47,14 @@ class MonitorTests(unittest.TestCase):
             script.write_text(SCRIPT, encoding="utf-8")
             server = socket.create_server(("127.0.0.1", 0))
             accepted = []
-            threading.Thread(target=lambda: accepted.append(server.accept()), daemon=True).start()
+            def accept_test_client():
+                try:
+                    accepted.append(server.accept())
+                except OSError:
+                    pass  # the test closed its listener before the child could connect
+
+            accepting = threading.Thread(target=accept_test_client, daemon=True)
+            accepting.start()
             process = subprocess.Popen([sys.executable, str(script), str(data), str(server.getsockname()[1])])
             group = app_cleanup.Group("FakeApp", folders=[data])
             monitor = app_monitor.Monitor(group, roots=lambda: [psutil.Process(process.pid)] if process.poll() is None
@@ -63,6 +70,9 @@ class MonitorTests(unittest.TestCase):
             finally:
                 monitor.close()
                 server.close()
+                accepting.join(timeout=2)
+                for connection, _ in accepted:
+                    connection.close()
                 if process.poll() is None:
                     process.kill()
             events = list(monitor.events)

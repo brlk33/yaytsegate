@@ -21,6 +21,13 @@ def is_admin():
 
 @unittest.skipUnless(sys.platform == "win32", "PowerShell")
 class RecoveryTest(unittest.TestCase):
+    def test_published_recovery_uses_the_recipient_profile(self):
+        script = firewall.recovery_script()
+        self.assertIn("vpnnow=(Join-Path $Data 'vpn-rollback-now.txt')", script)
+        self.assertIn(r"vpnrb=(Join-Path $env:ProgramData 'Yaytsegate\vpn-rollback')", script)
+        self.assertNotIn(str(firewall._v2rayn_setup.BACK_NOW), script)
+        self.assertIn(str(firewall._v2rayn_setup.BACK_NOW), firewall.helper_paths())
+
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.root = Path(self.folder.name)

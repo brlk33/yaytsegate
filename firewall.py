@@ -239,7 +239,13 @@ def helper_paths(env=None):
     groups = {"group": GROUP, "kgroup": KILL_GROUP, "tungroup": TUN_GROUP,
               "vpnrb": str(_v2rayn_setup.ROLLBACK), "vpntask": _v2rayn_setup.TASK,
               "vpnnow": str(_v2rayn_setup.BACK_NOW)}
+    if env is not None:
+        # Standalone recovery is built once but runs under each recipient's profile.
+        files["vpnnow"] = Path(groups.pop("vpnnow"))
+        groups.pop("vpnrb")
     parts = [f"{key}={integration.literal(value)}" for key, value in groups.items()]
+    if env is not None:
+        parts.append(r"vpnrb=(Join-Path $env:ProgramData 'Yaytsegate\vpn-rollback')")
     for key, path in files.items():
         parts.append(f"{key}={integration.literal(path)}" if env is None
                      else f"{key}=(Join-Path {env} {integration.literal(Path(path).name)})")
