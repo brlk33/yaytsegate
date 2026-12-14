@@ -13,6 +13,8 @@ class TunTests(unittest.TestCase):
     def setUp(self):
         self.folder = Path(tempfile.mkdtemp(prefix="yg-tun-"))
         (self.folder / "guiConfigs").mkdir()
+        # Keep the fixture independent of an existing per-user v2rayN profile.
+        (self.folder / "guiConfigs" / "guiNDB.db").touch()
         self.settings = self.folder / "guiConfigs" / "guiNConfig.json"
 
     def tearDown(self):

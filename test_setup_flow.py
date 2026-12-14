@@ -112,7 +112,7 @@ class SetupFlowTests(unittest.TestCase):
         self.window.run_setup()
         self.assertEqual((self.result()["title"], self.result()["action"]), ("Нужно разрешение Windows", "allow"))
         self.assertEqual(self.rows()["TUN выключен"], "warn")
-        self.assertNotIn("v2rayN запускается с Windows: одна копия, без окна", self.rows())
+        self.assertNotIn("Автозапуск v2rayN настроен в Яйцегейте", self.rows())
 
     def test_cut_off_step_and_a_way_back_not_confirmed(self):
         self.mocks["finish"].side_effect = vs.SetupError("failed", "Настройка прервалась при записи", "write")
@@ -155,11 +155,58 @@ class SetupFlowTests(unittest.TestCase):
         self.window.run_setup()
         self.assertEqual(self.result()["outcome"], "attention")
 
+    def test_running_adapter_does_not_become_off_when_probes_disagree(self):
+        self.mocks["route"].return_value = ("off", "TUN выключен", {})
+        self.mocks["facts"].return_value = dict(GOOD, settings=False, task="missing", external="script")
+        self.window.run_setup(check_only=True)
+        self.assertNotIn("TUN выключен", self.rows())
+        self.assertNotIn("v2rayN не запускается с Windows", self.rows())
+        self.assertNotIn("Автозапуск v2rayN настроен в Яйцегейте", self.rows())
+        self.assertIsNone(self.result()["mode"])
+        self.assertNotEqual(self.result()["outcome"], "ok")
+        self.assertFalse(self.elevated)
+
+    def test_independent_enabled_start_is_not_missing(self):
+        self.mocks["facts"].return_value = dict(GOOD, task="missing", external="direct", others=1)
+        self.window.run_setup(check_only=True)
+        self.assertEqual(self.rows()["Автозапуск v2rayN включён в Windows"], "ok")
+        self.assertEqual(self.result()["mode"], "tun")
+        self.assertFalse(self.elevated)
+
+    def test_browser_check_preserves_route_and_original_time(self):
+        old = dict(at=1234, action="leaks", outcome="attention", mode="tun", port=10808, vpn_items=1,
+                   items=[["ok", "TUN"], ["warn", "old"]])
+        self.window.home_memory = lambda: (old, None)
+        self.window.show_home = mock.Mock()
+        with mock.patch.object(settings_app, "save_appearance") as save:
+            settings_app.Window.follow_leaks(self.window, [("warn", "browser", "details", "guard")])
+        new = save.call_args.kwargs["home_check"]
+        self.assertEqual((new["at"], new["mode"], new["port"]), (1234, "tun", 10808))
+        self.assertEqual(new["items"], [["ok", "TUN"], ["warn", "browser"]])
+
+    def test_busy_browser_check_completes_callback(self):
+        self.window.leak_running = True
+        done = mock.Mock()
+        settings_app.Window.check_leaks(self.window, quiet=True, then=done)
+        done.assert_called_once()
+        self.assertIsNotNone(done.call_args.args[1])
+
+    def test_helper_update_never_requests_vpn_setup(self):
+        self.mocks["helper"].return_value = "old"
+        self.window.run_setup(check_only=True)
+        self.assertEqual(self.result()["action"], "update_helper")
+        self.assertEqual(self.result()["mode"], "tun")
+        self.window.allow_firewall = mock.Mock()
+        settings_app.Window.home_action(self.window, "update_helper")
+        self.window.allow_firewall.assert_called_once()
+        self.mocks["prepare"].assert_not_called()
+        self.assertFalse(self.elevated)
+
     def test_all_in_place(self):
         self.window.run_setup()
         rows = self.rows()
         self.assertEqual(rows["Адаптер TUN включён"], "ok")
-        self.assertEqual(rows["v2rayN запускается с Windows: одна копия, без окна"], "ok")
+        self.assertEqual(rows["Автозапуск v2rayN настроен в Яйцегейте"], "ok")
         self.assertEqual((self.result()["outcome"], self.result()["mode"]), ("ok", "tun"))
         self.assertEqual(len(self.elevated), 1)
 

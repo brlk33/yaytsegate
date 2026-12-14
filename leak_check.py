@@ -103,26 +103,19 @@ def run(port, selected=None, *, strict=False, firewall=False, fetch=None):
         else:
             items.append(("ok", tr("Часовой пояс совпадает со страной VPN", "The time zone matches the VPN country"),
                           "", None))
-    if not all(privacy_guard.guard_status().values()):
-        items.append(("bad", tr("WebRTC и QUIC могут выдать настоящий адрес",
-                                "WebRTC and QUIC can reveal your real address"),
-                      tr("Браузер может связаться с сайтом напрямую по UDP мимо VPN. Включи защиту браузеров.",
-                         "A browser can reach a site directly over UDP around the VPN. Turn on browser protection."),
-                      "guard"))
+    guards = privacy_guard.guard_status()
+    if not guards or not all(guards.values()):
+        items.append(("warn", tr("Проверь защиту браузеров", "Review browser protection"),
+                      tr("Не все настройки WebRTC и QUIC включены. Это риск, утечка адреса не подтверждена.",
+                         "Some WebRTC and QUIC settings are missing. No address leak was confirmed."), "guard"))
     else:
-        items.append(("ok", tr("WebRTC и QUIC идут только через VPN", "WebRTC and QUIC go through the VPN only"),
-                      tr("Браузеры не раскроют адрес через звонки и HTTP/3.",
-                         "Browsers won't reveal the address through calls or HTTP/3."), None))
-    if privacy_guard.guard_status()["Google Chrome"]:
-        items.append(("ok", tr("Браузеры не выдают местоположение", "Browsers don't give away your location"),
-                      tr("Сайты не получат место по Wi-Fi и GPS.", "Sites can't get your place from Wi-Fi or GPS."),
-                      None))
-    else:
-        items.append(("warn", tr("Сайты могут узнать твоё место", "Sites may learn where you are"),
-                      tr("Если разрешить сайту геолокацию, браузер покажет настоящее место по Wi-Fi, и VPN тут не "
-                         "поможет. Защита браузеров это закрывает.",
-                         "If a site gets location access, the browser reports your real place from Wi-Fi and the VPN "
-                         "won't help. Browser protection closes this."), "guard"))
+        items.append(("ok", tr("Параметры защиты браузеров заданы", "Browser policies configured"),
+                      tr("Проверены настройки. Трафик WebRTC и QUIC не измерялся.",
+                         "Settings checked. WebRTC and QUIC traffic was not measured."), None))
+    if not guards or not all(guards.values()):
+        items.append(("warn", tr("Проверь доступ к местоположению", "Review location access"),
+                      tr("Сайт с разрешением на геолокацию может узнать твоё местоположение даже с VPN.",
+                         "A site with location permission can learn your location even with a VPN."), "guard"))
     if privacy_guard.windows_status():
         items.append(("ok", tr("Windows не помогает тебя узнать", "Windows doesn't help identify you"),
                       tr("Рекламный ID выключен, список языков скрыт от сайтов, место закрыто для программ.",

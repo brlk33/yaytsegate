@@ -919,8 +919,8 @@ class Window(Frameless, QWidget):
                     if check else tr("Яйцегейт ещё не проверен", "Yaytsegate isn't checked yet"),
                     tr("Он проверит VPN-программу, защиту и то, что видят сайты.",
                        "It checks your VPN app, protection and what sites see."),
-                    [("setup", tr("Настроить", "Set up"), "big")], when,
-                    tr("Не проверено", "Not checked"), tr("Нажми «Настроить»", "Press “Set up”"))
+                    [("check", tr("Проверить", "Check"), "big")], when,
+                    tr("Не проверено", "Not checked"), tr("Нажми «Проверить»", "Press “Check”"))
         outcome = check.get("outcome", "ok")
         if outcome == "fail":
             return ("fail", check.get("title") or tr("VPN не отвечает", "The VPN doesn't answer"),
@@ -1015,6 +1015,9 @@ class Window(Frameless, QWidget):
             for long in ("Проверено ", "Checked "):     # the mini status is narrow: «Сегодня в 14:20»
                 if mini_note.startswith(long):
                     mini_note = mini_note[len(long):][:1].upper() + mini_note[len(long):][1:]
+            if (self.data.get("installed") and egg_state in ("attention", "leak", "fail")
+                    and len(actions) == 1 and actions[0][0] not in ("check", "recover_vpn", "allow")):
+                actions = [*actions, ("check", tr("Проверить снова", "Check again"), "secondary")]
             self.hero.show_state(egg_state, title, text, actions, when)
             self.hero.show_steps([])
             check, _steel = self.home_memory()
@@ -1054,6 +1057,8 @@ class Window(Frameless, QWidget):
             self.run_setup()   # «Разрешить» after a refusal: the same one prompt that setup needs, not two
         elif key == "check":
             self.run_setup(check_only=True)
+        elif key == "update_helper":
+            self.allow_firewall()
         elif key == "recover_vpn":
             self.recover_vpn()
         elif key == "servers":
@@ -1230,6 +1235,18 @@ class Window(Frameless, QWidget):
             helper = result.get("helper")
             if helper == "ok":
                 mark("firewall", "done", tr("Брандмауэр готов", "The firewall is ready"))
+            elif check_only and helper == "old":
+                mark("firewall", "warn", tr("Доступно обновление помощника", "Helper update available"))
+                problem(2.95, "attention", tr("Обнови помощник брандмауэра", "Update the firewall helper"),
+                        tr("VPN работает по прежним правилам. Windows попросит разрешение на обновление помощника.",
+                           "Your VPN rules are unchanged. Windows will ask to update the helper."),
+                        "update_helper", tr("Обновить помощник", "Update helper"))
+            elif check_only:
+                mark("firewall", "unknown", tr("Помощник не найден", "Helper not found"))
+                problem(2.95, "attention", tr("Проверь помощник брандмауэра", "Check the firewall helper"),
+                        tr("Windows не показала задачу помощника. Можно установить её отдельно от VPN.",
+                           "Windows did not list the helper task. It can be installed separately from the VPN."),
+                        "update_helper", tr("Установить помощник", "Install helper"))
             elif denied:
                 mark("firewall", "warn", tr("Брандмауэр: нет разрешения Windows", "Firewall: no Windows permission"))
             else:
@@ -1281,7 +1298,14 @@ class Window(Frameless, QWidget):
                                                "Couldn't check v2rayN starting with Windows"))
                 return
             found["tun"] = bool(facts["tun"])
-            if facts["settings"] and facts["tun"]:
+            if facts["tun"] and facts["settings"] is False:
+                mark("tun", "warn", tr("Адаптер активен. В файле v2rayN TUN выключен.",
+                                      "Adapter active. TUN is off in the v2rayN file."))
+                problem(2.9, "attention", tr("Проверь TUN в v2rayN", "Check TUN in v2rayN"),
+                        tr("Адаптер работает, но настройки отличаются. Проверь TUN в окне v2rayN.",
+                           "The adapter is active, but saved settings differ. Check TUN in v2rayN."),
+                        "open_vpn", tr("Открыть v2rayN", "Open v2rayN"))
+            elif facts["settings"] and facts["tun"]:
                 mark("tun", "done", tr("Адаптер TUN включён", "The TUN adapter is on"))
             elif facts["settings"]:
                 mark("tun", "fail", tr("TUN включён в v2rayN, но адаптер не поднят",
@@ -1296,11 +1320,16 @@ class Window(Frameless, QWidget):
             else:
                 mark("tun", "warn", tr("TUN выключен", "TUN is off"))
             others = facts.get("others")
-            if facts["task"] == "unknown":
+            if facts["task"] == "missing" and facts.get("external") == "direct":
+                mark("vpnstart", "done", tr("Автозапуск v2rayN включён в Windows", "Windows starts v2rayN"))
+            elif facts["task"] == "missing" and facts.get("external") == "script":
+                mark("vpnstart", "unknown", tr("Есть отдельный сценарий запуска v2rayN. Его запуск не проверен.",
+                                               "An external v2rayN startup script is present but unverified."))
+            elif facts["task"] == "unknown" or facts.get("external") == "unknown":
                 mark("vpnstart", "unknown", tr("Не удалось проверить автозапуск", "Couldn't check autostart"))
             elif facts["task"] == "ok" and not others:
-                mark("vpnstart", "done", tr("v2rayN запускается с Windows: одна копия, без окна",
-                                            "v2rayN starts with Windows: one copy, no window"))
+                mark("vpnstart", "done", tr("Автозапуск v2rayN настроен в Яйцегейте",
+                                            "Yaytsegate starts v2rayN with Windows"))
             elif facts["task"] == "ok":
                 mark("vpnstart", "warn", tr("Есть ещё один автозапуск v2rayN — будет две копии",
                                             "There is another v2rayN autostart — two copies would start"))
@@ -1392,6 +1421,9 @@ class Window(Frameless, QWidget):
                 problem(2, "leak", tr("Проверь маршрут VPN", "Check the VPN route"),
                         text, "restart_vpn", tr("Перезапустить v2rayN", "Restart v2rayN"))
                 mark("route", "fail", text)
+            elif state == "off" and found.get("tun"):
+                mark("route", "unknown", tr("Адаптер был активен. Маршрут не подтверждён.",
+                                            "The adapter was active. Route not verified."))
             elif state == "off":
                 found["mode"] = "proxy"
                 mark("route", "warn", text)
@@ -1400,6 +1432,7 @@ class Window(Frameless, QWidget):
             self.check_leaks(quiet=True, then=after_leaks)
 
         def after_leaks(items, error):
+            found["vpn_items"] = len(found["items"])
             index = keys.index("sites")
             if error:
                 mark("sites", "unknown", tr("Не удалось проверить, что видят сайты", "Couldn't check what sites see"))
@@ -1409,8 +1442,8 @@ class Window(Frameless, QWidget):
                 if bad:
                     problem(2, "leak", bad[0][1], bad[0][2] or "", "leaks", "")
                 elif warn:
-                    problem(3, "attention", tr("Остался один шаг", "One step left"),
-                            warn[0][1] + ("" if not warn[0][2] else ". " + warn[0][2]), "leaks", tr("Исправить", "Fix"))
+                    problem(3, "attention", warn[0][1], warn[0][2] or "", "leaks",
+                            tr("Проверить настройки", "Review settings"))
                 steps[index][1] = "fail" if bad else "warn" if warn else "done"
                 found["items"].extend((item[0], item[1]) for item in items)
                 show(1.0)
@@ -1428,7 +1461,8 @@ class Window(Frameless, QWidget):
                 problem(3, "attention", tr("Подключение изменилось", "Connection changed"),
                         tr("Повтори проверку VPN.", "Check the VPN again."), "check",
                         tr("Проверить снова", "Check again"))
-            context = {"mode": found["mode"], "client": getattr(live, "name", None), "port": found.get("port"),
+            context = {"vpn_items": found.get("vpn_items", len(found["items"])),
+                       "mode": found["mode"], "client": getattr(live, "name", None), "port": found.get("port"),
                        "route_version": 2, "proxy": bool(found.get("proxy"))}
             if found["mode"] == "proxy" and found.get("proxy"):
                 # verified: the proxy works, TUN is off. Said plainly, with the one step that turns TUN on
@@ -4764,6 +4798,8 @@ class Window(Frameless, QWidget):
         in the same run once the person allowed it. `rechecked`: what "Fix everything" just did, shown on top."""
         import leak_check
         if getattr(self, "leak_running", False):
+            if then is not None:
+                then([], RuntimeError("check in progress"))
             return
         self.leak_running = True
         if not quiet:
@@ -4811,18 +4847,25 @@ class Window(Frameless, QWidget):
         check, _steel = self.home_memory()
         if check is None:
             return
-        bad = [item for item in items if item[0] == "bad"]
-        if bad:
-            self.remember_check("leak", bad[0][1], bad[0][2] or "", "leaks", "",
-                                [(item[0], item[1]) for item in items])
-        elif check.get("outcome") == "leak" or (check.get("outcome") == "attention" and check.get("action") == "leaks"):
-            warn = [item for item in items if item[0] == "warn"]
-            if warn:
-                self.remember_check("attention", tr("Остался один шаг", "One step left"),
-                                    warn[0][1] + ("" if not warn[0][2] else ". " + warn[0][2]), "leaks",
-                                    tr("Исправить", "Fix"), [(item[0], item[1]) for item in items])
-            else:
-                self.remember_check("ok", items=[(item[0], item[1]) for item in items])
+        # Browser checks cannot renew a VPN verdict, clear a routing failure or erase startup evidence.
+        if check.get("action") not in (None, "leaks") or check.get("outcome") == "fail":
+            return
+        bad = next((row for row in items if row[0] == "bad"), None)
+        warn = next((row for row in items if row[0] == "warn"), None)
+        if not (bad or warn) and check.get("outcome") == "ok":
+            return
+        count = check.get("vpn_items", 0)
+        if not isinstance(count, int) or count < 0:
+            count = 0
+        rows = (check.get("items") or [])[:count] + [[row[0], row[1]] for row in items]
+        if bad or warn:
+            row = bad or warn
+            changes = dict(outcome="leak" if bad else "attention", title=row[1], text=row[2] or "",
+                           action="leaks", action_text=tr("Проверить настройки", "Review settings"))
+        else:
+            changes = dict(outcome="attention", title=tr("Осталось проверить VPN", "Check the VPN"),
+                           text="", action="check", action_text=tr("Проверить", "Check"))
+        save_appearance(home_check={**check, **changes, "items": rows})
         self.show_home()
 
     def console_items(self):

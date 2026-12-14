@@ -23,10 +23,14 @@ class Tools(unittest.TestCase):
     def setUp(self):
         self.shown = []
         for patch in (mock.patch.object(tools, "run_task", lambda _w, work, done: done(*self.call(work))),
-                      mock.patch.object(tools, "show_dialog", lambda *args, **kw: self.shown.append((args, kw))),
+                      mock.patch.object(tools, "show_dialog", self.dialog),
                       mock.patch.object(tools, "alert", lambda *args: self.shown.append((args, {"alert": True})))):
             patch.start()
             self.addCleanup(patch.stop)
+
+    def dialog(self, *args, **kw):
+        self.shown.append((args, kw))
+        return kw.get("default")
 
     @staticmethod
     def call(work):

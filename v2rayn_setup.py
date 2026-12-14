@@ -328,6 +328,11 @@ def register_code(exe, digest, user):
 
 
 ROLLBACK_FUNCTIONS = r"""
+function YgRequireFileHash {
+ if(-not (Get-Command Get-FileHash -ErrorAction SilentlyContinue)){
+  Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1') -ErrorAction Stop
+ }
+}
 function YgTaskExists($task){
  [bool](Get-ScheduledTask -TaskPath '\' -ErrorAction Stop | Where-Object { $_.TaskName -eq $task })
 }
@@ -358,6 +363,7 @@ function YgVpnRollback($rb, $task, $fw='none'){
   function YgPreviousProcess { Get-Process -Name 'v2rayN' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } }
   if($late){
    $step='settings'
+   YgRequireFileHash
    $hash=(Get-FileHash -LiteralPath $saved).Hash
    if(-not $hash -or ($p.hash -and $hash -ne $p.hash)){ throw 'backup' }
    foreach($x in @(YgPreviousProcess)){
@@ -488,7 +494,7 @@ def setup_code(exe, digest, user, ready=None, removals=(), wait=TUN_WAIT, fault=
         "Remove-Item -LiteralPath (Join-Path $rb 'task.xml') -Force -ErrorAction SilentlyContinue; "
         "if($had){ Export-ScheduledTask -TaskPath '\\' -TaskName $task | Set-Content -LiteralPath (Join-Path $rb 'task.xml') -Encoding Unicode }; "
         "Copy-Item -LiteralPath $target -Destination (Join-Path $rb 'guiNConfig.json') -Force; "
-        "$hash=(Get-FileHash -LiteralPath $target).Hash; "
+        "YgRequireFileHash; $hash=(Get-FileHash -LiteralPath $target).Hash; "
         "if(-not $hash -or (Get-FileHash -LiteralPath (Join-Path $rb 'guiNConfig.json')).Hash -ne $hash){ throw 'backup' }; "
         "if($wasTun){ $route=YgVpnRoute }; YgStage 'saved'; "
         # 2. the changes
@@ -575,6 +581,31 @@ def prepare(exe, user=None):
     return code, info
 
 
+def external_start(exe):
+    """Report startup evidence only. Never run or parse a user's startup script."""
+    import client_autostart
+    import integration
+    try:
+        if any(not client_autostart.switched_off(name, client_autostart.APPROVED)
+               for name in client_autostart.entries(exe)):
+            return "direct"
+        code = (
+            "$exe=" + integration.literal(str(exe)) + "; "
+            "$me=[Security.Principal.WindowsIdentity]::GetCurrent(); "
+            "Get-ScheduledTask -ErrorAction Stop | Where-Object { $_.Settings.Enabled -and "
+            "$_.TaskName -ne " + integration.literal(TASK) + " -and "
+            "$_.Principal.UserId -in @($me.Name,$me.User.Value,$env:USERNAME) -and "
+            "($_.Triggers | Where-Object { $_.Enabled -and $_.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger' "
+            "-and (!$_.UserId -or $_.UserId -in @($me.Name,$me.User.Value,$env:USERNAME)) }) "
+            "} | ForEach-Object { $t=$_; foreach($a in $t.Actions){ "
+            "if($a.Execute -and $a.Execute.Trim('\"') -eq $exe){'direct'} "
+            "elseif($t.TaskName -match 'v2rayn' -and $a.Arguments -match 'v2rayn'){ 'script' } } }")
+        rows = integration.ps(code).split()
+        return "direct" if "direct" in rows else "script" if "script" in rows else ""
+    except OSError:
+        return "unknown"
+
+
 def facts(exe, action=None):
     """What really is in place now, each part on its own: {"settings": bool|None, "tun": bool, "running": bool,
     "task": missing|ok|other|unknown, "others": int}. None for what could not be read."""
@@ -582,8 +613,11 @@ def facts(exe, action=None):
     import client_autostart
     found = {"settings": None, "tun": tun_up(), "running": bool(client_autostart.pids_of(exe)),
              "task": task_state(expected=action), "others": None}
+    if found["task"] == "missing":
+        found["external"] = external_start(exe)
     try:
-        found["settings"] = bool(value(read_settings(exe.parent), "TunModeItem", "EnableTun"))
+        setting = value(read_settings(exe.parent), "TunModeItem", "EnableTun")
+        found["settings"] = setting if isinstance(setting, bool) else None
     except (OSError, ValueError):
         pass
     try:
@@ -855,7 +889,7 @@ def server_problem(root, remembered=None):
 ROUTE_PROBE = r"""
 $tm=$args[0]; $ips=@($args[1] -split ',' | Where-Object { $_ });
 $o=[ordered]@{tun=$null; routes=[ordered]@{}; v6=$false};
-$a=Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' -and ($_.InterfaceDescription -match $tm -or $_.Name -match $tm) } | Select-Object -First 1;
+$a=Get-NetAdapter -ErrorAction Stop | Where-Object { $_.Status -eq 'Up' -and ($_.InterfaceDescription -match $tm -or $_.Name -match $tm) } | Select-Object -First 1;
 if($a){ $s=Get-NetAdapterStatistics -Name $a.Name -ErrorAction SilentlyContinue;
  $o.tun=[ordered]@{alias=[string]$a.Name; id=[string]$a.InterfaceGuid; index=$a.ifIndex; rx=$s.ReceivedBytes; tx=$s.SentBytes} }
 foreach($ip in $ips){ $r=''; try { $r=[string](@(Find-NetRoute -RemoteIPAddress $ip -ErrorAction Stop | Where-Object { $_.InterfaceAlias })[0].InterfaceAlias) } catch { }; $o.routes[$ip]=$r }
@@ -947,6 +981,9 @@ def route_check(port, direct=None, through=None, probe=None, addresses=None):
     if not before or "tun" not in before:
         return unknown(tr("Windows не показала маршруты.", "Windows didn't show the routes."))
     if before["tun"] is None:
+        if probe is None and tun_up():
+            return unknown(tr("адаптер активен, но Windows не подтвердила маршрут.",
+                              "an adapter is active but Windows did not confirm the route."))
         return "off", tr("TUN выключен.", "TUN is off."), details
     alias = before["tun"].get("alias")
     routes = before.get("routes") or {}
