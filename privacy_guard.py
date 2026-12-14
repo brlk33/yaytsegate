@@ -339,8 +339,9 @@ def _routed(change, allow_prompt=True):
 
 def set_guard(on, root=POLICIES):
     if root == POLICIES:
-        return _routed(lambda mirror: set_guard(on, mirror))
-    apply_level("guard", root) if on else remove_level("guard", root)
+        _routed(lambda mirror: apply_level("guard", mirror) if on else remove_level("guard", mirror))
+    else:
+        apply_level("guard", root) if on else remove_level("guard", root)
     update(browser_guard=bool(on))
 
 

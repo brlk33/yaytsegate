@@ -132,6 +132,11 @@ class PrivacyWorker(QThread):
             lock.unlock()
 
 
+def display_running(data):
+    """Reuse the worker's observation only for painting. Connection decisions still check live state."""
+    return data["client_running"] if "client_running" in data else bool(data.get("client") and data["client"].running)
+
+
 class Snapshot(QThread):
     """Collects everything the window shows, so the interface never waits on Windows or a client."""
     ready = Signal(dict)
@@ -177,11 +182,14 @@ class Snapshot(QThread):
         except Closed as error:
             client, data["client_error"] = None, str(error)
         data["client"] = client
+        data["client_running"] = bool(client and client.running)
+        data["client_keys"] = tuple((item.key, data["client_running"] if client and item.key == client.key
+                                     else item.running) for item in data["clients"])
         data["servers"], data["selected"], data["delays"], data["groups"], data["group"] = [], None, {}, [], None
         if client is not None:
             try:
                 data["servers"] = client.servers()
-                data["selected"] = client.selected() if client.running else None
+                data["selected"] = client.selected() if data["client_running"] else None
                 data["delays"] = client.delays()
                 if isinstance(client, clients.Clash):
                     data["groups"], data["group"] = client.groups(), client.group()
@@ -885,7 +893,7 @@ class Window(Frameless, QWidget):
                        "Yaytsegate works together with a VPN app such as v2rayN. Show where it is."),
                     [("find_vpn", tr("Указать программу", "Point to the app"), "big")], when,
                     tr("Сбой VPN", "VPN failure"), tr("Программа не найдена", "App not found"))
-        if client is not None and not client.running:
+        if client is not None and not display_running(data):
             return ("fail", tr("VPN не запущен", "The VPN isn't running"),
                     tr(f"{client.name} не запущен. Сайты из списка сейчас не откроются.",
                        f"{client.name} isn't running. Sites on the list won't open now."),
@@ -1090,6 +1098,7 @@ class Window(Frameless, QWidget):
         if "client" not in self.data:
             # At first launch the installer opens the window before discovery has returned.
             self.waiting_for_snapshot = True
+            self.waiting_check_only = check_only
             self.snapshot.refresh()
             return
         self.setup_busy = True
@@ -2870,7 +2879,8 @@ class Window(Frameless, QWidget):
         if getattr(self, "waiting_for_snapshot", False):
             self.waiting_for_snapshot = False
             if not (data.get("vpn_start") or {}).get("pending"):
-                QTimer.singleShot(0, self.run_setup)
+                check_only = getattr(self, "waiting_check_only", False)
+                QTimer.singleShot(0, lambda: self.run_setup(check_only=check_only))
         elif getattr(self, "resume_setup", False) and data.get("client") is not None:
             self.resume_setup = False   # «Указать программу» continues setup from the same place
             QTimer.singleShot(0, self.run_setup)
@@ -2903,7 +2913,7 @@ class Window(Frameless, QWidget):
         names = {row.id: row.name for row in data.get("servers", [])}
         if client is None:
             self.subtitle.setText(data.get("client_error") or tr("Программа для VPN не найдена", "No VPN client found"))
-        elif not client.running:
+        elif not display_running(data):
             self.subtitle.setText(f"{client.name} · " + tr("не запущен", "not running"))
         else:
             current = names.get(data.get("selected"), tr("сервер не выбран", "no server selected"))
@@ -2934,7 +2944,7 @@ class Window(Frameless, QWidget):
         delay = (data.get("delays") or {}).get(data.get("selected"))
         if client is None:
             text, tone = tr("VPN-программа не найдена", "No VPN app found"), "bad"
-        elif not client.running:
+        elif not display_running(data):
             text, tone = tr(f"{client.name} не запущен", f"{client.name} isn't running"), "bad"
         elif working:
             details = [client.name, server or tr("сервер не выбран", "no server selected")]
@@ -2950,12 +2960,14 @@ class Window(Frameless, QWidget):
     def show_clients(self, data):
         items = data.get("clients", [])
         current = data.get("client")
-        keys = tuple((item.key, clients.backend(item).status()) for item in items)
+        keys = data.get("client_keys")
+        if keys is None:
+            keys = tuple((item.key, item.running) for item in items)
         if keys != self.client_keys:
             self.client_keys = keys
             self.client_box.clear()
-            for item in items:
-                self.client_box.addItem(icon("server", C["green"] if item.running else C["text2"]),
+            for item, (_, running) in zip(items, keys):
+                self.client_box.addItem(icon("server", C["green"] if running else C["text2"]),
                                         item.name, item.key)
             if not items:
                 self.client_box.addItem(tr("Программы для VPN не найдены", "No VPN clients found"), None)
@@ -3256,7 +3268,7 @@ class Window(Frameless, QWidget):
         catalog_rows = self.data.get("servers", [])
         client = self.data.get("client")
         return (tuple(catalog_rows), frozenset(self.data.get("approved", set())), self.data.get("priority"),
-                self.search.text().strip().casefold(), category, client and client.key, client and client.running,
+                self.search.text().strip().casefold(), category, client and client.key, display_running(self.data),
                 self.sort_box.currentData(), self.server_limit,
                 tuple(sorted(self.data.get("delays", {}).items())) if self.sort_box.currentData() == "delay" else ())
 
@@ -3402,7 +3414,7 @@ class Window(Frameless, QWidget):
         if client is None:
             text = tr("Установи v2rayN, Hiddify или другой клиент с Clash API — Яйцегейт найдёт его сам.",
                       "Install v2rayN, Hiddify or another Clash API client — Yaytsegate will find it.")
-        elif not client.running and isinstance(client, clients.Clash):
+        elif isinstance(client, clients.Clash) and not display_running(self.data):
             text = tr(f"Запусти {client.name}, и здесь появятся его серверы.",
                       f"Start {client.name} and its servers will appear here.")
         elif query:
@@ -4754,32 +4766,28 @@ class Window(Frameless, QWidget):
         except OSError as error:
             alert(self, product.NAME, str(error))
 
+    def change_privacy_option(self, switch, change, on):
+        switch.setEnabled(False)
+
+        def finished(_result, error):
+            switch.setEnabled(True)
+            if error:
+                switch.setChecked(not on)
+                alert(self, product.NAME, str(error))
+            else:
+                self.footer.setText(tr("Настройки сохранены.", "Settings saved."))
+
+        self.footer.setText(tr("Применяю настройки…", "Applying settings…"))
+        run_task(self, lambda: change(bool(on)), finished)
+
     def toggle_guard(self, on):
-        try:
-            privacy_guard.set_guard(bool(on))
-        except OSError as error:
-            self.guard_toggle.setChecked(not on)
-            alert(self, product.NAME, str(error))
-            return
-        self.footer.setText(tr("Перезапусти браузеры, чтобы защита заработала.",
-                               "Restart your browsers for the protection to take effect.") if on else "")
+        self.change_privacy_option(self.guard_toggle, privacy_guard.set_guard, on)
 
     def toggle_browser_strict(self, on):
-        try:
-            privacy_guard.set_strict(bool(on))
-        except OSError as error:
-            self.strict_browsers.setChecked(not on)
-            alert(self, product.NAME, str(error))
-            return
-        self.footer.setText(tr("Перезапусти браузеры, чтобы настройки заработали.",
-                               "Restart your browsers for the settings to take effect.") if on else "")
+        self.change_privacy_option(self.strict_browsers, privacy_guard.set_strict, on)
 
     def toggle_windows_privacy(self, on):
-        try:
-            privacy_guard.set_windows(bool(on))
-        except OSError as error:
-            self.windows_toggle.setChecked(not on)
-            alert(self, product.NAME, str(error))
+        self.change_privacy_option(self.windows_toggle, privacy_guard.set_windows, on)
 
     def erase_traces(self):
         if not confirm(self, tr("Следы", "Traces"), tr("Стереть следы Яйцегейта?", "Erase Yaytsegate's traces?"),
@@ -4793,18 +4801,40 @@ class Window(Frameless, QWidget):
                  lambda count, error: self.footer.setText(str(error) if error else tr(
                      f"Стёрто: {count}", f"Erased: {count}")))
 
+    def leak_progress(self, text):
+        # Show a native, non-blocking dialog before the first network or PowerShell call.
+        dialog = Dialog(self)
+        dialog.setObjectName("leakProgress")
+        dialog.setWindowTitle(tr("Проверка утечек", "Leak check"))
+        dialog.setWindowModality(Qt.WindowModality.WindowModal)
+        dialog.setMinimumWidth(px(370))
+        body = dialog.content()
+        body.setContentsMargins(px(24), px(6), px(24), px(24))
+        caption = wrapped(text, "setLabel")
+        body.addWidget(caption)
+        bar = QProgressBar()
+        bar.setRange(0, 0)
+        bar.setTextVisible(False)
+        bar.setFixedHeight(px(6))
+        body.addWidget(bar)
+        dialog.show()
+        return dialog, caption
+
     def check_leaks(self, rechecked=None, quiet=False, then=None):
         """Run the leak check off the interface thread and show what sites can see. Console programs are checked
         in the same run once the person allowed it. `rechecked`: what "Fix everything" just did, shown on top."""
         import leak_check
-        if getattr(self, "leak_running", False):
+        if getattr(self, "leak_running", False) or getattr(self, "fix_running", False):
             if then is not None:
                 then([], RuntimeError("check in progress"))
             return
         self.leak_running = True
+        progress = None
         if not quiet:
-            self.footer.setText(tr("Проверяю ещё раз после исправления…", "Checking again after the fix…")
-                                if rechecked else tr("Проверяю, что видят сайты…", "Checking what sites see…"))
+            caption = (tr("Проверяю изменения…", "Checking changes…") if rechecked else
+                       tr("Проверяю подключение и настройки…", "Checking connection and settings…"))
+            progress, _label = self.leak_progress(caption)
+            self.footer.setText(caption)
         with_console = bool(appearance().get("console_check"))
         strict = bool((self.data.get("strict") or {}).get("enabled"))
         firewall_info = self.data.get("firewall")
@@ -4820,17 +4850,20 @@ class Window(Frameless, QWidget):
                 except (OSError, ValueError) as error:
                     items = list(items) + [("warn", tr("Консольные программы не проверены",
                                                        "Console programs not checked"), str(error), None)]
+            try:
+                import privacy_audit
+                privacy_audit.remember_leaks(items)
+            except OSError:
+                pass
             return items
 
         def done(items, error):
             self.leak_running = False
+            if progress is not None:
+                progress.close()
+                progress.deleteLater()
             self.footer.setText("")
             if not error:
-                try:
-                    import privacy_audit
-                    privacy_audit.remember_leaks(items)
-                except OSError:
-                    pass
                 self.show_leak_results()
             if then is not None:
                 then(items, error)
@@ -5031,65 +5064,107 @@ class Window(Frameless, QWidget):
             button.hide()
             caption.show()
 
-        def run_fix(fix, after=None):
-            """Applies one fix; `after()` runs once it is in place (TUN finishes in the background)."""
-            kind = fix.split(":", 1)[0]
-            if kind == "tun":
-                if not confirm(self, tr("Режим TUN", "TUN mode"), tr("Включить TUN в v2rayN?", "Turn on TUN in v2rayN?"),
-                               tr("Через VPN пойдут все программы, даже те, что не смотрят на прокси. v2rayN "
-                                  "перезапустится: на эти несколько секунд интернет выключится полностью, чтобы "
-                                  "ничего не ушло мимо VPN, и включится, как только заработает TUN. Windows "
-                                  "спросит разрешение администратора: без него TUN не работает.",
-                                  "Every program goes through the VPN, even those that ignore the proxy. v2rayN "
-                                  "restarts: for those few seconds the internet is off entirely, so nothing leaves "
-                                  "around the VPN, and it comes back as soon as TUN works. Windows asks for "
-                                  "administrator permission: TUN does not work without it."),
-                               action=tr("Включить TUN", "Turn on TUN")):
-                    return False
-                import v2rayn_tun
+        completed = set()
 
-                def finished(_result, error):
+        def run_fixes(requests, *, all_rows):
+            if getattr(self, "fix_running", False):
+                return
+            queue = list(dict.fromkeys(f for f in requests if f not in completed))
+            # Do not start a VPN restart while another helper operation is outstanding.
+            queue.sort(key=lambda f: {"tun": 1, "strict": 2}.get(f.partition(":")[0], 0))
+            if not queue:
+                if all_rows:
+                    recheck()
+                return
+            total = len(queue)
+            self.fix_running = True
+            progress, status = self.leak_progress(tr("Применяю настройки…", "Applying settings…"))
+            errors = []
+
+            def finish():
+                self.fix_running = False
+                progress.close()
+                progress.deleteLater()
+                self.footer.setText("")
+                if errors:
+                    alert(self, tr("Не всё исправлено", "Some changes failed"), "\n".join(errors))
+                if all_rows:
+                    recheck()
+
+            def advance():
+                if not queue:
+                    finish()
+                    return
+                fix = queue.pop(0)
+                kind, _, argument = fix.partition(":")
+                name = (tr("часовой пояс", "time zone") if kind == "zone" else names[kind][1])
+                text = f"{total - len(queue)} / {total}  ·  {name}"
+                status.setText(text)
+                self.footer.setText(text)
+
+                def done(_result, error):
                     if error:
-                        alert(self, tr("Режим TUN", "TUN mode"), str(error))
-                        return
-                    self.footer.setText(tr("TUN включён: v2rayN перезапущен.", "TUN is on: v2rayN restarted."))
-                    if after:
-                        after()
-                run_task(self, lambda: v2rayn_tun.enable(fix.split(":", 1)[1]), finished)
-                done_steps.append(names["tun"][1])
-                return True
-            if kind == "guard":
-                self.guard_toggle.setChecked(True)
-                self.toggle_guard(True)
-            elif kind == "windows":
-                self.windows_toggle.setChecked(True)
-                self.toggle_windows_privacy(True)
-            elif kind == "strict":
-                QTimer.singleShot(0, lambda: self.set_steel(True))
-            elif kind == "git":
-                import console_leaks
-                import updates
-                try:
-                    console_leaks.set_git_proxy(updates.vpn_port())
-                except (OSError, subprocess.SubprocessError) as error:
-                    alert(self, "Git", str(error))
-                    return False
-            elif kind == "zone":
-                try:
-                    zone = clock.match(fix[5:], pin=True)
-                    privacy_guard.update(zone_mode="windows")
-                    self.footer.setText(tr(f"Часовой пояс: {zone}.", f"Time zone: {zone}."))
-                except (OSError, subprocess.SubprocessError) as error:
-                    alert(self, tr("Часовой пояс", "Time zone"), str(error))
-                    return False
-                done_steps.append(tr("часы в поясе VPN", "clock in the VPN zone"))
-                if after:
-                    after()
-                return True
-            done_steps.append(names[kind][1])
-            if after:
-                after()
-            return True
+                        diagnostics.log("fix", f"{kind} failed: {type(error).__name__}")
+                        errors.append(f"{name} — {error}")
+                    else:
+                        completed.add(fix)
+                        done_steps.append(name)
+                        if kind == "guard":
+                            self.guard_toggle.setChecked(True)
+                        elif kind == "windows":
+                            self.windows_toggle.setChecked(True)
+                        if not all_rows:
+                            for key, dot, button, caption in pending:
+                                if key == fix and button is not None and shiboken6.isValid(button):
+                                    mark(dot, button, caption)
+                    QTimer.singleShot(0, advance)
+
+                if kind == "tun" and not confirm(progress, tr("Режим TUN", "TUN mode"),
+                                                  tr("Включить TUN в v2rayN?", "Turn on TUN in v2rayN?"),
+                                                  tr("Потребуется разрешение Windows. При перезапуске VPN интернет ненадолго отключится.",
+                                                     "Windows permission required. Restarting the VPN briefly interrupts the network."),
+                                                  action=tr("Включить TUN", "Turn on TUN")):
+                    QTimer.singleShot(0, advance)
+                    return
+                if kind == "strict":
+                    progress.hide()
+                    self.set_steel(True)
+                    def wait_steel():
+                        if getattr(self, "steel_busy", False):
+                            QTimer.singleShot(250, wait_steel)
+                            return
+                        if (self.home_memory()[1] or {}).get("ok") and self.home_steel.isChecked():
+                            done(None, None)
+                        else:
+                            done(None, OSError(tr("Проверь результат на главной.", "Review the result on Home.")))
+                    QTimer.singleShot(250, wait_steel)
+                    return
+
+                def work():
+                    if kind == "guard":
+                        privacy_guard.set_guard(True)
+                        guards = privacy_guard.guard_status()
+                        if not guards or not all(guards.values()):
+                            raise OSError(tr("Проверь настройки браузеров.", "Review browser settings."))
+                    elif kind == "windows":
+                        privacy_guard.set_windows(True)
+                        if not privacy_guard.windows_status():
+                            raise OSError(tr("Windows не подтвердила изменения.", "Windows did not confirm the changes."))
+                    elif kind == "git":
+                        import console_leaks
+                        import updates
+                        console_leaks.set_git_proxy(updates.vpn_port())
+                    elif kind == "zone":
+                        clock.match(argument, pin=True)
+                        privacy_guard.update(zone_mode="windows")
+                    elif kind == "tun":
+                        import v2rayn_tun
+                        v2rayn_tun.enable(argument)
+                    else:
+                        raise ValueError(kind)
+                run_task(self, work, done)
+
+            QTimer.singleShot(0, advance)
 
         pending = []    # (fix, dot, button, caption) still to do
         if problems:
@@ -5126,8 +5201,7 @@ class Window(Frameless, QWidget):
                     caption.hide()
                     line.addWidget(button, 0, Qt.AlignmentFlag.AlignVCenter)
                     line.addWidget(caption, 0, Qt.AlignmentFlag.AlignVCenter)
-                    button.clicked.connect(lambda _c=False, f=fix, d=dot, b=button, c=caption:
-                                           run_fix(f, lambda: mark(d, b, c)))
+                    button.clicked.connect(lambda _c=False, f=fix: run_fixes([f], all_rows=False))
                     pending.append((fix, dot, button, caption))
                 rows.addLayout(line)
                 if kind == "zone":
@@ -5152,7 +5226,7 @@ class Window(Frameless, QWidget):
             more.clicked.connect(flip)
             column.addWidget(more, 0, Qt.AlignmentFlag.AlignLeft)
             column.addWidget(listing)
-        bad = len(pending)    # only what has a button counts as «to fix»; the rest is explained by its «?»
+        bad = len({entry[0] for entry in pending})
         if rechecked:
             headline = tr("Всё исправлено", "Everything is fixed") if not bad else \
                 tr(f"Осталось исправить: {bad}", f"Still to fix: {bad}")
@@ -5167,9 +5241,9 @@ class Window(Frameless, QWidget):
             actions.append(("console", tr("Проверить и консоль", "Check console too")))
         actions.append(("close", tr("Готово", "Done")))
         title = tr("Проверка утечек", "Leak check")
+        recheck = lambda: QTimer.singleShot(150, lambda: self.check_leaks(rechecked=list(done_steps)))
         choice = show_dialog(self, title, headline, "", extra=holder,
                              actions=tuple(actions), default="fix" if actions[0][0] == "fix" else "close")
-        recheck = lambda: QTimer.singleShot(600, lambda: self.check_leaks(rechecked=list(done_steps)))
         if choice == "console":
             self.check_console()
             return
@@ -5181,13 +5255,7 @@ class Window(Frameless, QWidget):
             return
         if choice == "fix":
             zones = [entry for entry in pending if entry[0].startswith("zone:")][:1]
-            tun = [entry for entry in fixable if entry[0].startswith("tun:")]
-            for fix, *_ in [*[e for e in fixable if not e[0].startswith("tun:") and not e[2].isHidden()], *zones]:
-                run_fix(fix)
-            if tun and not tun[0][2].isHidden():
-                if run_fix(tun[0][0], recheck):
-                    return
-            recheck()
+            run_fixes([entry[0] for entry in fixable + zones], all_rows=True)
             return
         if done_steps:
             recheck()

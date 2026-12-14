@@ -1,6 +1,6 @@
 //! Background chores of the old tray, handed to the old exe (`--core-task`) on a timetable:
 //! starting the VPN at logon, lists, cleanup, forgetting old browser policies, updates, the leak-risk
-//! check through the VPN (its answer goes to zone.rs), the offer of the right browser for a rule site, the
+//! check through the VPN (its answer goes to zone.rs), the
 //! background privacy audit (`privacy-watch`, the job itself follows the user's interval) and the kill switch's
 //! adapter watch (killswitch.rs), and the watch over v2rayN's start with Windows, TUN and server (`vpn-watch`).
 use crate::live::ask_old;
@@ -62,9 +62,6 @@ pub fn run(data: std::path::PathBuf, policy: Arc<Policy>, tray: Arc<Shared>) {
     jobs.retain(|job| !skip.split(',').any(|name| name.trim() == job.name));
     let mut risk_next = Instant::now() + Duration::from_secs(pick(3, 120));
     let risk_busy = Arc::new(AtomicBool::new(false));
-    let offering = Arc::new(AtomicBool::new(false));
-    let later: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
-    let mut snoozed: std::collections::HashMap<String, Instant> = std::collections::HashMap::new();
     let mut adapters_next = Instant::now() + Duration::from_secs(15);
     let mut adapters: Option<Vec<String>> = None;
     loop {
@@ -125,44 +122,6 @@ pub fn run(data: std::path::PathBuf, policy: Arc<Policy>, tray: Arc<Shared>) {
                     });
                 }
             }
-        }
-        // A rule site asked for by the wrong browser: one window offers the right one. Nothing opens by
-        // itself (a browser retries a refused site in the background all the time), and each site is
-        // asked about at most once in 10 minutes, 30 after "not now".
-        snoozed.retain(|_, until: &mut Instant| *until > Instant::now());
-        for item in policy.take_notices() {
-            let rule = item["rule"].as_str().unwrap_or("").to_string();
-            if snoozed.contains_key(&rule) || offering.load(Ordering::Relaxed) {
-                continue;
-            }
-            snoozed.insert(rule.clone(), Instant::now() + Duration::from_secs(600));
-            offering.store(true, Ordering::Relaxed);
-            let (offering, later, tray) = (offering.clone(), later.clone(), tray.clone());
-            std::thread::spawn(move || {
-                let answer = ask_old(&["--core-task", "browser-offer", &item.to_string()], Duration::from_secs(900));
-                match answer.as_deref() {
-                    Ok("later") => later.lock().unwrap().push(rule),
-                    Ok("open") | Ok("") => {}
-                    _ => {
-                        // No window (the old exe failed): a balloon that opens the browser on a click.
-                        let browser = item["browser"].as_str().unwrap_or("").to_string();
-                        let url = item["url"].as_str().unwrap_or("").to_string();
-                        let name = item["name"].as_str().unwrap_or("");
-                        let stem = Path::new(&browser).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-                        let english = crate::policy::english(&tray.data);
-                        let (title, text) = if english {
-                            ("Yaytsegate stopped this".to_string(), format!("“{name}” opens only in {stem}. Click to open it there."))
-                        } else {
-                            ("Яйцегейт не пустил".to_string(), format!("«{name}» открывается только в {stem}. Нажми, чтобы открыть там."))
-                        };
-                        tray.balloon(&title, &text, Click::Open { browser, url });
-                    }
-                }
-                offering.store(false, Ordering::Relaxed);
-            });
-        }
-        for rule in std::mem::take(&mut *later.lock().unwrap()) {
-            snoozed.insert(rule, Instant::now() + Duration::from_secs(1800));
         }
         // Balloons the old exe asks for (tray-notices.json): the newest one is shown.
         let notices = data.join("tray-notices.json");

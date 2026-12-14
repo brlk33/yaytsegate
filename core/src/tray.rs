@@ -1,14 +1,12 @@
 //! The tray icon of the core: the old tray's menu (settings, rules, update, turn off) and balloons.
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
-use std::process::Command;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 #[derive(Clone, Debug)]
 pub enum Click {
     Nothing,
-    Open { browser: String, url: String },
     InstallUpdate,
 }
 
@@ -276,9 +274,6 @@ fn turn_off() {
 
 fn clicked(click: Click) {
     match click {
-        Click::Open { browser, url } => {
-            let _ = Command::new(browser).arg(url).creation_flags(0).spawn();
-        }
         Click::InstallUpdate => old(&["--core-task", "install-update"], false),
         Click::Nothing => {}
     }

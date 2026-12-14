@@ -6,6 +6,9 @@ only the difference to the helper task that the firewall already uses (one UAC p
 Values of other programs are copied as they are, so the difference never touches them.
 """
 import time
+import msvcrt
+from contextlib import contextmanager
+from uuid import uuid4
 import winreg as reg
 
 import automatic
@@ -85,50 +88,84 @@ def difference():
     return ops
 
 
+@contextmanager
+def exclusive():
+    """The registry mirror and helper mailbox are shared by all windows and background jobs."""
+    OPS.parent.mkdir(parents=True, exist_ok=True)
+    with OPS.with_suffix(".lock").open("a+b") as lock:
+        deadline = time.monotonic() + 14
+        while True:
+            try:
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise OSError(tr("Другая настройка браузеров ещё выполняется.",
+                                     "Browser settings are still being updated.")) from None
+                time.sleep(.1)
+        try:
+            yield
+        finally:
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+
+
 def apply(ops, allow_prompt=True):
-    """Hand the changes to the helper and wait for its answer."""
+    """Only acknowledge our request, then check the policy values in Windows."""
     import diagnostics
     import firewall
     import integration
     if not ops:
         return 0
-    automatic.write_json(OPS, ops)
-    RESULT.unlink(missing_ok=True)
     state = firewall.helper_state()
+    if state != "ok" and not allow_prompt:
+        raise OSError(tr("Нужно обновить помощник.", "Update the helper first."))
+    token = uuid4().hex
+    RESULT.unlink(missing_ok=True)
+    automatic.write_json(OPS, [dict(item, request=token) for item in ops])
     diagnostics.log("policies", f"{len(ops)} changes, helper {state}")
-    if state == "ok":
-        integration.ps(f"Start-ScheduledTask -TaskPath '\\' -TaskName {integration.literal(firewall.HELPER)}",
-                       tr("Настройка браузеров", "Setting up browsers"))
-    elif allow_prompt:
-        firewall.install_helper()
-    else:
-        raise OSError(tr("Нужно разрешение администратора.", "Administrator permission is needed."))
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline and not RESULT.exists():
-        time.sleep(.2)
     try:
-        result = RESULT.read_text(encoding="utf-8-sig").strip()
-    except OSError:
-        raise OSError(tr("Помощник не ответил. Попробуй ещё раз.", "The helper did not answer. Try again.")) from None
-    diagnostics.log("policies", result[:300])
-    if not result.startswith("ok"):
-        raise OSError(result.removeprefix("error ").strip())
-    done = int(result.split()[1]) if len(result.split()) > 1 and result.split()[1].isdigit() else 0
-    if done < len(ops):
-        raise OSError(tr(f"Помощник применил {done} из {len(ops)} настроек браузеров. Отправь отчёт из «Диагностики».",
-                         f"The helper applied {done} of {len(ops)} browser settings. Send the report from Diagnostics."))
-    return len(ops)
+        if state == "ok":
+            integration.ps(f"Start-ScheduledTask -TaskPath '\\' -TaskName {integration.literal(firewall.HELPER)}",
+                           tr("Настройка браузеров", "Setting up browsers"), timeout=12)
+        else:
+            firewall.install_helper()
+        deadline = time.monotonic() + 12
+        while True:
+            try:
+                result = RESULT.read_text(encoding="utf-8-sig").strip()
+            except (OSError, UnicodeError):
+                result = ""
+            if result.startswith(token + " "):
+                result = result[len(token)+1:]
+                break
+            if time.monotonic() >= deadline:
+                diagnostics.log("policies", "helper timeout")
+                raise OSError(tr("Windows не подтвердила изменения. Обнови помощник в главном окне.",
+                                 "Windows did not confirm the changes. Update the helper on Home."))
+            time.sleep(.15)
+        if not result.startswith("ok "):
+            raise OSError(result.removeprefix("error ").strip())
+        missing = difference()
+        if missing or result != f"ok {len(ops)}":
+            raise OSError(tr("Windows применила не все настройки браузеров.",
+                             "Windows did not apply all browser settings."))
+        diagnostics.log("policies", f"verified {len(ops)} settings")
+        return len(ops)
+    finally:
+        OPS.unlink(missing_ok=True)
 
 
 def run(change, allow_prompt=True):
-    """change(root) edits the mirror; the real keys follow through the helper."""
-    prepare()
-    try:
-        result = change(MIRROR)
-        apply(difference(), allow_prompt)
-        return result
-    finally:
-        _drop_mirror()
+    with exclusive():
+        try:
+            prepare()
+            result = change(MIRROR)
+            apply(difference(), allow_prompt)
+            return result
+        finally:
+            _drop_mirror()
 
 
 def script():
@@ -137,9 +174,12 @@ def script():
     allowed = ",".join(integration.literal(path) for path in managed())
     return (
         f"$ops={integration.literal(OPS)}; $res={integration.literal(RESULT)}; "
-        "if(Test-Path -LiteralPath $ops){ try { "
+        "if(Test-Path -LiteralPath $ops){ $request=''; $pref=$ErrorActionPreference; try { "
+        "$ErrorActionPreference='Stop'; "
+        "$batch=@((Get-Content -Raw -Encoding UTF8 -LiteralPath $ops | ConvertFrom-Json) | ForEach-Object { $_ }); "
+        "$request=[string]$batch[0].request; if($request -notmatch '^[a-f0-9]{32}$'){ throw 'stale request' }; "
         f"$allowed=@({allowed}); $base='HKCU:\\Software\\Policies\\'; $touched=@{{}}; "
-        "$n=0; foreach($o in @((Get-Content -Raw -LiteralPath $ops | ConvertFrom-Json) | ForEach-Object { $_ })){ "
+        "$n=0; foreach($o in $batch){ "
         " if($allowed -notcontains $o.p){ continue }; $k=$base+$o.p; $touched[$k]=1; $n++; "
         " if($null -eq $o.v){ Remove-ItemProperty -LiteralPath $k -Name $o.n -ErrorAction SilentlyContinue } "
         " else { if(-not (Test-Path -LiteralPath $k)){ New-Item -Path $k -Force | Out-Null }; "
@@ -147,6 +187,6 @@ def script():
         "  New-ItemProperty -LiteralPath $k -Name $o.n -PropertyType $o.t -Value $v -Force | Out-Null } }; "
         "foreach($k in $touched.Keys){ $i=Get-Item -LiteralPath $k -ErrorAction SilentlyContinue; "
         " if($i -and $i.ValueCount -eq 0 -and $i.SubKeyCount -eq 0){ Remove-Item -LiteralPath $k } }; "
-        "Remove-Item -LiteralPath $ops; Set-Content -LiteralPath $res -Value ('ok '+$n) -Encoding UTF8 "
-        "} catch { Set-Content -LiteralPath $res -Value ('error '+$_.Exception.Message) -Encoding UTF8 } }; "
+        "Set-Content -LiteralPath $res -Value ($request+' ok '+$n) -Encoding UTF8 "
+        "} catch { Set-Content -LiteralPath $res -Value ($request+' error '+$_.Exception.Message) -Encoding UTF8 } finally { $ErrorActionPreference=$pref } }; "
     )

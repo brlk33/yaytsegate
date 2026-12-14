@@ -225,7 +225,7 @@ class Policy:
         return None
 
     def not_private(self, rule, host, exe):
-        """A private-only site asked for by an ordinary browser: refused, with a notice offering the private one."""
+        """A private-only site asked for by an ordinary browser: refused without interrupting the desktop."""
         import browser_roles
         if Path(exe).name.casefold() not in browser_roles.BROWSER_EXES:
             return None
@@ -235,7 +235,7 @@ class Policy:
                    else rule.browser)
         if not private or same_program(private, exe):
             return None
-        notice(host, rule, private)
+        # A proxy connection is not evidence that the user opened a tab.
         return Decision("block", tr(f"Яйцегейт не пустил: «{rule.name}» открывается только в {Path(private).stem}.",
                                     f"Yaytsegate stopped this: “{rule.name}” opens only in {Path(private).stem}."), rule)
 

@@ -321,6 +321,9 @@ class Hero(QFrame):
 
     def show_details(self, items):
         """«Что проверили»: [(text, state)] under the result."""
+        if items == getattr(self, "_last_details", None):
+            return
+        self._last_details = list(items)
         self.detail_items = items
         self.more.setVisible(bool(items))
         self.more.setText(tr("Что проверили", "What was checked") + (" ▴" if self.details.isVisible() else " ▾"))

@@ -129,7 +129,6 @@ pub struct Policy {
     /// Our own xray for rules with their own server (None: v2rayN is switched instead, as before).
     pub tunnels: Option<crate::tunnels::Tunnels>,
     pub trackers: Trackers,
-    pub notices: Mutex<Vec<Value>>,
     notice_times: Mutex<HashMap<String, Instant>>,
     caches: Mutex<Caches>,
 }
@@ -145,7 +144,7 @@ fn exe_name(exe: &str) -> String {
 impl Policy {
     pub fn new(data: PathBuf, hooks: Hooks) -> Self {
         let trackers = Trackers::new(&data);
-        Self { zone: crate::zone::Zone::new(data.clone()), tunnels: None, data, hooks, trackers, notices: Mutex::default(),
+        Self { zone: crate::zone::Zone::new(data.clone()), tunnels: None, data, hooks, trackers,
                notice_times: Mutex::default(), caches: Mutex::default() }
     }
 
@@ -269,22 +268,15 @@ impl Policy {
         rule.browser.clone().filter(|browser| !browser.is_empty())
     }
 
-    /// A rule site asked for by another browser: refused, and the window offers the right one (chores.rs
-    /// asks at most once in a while; nothing is opened by itself).
-    fn wrong_browser(&self, rule: &Rule, host: &str, exe: &str) -> Option<Decision> {
+    /// A CONNECT can be prefetch, a service worker, or a background tab.
+    /// Enforce the browser restriction, but never infer a user click from a connection.
+    fn wrong_browser(&self, rule: &Rule, exe: &str) -> Option<Decision> {
         if rule.kind != "site" || !BROWSER_EXES.contains(&exe_name(exe).as_str()) {
             return None;
         }
         let wanted = self.wanted_browser(rule)?;
         if rules::same_program(&wanted, exe) {
             return None;
-        }
-        if once_in(&self.notice_times, &rule.id, Duration::from_secs(20)) {
-            let mut items = self.notices.lock().unwrap();
-            items.push(json!({"host": host, "name": rule.name, "browser": wanted, "url": rule.target,
-                              "rule": rule.id, "from": exe, "private": rule.private_only}));
-            let extra = items.len().saturating_sub(5);
-            items.drain(..extra);
         }
         let stem = Path::new(&wanted).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
         Some(Decision::block(self.tr(
@@ -396,9 +388,6 @@ impl Policy {
         self.tunnel_for(rule).or_else(|| self.upstream())
     }
 
-    pub fn take_notices(&self) -> Vec<Value> {
-        std::mem::take(&mut *self.notices.lock().unwrap())
-    }
 }
 
 impl Decider for Policy {
@@ -420,7 +409,7 @@ impl Decider for Policy {
         }
         let rule = self.rule_for(host, exe);
         if let (Some(rule), Some(exe)) = (&rule, exe) {
-            if let Some(refusal) = self.wrong_browser(rule, host, exe) {
+            if let Some(refusal) = self.wrong_browser(rule, exe) {
                 return refusal;
             }
         }
@@ -646,7 +635,6 @@ mod tests {
         assert!(policy.decide("mc.yandex.ru", Some("C:\\x\\chrome.exe"), None).tracker);
         let refused = policy.decide("secret.org", Some("C:\\x\\chrome.exe"), None);
         assert_eq!(refused.action, Action::Block);
-        assert_eq!(policy.take_notices().len(), 1);
         assert_eq!(policy.decide("secret.org", Some("C:\\Tor\\firefox.exe"), None).action, Action::Vpn);
     }
 
@@ -656,7 +644,10 @@ mod tests {
         let (policy, _) = policy("own-browser", rules, &[], true);
         assert_eq!(policy.decide("github.com", Some(r"C:\x\chrome.exe"), None).action, Action::Block);
         assert_eq!(policy.decide("github.com", Some(r"C:\x\chrome.exe"), None).action, Action::Block);
-        assert_eq!(policy.take_notices().len(), 1, "one offer, not one per connection");
+        for _ in 0..50 {
+            assert_eq!(policy.decide("github.com", Some(r"C:\x\chrome.exe"), None).action, Action::Block);
+        }
+        assert!(!policy.notice_times.lock().unwrap().contains_key("gh"));
         assert_eq!(policy.decide("github.com", Some(r"C:\Apps\Opera\113.0\opera.exe"), None).action, Action::Vpn);
         assert_eq!(policy.decide("github.com", Some(r"C:\Tools\curl.exe"), None).action, Action::Vpn);
     }

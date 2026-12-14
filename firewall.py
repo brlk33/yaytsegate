@@ -299,12 +299,12 @@ def packed(code):
             "& ([ScriptBlock]::Create($c))")
 
 
-def launch(code):
+def launch(code, *, direct=False):
     """(program, arguments) that run this PowerShell code without a window."""
     if len(code) > 6000:
         code = packed(code)
     arguments = f"-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand {encoded(code)}"
-    host = hidden_host()
+    host = None if direct else hidden_host()
     if host:
         return str(host), f'--headless "{integration.PS}" {arguments}'
     return str(integration.PS), arguments
@@ -333,8 +333,8 @@ def elevated(code, stage):
     script = folder / "run.ps1"
     script.write_text("$ErrorActionPreference='Stop'; " + code, encoding="utf-8-sig")
     arguments = f'-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "{script}"'
-    host = hidden_host()
-    program, arguments = (str(host), f'--headless "{integration.PS}" {arguments}') if host else         (str(integration.PS), arguments)
+    # Wait for the process doing the work, not the console host which can exit 0 without starting it.
+    program = str(integration.PS)
     try:
         integration.ps(
             f"$p=Start-Process -FilePath {integration.literal(program)} -Verb RunAs -Wait -PassThru "
@@ -361,10 +361,8 @@ def helper_state():
     instances, _sep, arguments = rest.partition("|")
     if instances.strip() != "Queue":
         return "old"   # IgnoreNew dropped a request that came while the helper was busy
-    if arguments.strip() != launch(sync_script())[1].strip():
-        return "old"   # an earlier version of the helper script
-    wanted_host = hidden_host()
-    if wanted_host and Path(execute).name.casefold() != "conhost.exe":
+    program, expected = launch(sync_script(), direct=True)
+    if arguments.strip() != expected.strip() or Path(execute.strip('"')) != Path(program):
         return "old"
     own = os.environ.get("USERNAME", "").casefold()
     if own and user and user.split("\\")[-1].casefold() != own:
@@ -384,7 +382,7 @@ def install_helper():
 def helper_install_code(user=None):
     """PowerShell (run as administrator) that registers the helper task. Queue: a start while it runs waits
     its turn instead of being dropped."""
-    program, arguments = launch(sync_script())
+    program, arguments = launch(sync_script(), direct=True)
     code = (
         f"$task={integration.literal(HELPER)}; "
         f"$user={integration.literal(user or current_user())}; "

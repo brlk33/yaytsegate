@@ -171,7 +171,9 @@ class PrivateOnlySiteTest(unittest.TestCase):
                 mock.patch.object(strict_gate, "notice") as noticed:
             refused = policy.decide("forum.example", r"C:\Firefox\firefox.exe")
             self.assertEqual(refused.action, "block")
-            noticed.assert_called_once()
+            for _ in range(10):
+                self.assertEqual(policy.decide("forum.example", r"C:\Firefox\firefox.exe").action, "block")
+            noticed.assert_not_called()
             self.assertNotEqual(policy.decide("forum.example", private).reason[:5], refused.reason[:5])
             self.assertIsNone(policy.not_private(rule, "forum.example", r"C:\Telegram\Telegram.exe"))
 
