@@ -7,7 +7,7 @@ APP_ID = "Yaytsegate"
 EXECUTABLE = APP_ID + ".exe"
 STATE_FILE = "installation.json"
 VERSION = "1.18.1"
-REPOSITORY = "jabailyushka-alt/yaytsegate"
+REPOSITORY = "brlk33/yaytsegate"
 INSTALLER = "YaytsegateSetup.exe"
 UPDATE_PUBLIC_KEY = "2dab97aeb59203d31c924a31bf800433573c3557e6231fe0c9780a0934705214"
 
