@@ -17,6 +17,20 @@ import policy_sync as ps
 qt = QApplication.instance() or app.create_application()
 
 
+class FontEngine(unittest.TestCase):
+    def test_windows_only_and_no_platform_overrides(self):
+        with mock.patch.object(app.sys, "platform", "win32"), mock.patch.dict(os.environ):
+            os.environ.pop("QT_QPA_PLATFORM", None)
+            self.assertEqual(app._window_args(), app.sys.argv[:1] + ["-platform", "windows:fontengine=gdi"])
+            self.assertNotIn("QT_QPA_PLATFORM", os.environ)
+            for value in ("offscreen", "windows:fontengine=directwrite"):
+                os.environ["QT_QPA_PLATFORM"] = value
+                self.assertEqual(app._window_args(), app.sys.argv[:1])
+            del os.environ["QT_QPA_PLATFORM"]
+            with mock.patch.object(app.sys, "platform", "darwin"):
+                self.assertEqual(app._window_args(), app.sys.argv[:1])
+
+
 class Mailbox(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

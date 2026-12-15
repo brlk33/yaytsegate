@@ -5712,8 +5712,17 @@ def system_tray(app, worker):
     return tray, menu
 
 
+def _window_args():
+    # DirectWrite can map hundreds of MB of fallback fonts on the first text layout.
+    # Limit the alternative engine to this Qt process, respecting explicit platforms.
+    args = sys.argv[:1]
+    if sys.platform == "win32" and not os.getenv("QT_QPA_PLATFORM"):
+        args.extend(["-platform", "windows:fontengine=gdi"])
+    return args
+
+
 def create_application():
-    app = QApplication(sys.argv[:1])
+    app = QApplication(_window_args())
     app.setApplicationName(product.NAME)
     app.setApplicationVersion(product.VERSION)
     app.setStyle("Fusion")
