@@ -116,3 +116,58 @@ async fn routes_blocks_and_closes() {
     assert_eq!((gate.counts.vpn.load(Relaxed), gate.counts.direct.load(Relaxed), gate.counts.block.load(Relaxed),
                 gate.counts.trackers.load(Relaxed)), (1, 1, 2, 1));
 }
+
+struct ChangingRoute(std::sync::atomic::AtomicU16);
+impl Decider for ChangingRoute {
+    fn decide(&self, _: &str, _: Option<&str>, _: Option<u32>) -> Decision {
+        Decision::vpn(Some("protected".into()))
+    }
+    fn upstream(&self) -> Option<u16> {
+        let v = self.0.load(std::sync::atomic::Ordering::SeqCst);
+        (v != 0).then_some(v)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn vpn_loss_never_falls_back_to_reachable_direct_destination() {
+    let sink = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let route = Arc::new(ChangingRoute(std::sync::atomic::AtomicU16::new(0)));
+    let gate = Gate::start(0, route).await.unwrap();
+    let request = format!("CONNECT {} HTTP/1.1\r\n\r\n", sink.local_addr().unwrap());
+    for _ in 0..10 {
+        let (_,reply) = ask(gate.port, &request).await;
+        assert!(reply.starts_with("HTTP/1.1 502"), "{reply}");
+    }
+    assert!(tokio::time::timeout(std::time::Duration::from_millis(100), sink.accept()).await.is_err());
+    assert_eq!(gate.counts.direct.load(std::sync::atomic::Ordering::Relaxed),0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reconnect_and_second_proxy_do_not_break_existing_tunnel() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let a = fake_vpn(echo_server().await).await;
+    let b = fake_vpn(echo_server().await).await;
+    let state = Arc::new(ChangingRoute(std::sync::atomic::AtomicU16::new(a)));
+    let gate = Gate::start(0, state.clone()).await.unwrap();
+    let req = "CONNECT site.test:443 HTTP/1.1\r\nHost: site.test\r\n\r\n";
+    let (mut original,reply) = ask(gate.port,req).await;
+    assert!(reply.starts_with("HTTP/1.1 200"));
+    for port in [b,0,a,0,b] {
+        state.0.store(port,SeqCst);
+        let (mut new,reply) = ask(gate.port,req).await;
+        if port == 0 {
+            assert!(reply.starts_with("HTTP/1.1 502"));
+        } else {
+            assert!(reply.starts_with("HTTP/1.1 200"));
+            new.write_all(b"b").await.unwrap();
+            let mut answer = [0;6];
+            new.read_exact(&mut answer).await.unwrap();
+            assert_eq!(&answer,b"echo:b");
+        }
+        original.write_all(b"a").await.unwrap();
+        let mut answer = [0;6];
+        original.read_exact(&mut answer).await.unwrap();
+        assert_eq!(&answer,b"echo:a");
+    }
+    assert_eq!(gate.counts.direct.load(SeqCst),0);
+}

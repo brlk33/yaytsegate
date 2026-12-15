@@ -359,7 +359,12 @@ def lift_kill():
         answer("error")
 
 
-JOBS = {"start-vpn": start_vpn, "vpn-watch": vpn_watch, "lists": lists, "forget-old": forget_old, "cleanup": cleanup,
+def package_watch():
+    import package_watch as watcher
+    answer("ok" if watcher.check() else "retry")
+
+
+JOBS = {"package-watch": package_watch, "start-vpn": start_vpn, "vpn-watch": vpn_watch, "lists": lists, "forget-old": forget_old, "cleanup": cleanup,
         "risk-check": risk_check, "update": update,
         "install-update": install_update, "confirm-off": confirm_off, "clock-match": clock_match,
         "clock-restore": clock_restore, "zone-check": zone_check,

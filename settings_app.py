@@ -227,9 +227,25 @@ class Snapshot(QThread):
             data["gateway"] = site_access.gateway(data)
         except (OSError, ValueError):
             data["gateway"] = None
+        import package_watch
+        try:
+            rules = routing_rules.load()
+            missing = set(package_watch.missing(rules))
+            if any(r.kind == "app" and package_watch.identity(r.target) for r in rules):
+                moves, uncertain = package_watch.plan(automatic.read_json(routing_rules.FILE))
+                missing.update(moves)
+                missing.update(uncertain)
+            data["unresolved_apps"] = sorted(missing)
+            data["rules_changed"] = routing_rules.FILE.stat().st_mtime_ns if routing_rules.FILE.exists() else 0
+        except (OSError, ValueError, KeyError, TypeError):
+            data["unresolved_apps"] = ["unknown"]
+        if getattr(self, "rules_changed", None) != data.get("rules_changed"):
+            self.rules_changed = data.get("rules_changed")
+            self.firewall_checked = 0
+            self.firewall = None
         data["configuration"] = site_access.configuration(data)
         data["links_ready"] = link_router.handles_links()
-        if data["strict"].get("enabled") and (forced or time.monotonic() - self.firewall_checked > 25):
+        if data["strict"].get("enabled") and (forced or not self.firewall_checked or time.monotonic() - self.firewall_checked > 25):
             import firewall
             try:
                 wanted = firewall.wanted()
@@ -551,7 +567,6 @@ class Window(Frameless, QWidget):
         self.snapshot = Snapshot(self)
         self.snapshot.ready.connect(self.apply_snapshot)
         self.snapshot.start()
-        QTimer.singleShot(3000, lambda: run_task(self, site_icons.installed_programs, self.programs_ready))
 
     # ------------------------------------------------------------ building
 
@@ -565,6 +580,7 @@ class Window(Frameless, QWidget):
         self.client_keys = None
         self.neighbor_signature = None
         self.rule_names = None
+        self.sites_loaded = False
         self.page_boxes = []
         self.lanes = []
         self.tags = []
@@ -661,8 +677,8 @@ class Window(Frameless, QWidget):
             old.hide()
             old.deleteLater()
         self.select_page(self.page_index)
-        self.refresh_rules()
         self.refresh_cleanup()
+        self.refresh_rules()
         if self.data:
             self.apply_snapshot(self.data)
         self.show_home()
@@ -761,6 +777,15 @@ class Window(Frameless, QWidget):
         if isinstance(place, tuple):
             page, tab = place
             place = LEGACY_TABS.get(tab, PROTECTION_PAGE) if page == 1 else page
+        if isinstance(place, str) or place == SETTINGS_PAGE:
+            self.ensure_settings()
+        if place == SITES_PAGE and not getattr(self, "sites_loaded", False):
+            self.sites_loaded = True
+            self.refresh_rules()
+        if (place == SITES_PAGE and not getattr(self, "loading_programs", False) and
+                (not site_icons.PROGRAMS["time"] or time.monotonic() - site_icons.PROGRAMS["time"] > 600)):
+            self.loading_programs = True
+            run_task(self, site_icons.installed_programs, self.programs_ready)
         if isinstance(place, str):
             group, _, sub = place.partition("/")
             self.page_index = place
@@ -792,8 +817,11 @@ class Window(Frameless, QWidget):
     def host_privacy(self, place):
         """Move the one privacy center into the page being opened and show the part that belongs there."""
         holder = getattr(self, "privacy_hosts", {}).get(place)
-        if holder is None or getattr(self, "privacy", None) is None:
+        if holder is None:
             return
+        if self.privacy is None:
+            import privacy_center
+            self.privacy = privacy_center.PrivacyCenter(self)
         if self.privacy.parentWidget() is not holder:
             holder.layout().addWidget(self.privacy, 1)
         self.privacy.show()
@@ -943,6 +971,12 @@ class Window(Frameless, QWidget):
             return ("attention", check.get("title") or tr("Остался один шаг", "One step left"), check.get("text", ""),
                     [(check.get("action") or "leaks", check.get("action_text") or tr("Исправить", "Fix"), "big")],
                     when, tr("Нужен шаг", "A step is needed"), when)
+        if data.get("unresolved_apps"):
+            return ("attention", tr("Проверь приложение", "Check an app"),
+                    tr("Не удалось подтвердить путь к программе. Открой её карточку.",
+                       "The path to an app could not be verified. Open its record."),
+                    [("review_apps", tr("Сайты и приложения", "Sites and apps"), "big")], when,
+                    tr("Проверь приложение", "Check an app"), tr("Не подтверждено", "Not confirmed"))
         if strict and firewall_info and firewall_info[0] and not firewall_info[1]:
             return ("attention", tr("Остался один шаг", "One step left"),
                     tr("Windows должна разрешить Яйцегейту настроить брандмауэр. Это спросят один раз.",
@@ -1051,7 +1085,12 @@ class Window(Frameless, QWidget):
         if hasattr(self, "strict_row"):
             describe(self.strict_row, tr("Для защиты сайтов браузер должен использовать прокси Windows.",
                                          "Site protection requires the Windows proxy.") + (" " + note if strict else ""))
-        sites = [entry.rule for entry in getattr(getattr(self, "catalog", None), "entries", [])]
+        if not getattr(self, "sites_loaded", True):
+            rows = getattr(self, "rules", ())
+            parents = {r.id for r in rows if r.kind == "site"}
+            sites = [r for r in rows if r.kind == "site" or r.parent not in parents]
+        else:
+            sites = [entry.rule for entry in getattr(getattr(self, "catalog", None), "entries", [])]
         through = sum(rule.route != "direct" for rule in sites)
         self.home_sites.set_text(value=tr(f"{len(sites)} записей · {through} через VPN",
                                           f"{len(sites)} records · {through} through VPN") if sites else
@@ -1069,6 +1108,8 @@ class Window(Frameless, QWidget):
             self.allow_firewall()
         elif key == "recover_vpn":
             self.recover_vpn()
+        elif key == "review_apps":
+            self.select_page(SITES_PAGE)
         elif key == "servers":
             self.select_page(SERVERS_PAGE)
         elif key == "leaks":
@@ -1554,7 +1595,8 @@ class Window(Frameless, QWidget):
         strict = bool((self.data.get("strict") or {}).get("enabled"))
         if not on:
             self.home_steel.setChecked(True)
-            self.strict_toggle.setChecked(True)
+            if self.settings_ready:
+                self.strict_toggle.setChecked(True)
             if not confirm(self, tr("Усиленная защита", "Enhanced protection"),
                            tr("Выключить усиленную защиту?", "Turn enhanced protection off?"),
                            tr("Сайты и приложения из списка снова смогут выйти в интернет без VPN.",
@@ -1567,21 +1609,23 @@ class Window(Frameless, QWidget):
             self.select_page(HOME_PAGE)
             self.hero.egg.steel_off()
             self.home_steel.setChecked(False)
-            self.strict_toggle.setChecked(False)
+            if self.settings_ready:
+                self.strict_toggle.setChecked(False)
             self.notify(tr("Усиленная защита выключена", "Enhanced protection is off"))
             QTimer.singleShot(450, self.show_home)
             return
         check, _steel = self.home_memory()
         if check is None or check.get("outcome") not in ("ok", "attention", "leak") or not integration.state():
             self.home_steel.setChecked(strict)
-            self.strict_toggle.setChecked(strict)
+            if self.settings_ready:
+                self.strict_toggle.setChecked(strict)
             self.notify(tr("Сначала нажми «Настроить» на главной", "Press “Set up” on Home first") if check is None
                         else tr("Сначала реши задачу на главной", "Solve the task on Home first"), "attention")
             self.select_page(HOME_PAGE)
             return
         self.steel_busy = True
         self.select_page(HOME_PAGE)
-        for toggle in (self.home_steel, self.strict_toggle):
+        for toggle in (self.home_steel, getattr(self, "strict_toggle", self.home_steel)):
             toggle.setChecked(True)
             toggle.setEnabled(False)
         self.hero.show_state("working", tr("Включаем усиленную защиту…", "Turning on enhanced protection…"),
@@ -1610,6 +1654,9 @@ class Window(Frameless, QWidget):
                 diagnostics.log("steel", "rolled back: " + reason)
                 return False, reason
             note = ""
+            import package_watch
+            if package_watch.missing(routing_rules.load()):
+                return False, tr("Приложение не найдено. Проверь привязку.", "App missing. Check the linked app.")
             programs = firewall.wanted()
             if programs:
                 try:   # never a hidden administrator prompt here: «Настроить» installs the helper
@@ -1659,7 +1706,7 @@ class Window(Frameless, QWidget):
 
             def after(_steel):
                 self.steel_busy = False
-                for toggle in (self.home_steel, self.strict_toggle):
+                for toggle in (self.home_steel, getattr(self, "strict_toggle", self.home_steel)):
                     toggle.setEnabled(True)
                 self.snapshot.refresh()
                 self.show_home()
@@ -1742,6 +1789,7 @@ class Window(Frameless, QWidget):
         self.sites_stack.show_page(index)
 
     def programs_ready(self, _found, error):
+        self.loading_programs = False
         if not error:
             self.refresh_rules()
             self.look_for_app(self.catalog.address.text())
@@ -1755,6 +1803,9 @@ class Window(Frameless, QWidget):
             self.rules = []
             self.footer.setText(str(error))
         if getattr(self, "catalog", None) is None:
+            return
+        if not self.sites_loaded and select is None:
+            self.show_home()
             return
         from ui.records import Entry
         names = {row.id: row.name for row in self.data.get("servers", [])}
@@ -1800,6 +1851,12 @@ class Window(Frameless, QWidget):
                     problem = tr(f"Есть другое правило для {first.name}. Сверь подключения.",
                                  f"Another rule applies to {first.name}. Check both connections.")
             text = [problem] if problem else []
+            unresolved = self.data.get("unresolved_apps", ())
+            if any(r.id in unresolved for r in [rule, *apps]):
+                text.append(tr("Приложение не найдено или обновляется. Проверь привязку.",
+                               "App missing or updating. Check the linked app."))
+                if not is_site:
+                    problem = text[-1]
             if is_site:
                 if not (self.data.get("strict") or {}).get("enabled"):
                     text.append(tr("Для правил сайтов нужны усиленная защита и браузер с прокси Windows.",
@@ -2062,7 +2119,7 @@ class Window(Frameless, QWidget):
             if routing_rules.load() != self.rules:
                 self.refresh_rules()
                 raise ValueError(tr("Список обновился. Повтори изменение.", "List updated. Retry the change."))
-            routing_rules.save(candidate)
+            routing_rules.save(candidate, expected=self.rules)
         except (ValueError, OSError, KeyError, TypeError) as error:
             diagnostics.log_error("rules", error)
             alert(self, tr("Сайты и приложения", "Sites and apps"), str(error))
@@ -2092,11 +2149,31 @@ class Window(Frameless, QWidget):
         self.group_boxes = {key: g(key).box for key, *_rest in GROUPS}
         self.link_row = LinkRow
         self.privacy_hosts = {}
+        if getattr(self, "privacy", None) is not None:
+            self.privacy.stop()
+            self.privacy.deleteLater()
+        self.privacy = None
+        self.settings_ready = False
+        self.vpn_row = None
+        self.router_state = None
+        for attribute in ("strict_row", "strict_toggle", "browser_panel"):
+            if hasattr(self, attribute):
+                delattr(self, attribute)
+
+    def ensure_settings(self):
+        if self.settings_ready:
+            return
+        from ui.settings_area import GROUPS
         self.fill_groups()
+        self.settings_ready = True
         for key, *_rest in GROUPS:
             if key != "history":
                 self.group_boxes[key].addStretch()
                 regroup(self.group_boxes[key])
+        self.refresh_cleanup()
+        if self.data:
+            self.apply_snapshot(self.data)
+        self.adapt()
 
     def subpage_host(self, group, name, title, subtitle=""):
         """A page inside a group that holds a full-height part (servers list, privacy center)."""
@@ -2386,15 +2463,7 @@ class Window(Frameless, QWidget):
                                     tr("Что программы хранят о тебе и этом компьютере; убрать можно с возможностью "
                                        "вернуть", "What apps keep about you and this computer; removable with a way "
                                        "back"), PROGRAMS_PAGE))
-        import privacy_center
         from ui.shell import Segmented
-        if getattr(self, "privacy", None) is not None:
-            try:
-                self.privacy.stop()     # the window is being rebuilt (theme, scale, language)
-            except RuntimeError:
-                pass                    # it was inside the old content, already deleted
-        self.privacy = privacy_center.PrivacyCenter(self)
-        self.privacy.hide()
         holder, holder_box = self.subpage_host("mydata", "apps", tr("Что о тебе знают приложения",
                                                                     "What apps know about you"))
         self.programs_switch = Segmented([tr("Данные программ", "App data"), tr("Наблюдение", "Watching")])
@@ -2891,17 +2960,18 @@ class Window(Frameless, QWidget):
             self.render_servers()
             self.show_server_meta(data)
             names = tuple((row.id, row.name) for row in data.get("servers", []))
-            names = (names, data.get("selected"), data.get("vpn_port"), data.get("tun"), data.get("gateway"),
+            names = (names, data.get("rules_changed"), data.get("unresolved_apps"), data.get("selected"), data.get("vpn_port"), data.get("tun"), data.get("gateway"),
                      data.get("configuration"), data.get("firewall"), data.get("links_ready"), frozenset(data.get("bypass", ())),
                      (data.get("strict") or {}).get("enabled"), frozenset(data.get("approved", set())),
                      site_access.verified(data, self.home_memory()[1]))
             if names != getattr(self, "rule_names", None):
                 self.rule_names = names
                 self.refresh_rules()
-            self.show_protection(data)
             self.show_neighbors(data)
-            self.show_client_start(data)
-            self.show_router()
+            if self.settings_ready:
+                self.show_protection(data)
+                self.show_client_start(data)
+                self.show_router()
             self.show_home()
         finally:
             self.updating = False
@@ -2934,7 +3004,8 @@ class Window(Frameless, QWidget):
             self.footer.setText(tr("Очистка данных…", "Cleaning data…"))
         else:
             self.footer.setText(issue)
-        self.language_button.setEnabled(not self.busy())
+        if self.settings_ready:
+            self.language_button.setEnabled(not self.busy())
 
     def show_connection(self, data, working, strict):
         """What is really happening with the connection, in a few words: Home's «Подключение» and the VPN row."""
@@ -3104,9 +3175,10 @@ class Window(Frameless, QWidget):
     def show_neighbors(self, data):
         found = data.get("neighbors", [])
         scan = neighbors.scanning()
-        self.scan_toggle.setChecked(scan)
+        if self.settings_ready:
+            self.scan_toggle.setChecked(scan)
         signature = (scan, tuple((item.key, item.running, neighbors.mode(item.key)) for item in found))
-        if signature != self.neighbor_signature:
+        if self.settings_ready and signature != self.neighbor_signature:
             self.neighbor_signature = signature
             while self.neighbor_rows.count():
                 item = self.neighbor_rows.takeAt(0)
@@ -3499,8 +3571,9 @@ class Window(Frameless, QWidget):
         try:
             if not global_mode.clean_before_web():
                 return
+            old_rules = self.rules
             self.rules = [replace(rule, clean_before=True) if rule.kind == "site" else rule for rule in self.rules]
-            routing_rules.save(self.rules)
+            routing_rules.save(self.rules, expected=old_rules)
             options = automatic.read_json(global_mode.OPTIONS)
             automatic.write_json(global_mode.OPTIONS, {**options, "clear_before_web": False})
         except (OSError, ValueError, AttributeError):
@@ -3528,6 +3601,8 @@ class Window(Frameless, QWidget):
         return icon("globe").pixmap(size, size)
 
     def show_router(self):
+        if not self.settings_ready:
+            return
         active = link_router.handles_links()
         state = (active, link_router.settings().get("fallback") if active else None)
         if state == getattr(self, "router_state", None):
@@ -4121,6 +4196,8 @@ class Window(Frameless, QWidget):
         except (OSError, ValueError, KeyError, TypeError) as error:
             self.policy = privacy_cleanup.CleanupPolicy()
             self.footer.setText(str(error))
+        if not self.settings_ready:
+            return
         self.default_cookies.setCurrentIndex(self.default_cookies.findData(self.policy.cookies))
         self.default_cache.setCurrentIndex(self.default_cache.findData(self.policy.cache))
         while self.site_rows.count():
@@ -4527,6 +4604,8 @@ class Window(Frameless, QWidget):
     # ------------------------------------------------------------ overview actions
 
     def apply_fix(self, key):
+        if key in ("vpn_autostart", "kill_all", "guard", "windows", "links", "trackers"):
+            self.ensure_settings()
         diagnostics.log("fix", key)
         client = self.data.get("client")
         import v2rayn_setup
@@ -5109,9 +5188,9 @@ class Window(Frameless, QWidget):
                     else:
                         completed.add(fix)
                         done_steps.append(name)
-                        if kind == "guard":
+                        if kind == "guard" and getattr(self, "settings_ready", True):
                             self.guard_toggle.setChecked(True)
-                        elif kind == "windows":
+                        elif kind == "windows" and getattr(self, "settings_ready", True):
                             self.windows_toggle.setChecked(True)
                         if not all_rows:
                             for key, dot, button, caption in pending:

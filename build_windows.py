@@ -83,7 +83,16 @@ def package_installer(files):
     with ZipFile(payload, "w", compression=ZIP_LZMA) as archive:
         for file in sorted(files.rglob("*")):
             # Pure Qt Widgets with raster painting. No OpenGL contexts or Qt Quick.
-            if file.relative_to(files).as_posix() == "_internal/PySide6/opengl32sw.dll":
+            rel = file.relative_to(files).as_posix()
+            if rel in {"_internal/PySide6/opengl32sw.dll",
+                       "_internal/PySide6/plugins/platforms/qdirect2d.dll",
+                       "_internal/PySide6/plugins/platforms/qminimal.dll"}:
+                continue
+            if rel.startswith("_internal/PySide6/translations/") and not file.stem.endswith(("_ru", "_en")):
+                continue
+            # The helper uses its own colocated copy.
+            if (rel == "_internal/cygwin1.dll" and
+                    (files / "_internal/assets/zapret/cygwin1.dll").read_bytes() == file.read_bytes()):
                 continue
             if file.is_file():
                 archive.write(file, file.relative_to(files).as_posix())

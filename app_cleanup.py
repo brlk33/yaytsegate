@@ -1048,10 +1048,10 @@ def files_under(root, rules, keep_protected=True):
 
 def targets(item, rules):
     if item.files:
-        return [str(item.path / name) for name in item.files]
+        return (str(item.path / name) for name in item.files)
     if item.path.is_file():
         return [str(item.path)]
-    return list(files_under(item.path, rules, keep_protected=not item.protected))
+    return files_under(item.path, rules, keep_protected=not item.protected)
 
 
 @dataclass
@@ -1089,6 +1089,17 @@ class Report:
     denied: list = field(default_factory=list)     # no permission
     refused: list = field(default_factory=list)    # (item, reason)
     cancelled: bool = False
+    reclaimed: dict = field(default_factory=dict)
+
+
+def update_totals(groups, report):
+    """Update this scan from successful deletes, including partial and cancelled cleanups."""
+    for group in groups or ():
+        for item in group.items:
+            freed = report.reclaimed.get(id(item), 0)
+            if freed:
+                item.size = max(0, item.size - freed)
+                group.size = max(0, group.size - freed)
 
 
 def clean(items, progress=None, *, allow_protected=False, places=None, rules=None, cancel=None):
@@ -1112,6 +1123,7 @@ def clean(items, progress=None, *, allow_protected=False, places=None, rules=Non
                     continue
                 unlink(target)
                 report.freed += info.st_size
+                report.reclaimed[id(item)] = report.reclaimed.get(id(item), 0) + info.st_size
                 report.removed += 1
             except FileNotFoundError:
                 continue

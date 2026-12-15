@@ -2,6 +2,7 @@
 from i18n import tr
 from dataclasses import asdict, dataclass, replace
 import os
+from contextlib import contextmanager
 from pathlib import Path
 import re
 from urllib.parse import urlsplit
@@ -109,12 +110,30 @@ def load():
                       route=item.get("route", "vpn")) for item in data]
 
 
-def save(rules):
+@contextmanager
+def write_guard():
+    """Never wait in the window if a package update is already committing a new path."""
+    import msvcrt
+    FILE.parent.mkdir(parents=True, exist_ok=True)
+    with FILE.with_suffix(".lock").open("a+b") as lock:
+        lock.seek(0)
+        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        try:
+            yield
+        finally:
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def save(rules, *, expected=None):
     identifications = [(rule.kind, os.path.normcase(rule.target) if rule.kind == "app" else rule.target)
                        for rule in rules]
     if len(set(identifications)) != len(identifications):
         raise ValueError(tr("Такое правило уже есть.", "A rule for this target already exists."))
-    automatic.write_json(FILE, [asdict(rule) for rule in rules])
+    with write_guard():
+        if expected is not None and load() != expected:
+            raise ValueError(tr("Список обновился. Повтори изменение.", "List updated. Retry the change."))
+        automatic.write_json(FILE, [asdict(rule) for rule in rules])
 
 
 def find(id):
@@ -221,9 +240,10 @@ def migrate_sites():
         rules[i] = replace(app, parent=parent)
         changed = True
     if changed:
-        if original != FILE.read_bytes():
-            raise ValueError(tr("Список изменился. Открой его снова.", "The list changed. Reopen it."))
-        automatic.write_json(FILE, raw)
+        with write_guard():
+            if original != FILE.read_bytes():
+                raise ValueError(tr("Список изменился. Открой его снова.", "The list changed. Reopen it."))
+            automatic.write_json(FILE, raw)
     return rules
 
 

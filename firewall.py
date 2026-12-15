@@ -438,7 +438,8 @@ def is_blocked(exe):
 
 def current():
     output = integration.ps(
-        f"Get-NetFirewallRule -Group {integration.literal(GROUP)} -ErrorAction SilentlyContinue | "
+        f"Get-NetFirewallRule -PolicyStore ActiveStore -Group {integration.literal(GROUP)} -ErrorAction SilentlyContinue | "
+        "Where-Object { $_.Enabled -eq 'True' -and $_.Action -eq 'Block' -and $_.Direction -eq 'Outbound' } | "
         "Get-NetFirewallApplicationFilter | ForEach-Object { $_.Program }",
         tr("Чтение правил брандмауэра", "Reading firewall rules"))
     return sorted({line.strip() for line in output.splitlines() if line.strip()}, key=str.casefold)

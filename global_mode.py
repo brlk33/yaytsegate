@@ -366,6 +366,9 @@ def prepare(profile=None, *, client=None):
 
 def run():
     import strict_gate
+    import threading
+    import package_watch
+    threading.Thread(target=package_watch.watch, daemon=True).start()
     seen = set()
     issue = ""
     user32 = ctypes.WinDLL("user32")

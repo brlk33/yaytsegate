@@ -120,10 +120,18 @@ pub fn same_program(wanted: &str, running: &str) -> bool {
 }
 
 pub fn load(folder: &Path) -> Vec<Rule> {
-    crate::state::read_json(&folder.join(FILE))
+    let mut rules = crate::state::read_json(&folder.join(FILE))
         .ok()
         .and_then(|value| serde_json::from_value::<Vec<Rule>>(value).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    for rule in &mut rules {
+        if rule.kind == "app" && rule.target.to_lowercase().contains(r"\windowsapps\") {
+            if let Ok(path) = std::fs::canonicalize(&rule.target) {
+                rule.target = path.to_string_lossy().trim_start_matches(r"\\?\").to_string();
+            }
+        }
+    }
+    rules
 }
 
 /// The rule for a connection: a site rule for the host first (a site keeps its rule whichever program

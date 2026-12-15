@@ -76,6 +76,9 @@ def configuration(data):
         prefs = privacy_guard.settings()
         rows = sorted((s.id, s.approval) for s in data["servers"])
         rules = routing_rules.load()
+        import package_watch
+        if package_watch.missing(rules) or data.get("unresolved_apps"):
+            return None
         browsers = {r.browser for r in rules if r.browser}
         if any(r.kind == "site" and not r.browser for r in rules):
             browsers.add(link_router.fallback())
@@ -96,7 +99,7 @@ def configuration(data):
 
 def verified(data, check):
     fw = data.get("firewall")
-    return bool(fw and fw[1] and check and check.get("ok") and data.get("configuration")
+    return bool(not data.get("unresolved_apps") and fw and fw[1] and check and check.get("ok") and data.get("configuration")
                 and data["configuration"] == check.get("configuration"))
 
 

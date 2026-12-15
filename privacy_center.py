@@ -247,6 +247,7 @@ class PrivacyCenter(QWidget):
     def start(self, work, finished, text, cancellable=True):
         """Run a long job with the shared progress bar and Cancel button."""
         self.working = True
+        self.progress_at = 0
         self.cancel.clear()
         self.progress.setRange(0, 0)
         self.progress.show()
@@ -265,6 +266,10 @@ class PrivacyCenter(QWidget):
         run_task(self, work, done)
 
     def report_progress(self, step, total, text=""):
+        now = time.monotonic()
+        if total != step and now - getattr(self, "progress_at", 0) < .05:
+            return
+        self.progress_at = now
         def show():
             if total:
                 self.progress.setRange(0, int(total))
@@ -931,13 +936,8 @@ class PrivacyCenter(QWidget):
         return row
 
     def open_passport(self, group):
-        """A program's own page; the tree selection follows, so the shared app actions act on it."""
-        self.ensure_tree()
-        for index in range(self.tree.topLevelItemCount()):
-            top = self.tree.topLevelItem(index)
-            if top.data(0, ROLE) is group:
-                self.tree.setCurrentItem(top)
-                break
+        # A passport needs one group, not a tree of thousands of Qt rows.
+        self.passport_group = group
         self.passport.show_group(group)
         self.apps_stack.setCurrentIndex(2)
 
@@ -1004,6 +1004,8 @@ class PrivacyCenter(QWidget):
             top.setHidden(not visible and not (name_hit and not family))
 
     def chosen_group(self):
+        if self.apps_stack.currentIndex() == 2:
+            return getattr(self, "passport_group", None)
         item = self.tree.currentItem()
         while item is not None and item.parent() is not None:
             item = item.parent()
@@ -1410,8 +1412,13 @@ class PrivacyCenter(QWidget):
             if report.cancelled:
                 text += tr("\nОстановлено: остальное не тронуто.", "\nStopped: the rest is untouched.")
             alert(self.window, tr("Очистка", "Cleanup"), text)
-            self.groups = None
-            self.run_scan()
+            app_cleanup.update_totals(self.groups, report)
+            self.tree_dirty = True
+            self.catalog.show_groups(self.groups or [])
+            if self.apps_stack.currentIndex() == 2:
+                self.passport.show_group(self.passport_group)
+            elif self.apps_stack.currentIndex() == 3:
+                self.ensure_tree()
         self.start(lambda: app_cleanup.clean(chosen.items, self.report_progress, allow_protected=allow_protected,
                                              cancel=cancel), finished, tr("Очищаю…", "Cleaning…"))
 

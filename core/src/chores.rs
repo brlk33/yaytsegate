@@ -60,21 +60,34 @@ pub fn run(data: std::path::PathBuf, policy: Arc<Policy>, tray: Arc<Shared>) {
     // YG_SKIP_CHORES=a,b leaves jobs out (tests on a machine whose registry must stay as it is).
     let skip = std::env::var("YG_SKIP_CHORES").unwrap_or_default();
     jobs.retain(|job| !skip.split(',').any(|name| name.trim() == job.name));
+    if !skip.split(',').any(|name| name.trim() == "package-watch") {
+        let folder = data.clone();
+        std::thread::spawn(move || crate::packages::watch(&folder));
+    }
     let mut risk_next = Instant::now() + Duration::from_secs(pick(3, 120));
     let risk_busy = Arc::new(AtomicBool::new(false));
-    let mut adapters_next = Instant::now() + Duration::from_secs(15);
-    let mut adapters: Option<Vec<String>> = None;
+    let mut adapters_next = Instant::now();
+    let mut adapters = None;
+    let mut checked_at = std::time::SystemTime::now();
+    let refreshing = Arc::new(AtomicBool::new(false));
     loop {
-        // The system-wide kill switch allows the VPN adapters that existed when it was applied: when a TUN
-        // adapter appears or goes away (VPN switched to TUN mode, reconnected), the helper applies it again.
-        if Instant::now() >= adapters_next {
-            adapters_next = Instant::now() + Duration::from_secs(10);
-            if crate::killswitch::active(&data) {
-                let now = crate::killswitch::vpn_adapters();
-                if adapters.as_ref().is_some_and(|before| *before != now) {
-                    std::thread::spawn(crate::killswitch::run_helper);
+        // App-only blocks also depend on physical adapters. Recheck after a clock gap (sleep).
+        if Instant::now() >= adapters_next && !refreshing.load(Ordering::Acquire) {
+            adapters_next = Instant::now() + Duration::from_secs(3);
+            if crate::killswitch::active(&data) || crate::killswitch::watch_apps(&data) {
+                if let Some(now) = crate::killswitch::adapter_state() {
+                    let elapsed = checked_at.elapsed().unwrap_or(Duration::MAX);
+                    if crate::killswitch::needs_refresh(adapters.as_ref(), &now, elapsed) {
+                        refreshing.store(true, Ordering::Release);
+                        let busy = refreshing.clone();
+                        std::thread::spawn(move || {
+                            crate::killswitch::run_helper();
+                            busy.store(false, Ordering::Release);
+                        });
+                    }
+                    adapters = Some(now);
+                    checked_at = std::time::SystemTime::now();
                 }
-                adapters = Some(now);
             } else {
                 adapters = None;
             }

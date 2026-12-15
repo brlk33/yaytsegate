@@ -233,6 +233,12 @@ struct Adapter {
     suffix: *const u16,
     description: *const u16,
     friendly: *const u16,
+    physical: [u8; 8],
+    physical_len: u32,
+    flags: u32,
+    mtu: u32,
+    kind: u32,
+    status: u32,
 }
 
 #[link(name = "iphlpapi")]
@@ -245,45 +251,61 @@ unsafe fn text(pointer: *const u16) -> String {
         return String::new();
     }
     let mut length = 0;
-    while *pointer.add(length) != 0 && length < 512 {
+    while length < 512 && *pointer.add(length) != 0 {
         length += 1;
     }
     String::from_utf16_lossy(std::slice::from_raw_parts(pointer, length))
 }
 
-/// Names of the VPN-like adapters now (the same words as firewall.TUN_PATTERN), sorted.
-pub fn vpn_adapters() -> Vec<String> {
-    const WORDS: [&str; 11] = ["wintun", "wireguard", "tap-windows", "sing-box", "singbox", "hiddify", "clash",
-                               "mihomo", "xray", "v2ray", "tun"];
+/// Watch both physical interfaces and TUN. Windows may reuse an alias across suspend/resume.
+pub fn watch_apps(data: &Path) -> bool {
+    crate::state::read_json(&data.join("firewall-programs.json")).ok()
+        .and_then(|v| v.as_array().map(|apps| !apps.is_empty())).unwrap_or(false)
+}
+
+pub fn adapter_state() -> Option<Vec<(u32, String, u32)>> {
     let mut size: u32 = 32 * 1024;
-    let mut buffer = vec![0u8; size as usize];
-    // GAA_FLAG_SKIP_UNICAST | ANYCAST | MULTICAST | DNS_SERVER | INCLUDE_ALL_INTERFACES: names only, hidden too.
+    let mut buffer = vec![0u64; size as usize / 8];
     let flags = 0x1 | 0x2 | 0x4 | 0x8 | 0x100;
-    let mut result = unsafe { GetAdaptersAddresses(0, flags, std::ptr::null(), buffer.as_mut_ptr(), &mut size) };
+    let mut result = unsafe { GetAdaptersAddresses(0, flags, std::ptr::null(), buffer.as_mut_ptr().cast(), &mut size) };
     if result == 111 {   // ERROR_BUFFER_OVERFLOW
-        buffer = vec![0u8; size as usize];
-        result = unsafe { GetAdaptersAddresses(0, flags, std::ptr::null(), buffer.as_mut_ptr(), &mut size) };
+        buffer = vec![0u64; (size as usize).div_ceil(8)];
+        result = unsafe { GetAdaptersAddresses(0, flags, std::ptr::null(), buffer.as_mut_ptr().cast(), &mut size) };
     }
-    if result != 0 {
-        return Vec::new();
-    }
+    if result != 0 { return None; }
     let mut found = Vec::new();
-    let mut current = buffer.as_ptr() as *const Adapter;
+    let mut current = buffer.as_ptr().cast::<Adapter>();
     while !current.is_null() {
-        let (description, friendly) = unsafe { (text((*current).description), text((*current).friendly)) };
-        let both = format!("{description} {friendly}").to_lowercase();
-        if WORDS.iter().any(|word| both.contains(word)) {
-            found.push(friendly);
-        }
-        current = unsafe { (*current).next };
+        let adapter = unsafe { &*current };
+        if (adapter.length as usize) < std::mem::size_of::<Adapter>() { return None; }
+        let name = unsafe { text(adapter.friendly) };
+        found.push((adapter.index, name, adapter.status));
+        current = adapter.next;
     }
-    found.sort();
-    found.dedup();
-    found
+    found.sort_unstable();
+    Some(found)
+}
+
+pub fn needs_refresh<T: PartialEq>(previous: Option<&T>, current: &T, elapsed: Duration) -> bool {
+    previous != Some(current) || elapsed >= Duration::from_secs(30)
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn adapter_appearing_disappearing_and_resume() {
+        let before = [(7, "Ethernet", 1), (12, "tun", 1)];
+        let down = [(7, "Ethernet", 1), (12, "tun", 2)];
+        let wifi = [(3, "Wi-Fi", 1), (12, "tun", 1)];
+        let d = std::time::Duration::from_secs(3);
+        assert!(super::needs_refresh(None, &before, d));
+        assert!(!super::needs_refresh(Some(&before), &before, d));
+        assert!(super::needs_refresh(Some(&before), &down, d));
+        assert!(super::needs_refresh(Some(&down), &wifi, d));
+        assert!(super::needs_refresh(Some(&wifi), &wifi, d * 20));
+        assert!(!super::adapter_state().unwrap().is_empty());
+    }
+
     use super::*;
 
     fn answer(extra: Value, outbound: &str) -> Value {

@@ -6,6 +6,7 @@ pub mod keeper;
 pub mod killswitch;
 pub mod live;
 pub mod owner;
+pub mod packages;
 pub mod policy;
 pub mod procs;
 pub mod proxy;
