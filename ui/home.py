@@ -7,7 +7,7 @@ import time
 
 from PySide6.QtCore import QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QSizePolicy, QVBoxLayout,
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout,
                                QWidget)
 
 from i18n import tr
@@ -263,13 +263,13 @@ class Hero(QFrame):
         self.steps = StepList()
         self.steps.setFixedWidth(px(360))   # centred lists need a width, or their lines wrap and clip
         self.steps.hide()
-        column.addWidget(self.steps, 0, Qt.AlignmentFlag.AlignHCenter)
         self.bar = QProgressBar()
         self.bar.setTextVisible(False)
         self.bar.setRange(0, 1000)
         self.bar.setFixedWidth(px(360))   # centred lists need a width, or their lines wrap and clip
         self.bar.hide()
         column.addWidget(self.bar, 0, Qt.AlignmentFlag.AlignHCenter)
+        column.addWidget(self.steps, 0, Qt.AlignmentFlag.AlignHCenter)
         self.more = QPushButton(objectName="link")
         self.more.setCursor(Qt.CursorShape.PointingHandCursor)
         self.more.clicked.connect(self.toggle_details)
@@ -337,13 +337,25 @@ class Hero(QFrame):
         self.title.setMinimumHeight(title.height() + 2)
 
     def show_steps(self, steps, progress=None):
+        # Leave room for all eight checks above the scroll edge on a standard window.
+        self.egg.setFixedSize(px(72 if steps else 176), px(90 if steps else 220))
         self.steps.setVisible(bool(steps))
         if steps:
             self.steps.show_steps(steps)
+            current = next((i for i, (_, state) in enumerate(steps) if state == "run"), len(steps) - 1)
+            label = self.steps.rows[current][1]
+            QTimer.singleShot(0, label, lambda: self.reveal_step(label))
         self.bar.setVisible(progress is not None)
         if progress is not None:
             motion.tween(self, self.progress_value, float(progress), 500,
                          lambda v: (setattr(self, "progress_value", float(v)), self.bar.setValue(int(float(v) * 1000))))
+
+    def reveal_step(self, label):
+        area = self.parentWidget()
+        while area and not isinstance(area, QScrollArea):
+            area = area.parentWidget()
+        if area and label.isVisible():
+            area.ensureWidgetVisible(label, 0, px(48))
 
     def show_details(self, items):
         """«Что проверили»: [(text, state)] under the result."""

@@ -46,6 +46,9 @@ def probe():
         h = w.hero
         assert h.title.text() == "Проверяем…" and len(h.steps.rows) == 8
         assert h.steps.isVisible() and h.bar.value() == 40
+        if width == 960:
+            assert h.bar.y() < h.steps.y()
+            assert h.steps.mapTo(w, h.steps.rect().bottomLeft()).y() < w.height() - 48
         for _, line in h.steps.rows:
             assert line.height() >= line.heightForWidth(line.width()), line.text()
     h.steps.show_steps([("Готово", "done")])

@@ -1163,9 +1163,11 @@ class Window(Frameless, QWidget):
         client = self.data.get("client")
         v2rayn = client is not None and getattr(client, "family", "") == "v2rayn" and \
             getattr(getattr(client, "info", None), "exe", None) is not None
-        names = [("autostart", tr("Включаем запуск вместе с Windows", "Starting with Windows")),
+        names = [("autostart", tr("Проверяем автозапуск", "Checking startup") if check_only else
+                  tr("Включаем автозапуск", "Enabling startup")),
                  ("client", tr("Ищем VPN-программу", "Looking for the VPN app")),
-                 ("firewall", tr("Готовим брандмауэр", "Preparing the firewall"))]
+                 ("firewall", tr("Проверяем брандмауэр", "Checking the firewall") if check_only else
+                  tr("Готовим брандмауэр", "Preparing the firewall"))]
         if v2rayn:
             names.append(("tun", tr("Включаем TUN", "Turning on TUN") if not check_only else
                           tr("Проверяем TUN", "Checking TUN")))
