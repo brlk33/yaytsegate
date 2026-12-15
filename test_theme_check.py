@@ -36,7 +36,7 @@ def probe():
     w.run_setup(True)
     w.data = {}
     for width, scale, theme in [(960, 1, "dark"), (570, 1.3, "light"), (820, 1.1, "dark")]:
-        w.resize(width, 550)
+        w.resize(width, 700 if width == 960 else 550)
         s.set_scale(scale)
         w.theme_button.click()
         for _ in range(8):
