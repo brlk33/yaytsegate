@@ -119,5 +119,6 @@ class Packages(unittest.TestCase):
         item = ac.Item("A",self.exe,"cache",20)
         untouched = ac.Item("B",self.exe,"cache",10)
         group = ac.Group("A",items=[item,untouched],size=45)
-        ac.update_totals([group],ac.Report(reclaimed={id(item):12},cancelled=True))
+        changed = ac.update_totals([group],ac.Report(reclaimed={id(item):12},cancelled=True))
+        self.assertEqual(changed, {id(group)})
         self.assertEqual((item.size,untouched.size,group.size),(8,10,33))

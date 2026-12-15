@@ -181,7 +181,8 @@ class AppRow(QFrame):
         words = QVBoxLayout()
         words.setSpacing(scaled(1))
         words.addWidget(label(group.name, "setLabel"))
-        words.addWidget(label(summary(group), "desc"))
+        self.detail = label(summary(group), "desc")
+        words.addWidget(self.detail)
         line.addLayout(words, 1)
         chevron = QLabel()
         chevron.setPixmap(icons.pixmap("chevron", tokens.color("text3"), scaled(14)))
@@ -234,12 +235,26 @@ class Catalog(QWidget):
         scroll.setWidget(holder)
         column.addWidget(scroll, 1)
         self.rows = []
+        self.programs_count = 0
 
     def apply_mode(self):
         from ui import view_mode as glossary
         self.files_button.setVisible(glossary.advanced())
 
+    def update_sizes(self, groups, affected):
+        """Keep search, scroll position, icon work and existing rows when cleanup finishes."""
+        for row in self.rows:
+            if id(row.group) in affected:
+                row.detail.setText(summary(row.group))
+        self.show_total(groups)
+
+    def show_total(self, groups):
+        freeable = sum(group.cleanable for group in groups)
+        self.status.setText(tr(f"Программ: {self.programs_count} · безопасно освободить: {app_cleanup.size_text(freeable)}",
+                               f"Apps: {self.programs_count} · safe to free: {app_cleanup.size_text(freeable)}"))
+
     def show_groups(self, groups):
+        self.icon_round = getattr(self, "icon_round", 0) + 1
         self.apply_mode()
         while self.rows_box.count() > 1:
             widget = self.rows_box.takeAt(0).widget()
@@ -285,9 +300,7 @@ class Catalog(QWidget):
             self.rows_box.insertWidget(position, block)
             position += 1
         self.programs_count = len(ordered) - len(sections[3][1])
-        freeable = sum(group.cleanable for group in ordered)
-        self.status.setText(tr(f"Программ: {self.programs_count} · безопасно освободить: {app_cleanup.size_text(freeable)}",
-                               f"Apps: {self.programs_count} · safe to free: {app_cleanup.size_text(freeable)}"))
+        self.show_total(ordered)
         self.build_round = getattr(self, "build_round", 0) + 1
         current = self.build_round
         from PySide6.QtCore import QTimer
@@ -307,11 +320,11 @@ class Catalog(QWidget):
             for row in made:
                 row.setVisible(not text or text in row.group.name.casefold())
             if pending:
-                QTimer.singleShot(0, lambda: build(40))
+                QTimer.singleShot(0, self, lambda: build(16))
             else:
                 self.load_icons()
             return made
-        motion.stagger(build(24) or [])
+        motion.stagger(build(12) or [])
 
     def load_icons(self):
         """Icons are looked up off the interface (files, Store, Start menu) and drawn a few per frame, so a list
@@ -320,9 +333,12 @@ class Catalog(QWidget):
         import threading
         from PySide6.QtCore import QTimer
         rows = list(self.rows)
+        if not rows:
+            return
         self.icon_round = getattr(self, "icon_round", 0) + 1
         current = self.icon_round
         found = queue.SimpleQueue()
+        finished = threading.Event()
 
         def work():
             for row in rows:
@@ -332,17 +348,23 @@ class Catalog(QWidget):
                     found.put((row, icon_source(row.group)))
                 except Exception:
                     continue
+            finished.set()
+
         threading.Thread(target=work, daemon=True, name="catalog-icons").start()
         timer = QTimer(self, interval=30)
 
         def apply():
             if current != self.icon_round:
                 timer.stop()
+                timer.deleteLater()
                 return
             for _ in range(8):
                 try:
                     row, source = found.get_nowait()
                 except queue.Empty:
+                    if finished.is_set() and found.empty():
+                        timer.stop()
+                        timer.deleteLater()
                     return
                 try:
                     if source is not None:
@@ -351,7 +373,6 @@ class Catalog(QWidget):
                     pass
         timer.timeout.connect(apply)
         timer.start()
-        QTimer.singleShot(90_000, timer.stop)
 
     def filter(self, text):
         text = text.casefold().strip()

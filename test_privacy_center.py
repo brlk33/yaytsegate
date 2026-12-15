@@ -16,6 +16,22 @@ def app():
 
 
 class PageTests(unittest.TestCase):
+    def test_sizes_refresh_in_place_after_cleanup(self):
+        from ui.catalog import Catalog
+        catalog = Catalog()
+        item = app_cleanup.Item("Demo", Path(self.temp.name), "cache", 512)
+        group = app_cleanup.Group("Demo", items=[item], size=512, system=True)
+        with mock.patch.object(catalog, "load_icons") as icons:
+            catalog.show_groups([group])
+            first = catalog.rows[0]
+            text = first.detail.text()
+            report = app_cleanup.Report(reclaimed={id(item): 500})
+            catalog.update_sizes([group], app_cleanup.update_totals([group], report))
+            self.assertIs(first, catalog.rows[0])
+            self.assertNotEqual(first.detail.text(), text)
+            icons.assert_called_once()
+        catalog.close()
+
     def setUp(self):
         app()
         from settings_app import apply_theme

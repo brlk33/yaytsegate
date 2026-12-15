@@ -1412,9 +1412,9 @@ class PrivacyCenter(QWidget):
             if report.cancelled:
                 text += tr("\nОстановлено: остальное не тронуто.", "\nStopped: the rest is untouched.")
             alert(self.window, tr("Очистка", "Cleanup"), text)
-            app_cleanup.update_totals(self.groups, report)
+            affected = app_cleanup.update_totals(self.groups, report)
             self.tree_dirty = True
-            self.catalog.show_groups(self.groups or [])
+            self.catalog.update_sizes(self.groups or [], affected)
             if self.apps_stack.currentIndex() == 2:
                 self.passport.show_group(self.passport_group)
             elif self.apps_stack.currentIndex() == 3:

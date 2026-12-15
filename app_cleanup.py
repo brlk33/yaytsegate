@@ -1094,12 +1094,15 @@ class Report:
 
 def update_totals(groups, report):
     """Update this scan from successful deletes, including partial and cancelled cleanups."""
+    affected = set()
     for group in groups or ():
         for item in group.items:
             freed = report.reclaimed.get(id(item), 0)
             if freed:
                 item.size = max(0, item.size - freed)
                 group.size = max(0, group.size - freed)
+                affected.add(id(group))
+    return affected
 
 
 def clean(items, progress=None, *, allow_protected=False, places=None, rules=None, cancel=None):
