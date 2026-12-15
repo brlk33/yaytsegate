@@ -101,7 +101,7 @@ class NavButton(QPushButton):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect())
         if self.hover.target and not self.underMouse():
-            QTimer.singleShot(0, self.hover.settle)
+            QTimer.singleShot(0, self, self.hover.settle)
         if self.hover.amount and not self.isChecked():
             back = color_q("hover")
             back.setAlphaF(back.alphaF() * self.hover.amount)
@@ -279,11 +279,11 @@ class Sidebar(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        QTimer.singleShot(0, self.place_plate)
+        QTimer.singleShot(0, self, self.place_plate)
 
     def showEvent(self, event):
         super().showEvent(event)
-        QTimer.singleShot(0, self.place_plate)
+        QTimer.singleShot(0, self, self.place_plate)
 
     def set_compact(self, compact):
         self.compact = compact
@@ -295,7 +295,7 @@ class Sidebar(QWidget):
             item.compact = compact
             item.update()
         if self.current >= 0:
-            QTimer.singleShot(0, lambda: self.plate.setGeometry(self.items[self.current].geometry()))
+            QTimer.singleShot(0, self, lambda: self.plate.setGeometry(self.items[self.current].geometry()))
 
 
 class Segmented(QWidget):

@@ -131,11 +131,11 @@ class SettingsNav(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        QTimer.singleShot(0, self.place_plate)
+        QTimer.singleShot(0, self, self.place_plate)
 
     def showEvent(self, event):
         super().showEvent(event)
-        QTimer.singleShot(0, self.place_plate)
+        QTimer.singleShot(0, self, self.place_plate)
 
 
 def scroller(widget):
@@ -311,12 +311,12 @@ class SettingsArea(QWidget):
         page = self.groups[key]
         area = page.widget(0)
         if isinstance(area, QScrollArea):
-            QTimer.singleShot(280, lambda: area.ensureWidgetVisible(row, px(40), px(140)))
+            QTimer.singleShot(280, row, lambda: area.ensureWidgetVisible(row, px(40), px(140)))
         title = row.findChildren(QLabel, "setLabel")
         if title:
             label = title[0]
             label.setStyleSheet(f"color: {C['blue']};")
-            QTimer.singleShot(1800, lambda: label.setStyleSheet(""))
+            QTimer.singleShot(1800, label, lambda: label.setStyleSheet(""))
 
 
 def _section_of(row):

@@ -272,6 +272,14 @@ class StaleStatusTests(unittest.TestCase):
         window.data["client"] = SimpleNamespace(name="v2rayN", running=False)   # cut off before v2rayN came back
         self.assertEqual(settings_app.Window.home_state(window)[1], "Настройка v2rayN прервалась")
 
+    def test_conflict_overrides_previous_success(self):
+        for status in ("conflict", "overridden", "firewall-off"):
+            window = mock.Mock(setup_busy=False, steel_busy=False)
+            window.data = {"kill": {"requested": True, "status": status}}
+            window.home_memory.return_value = (self.check, {"ok": True})
+            state = settings_app.Window.home_state(window)
+            self.assertEqual((state[0], state[3][0][0]), ("fail", "review_firewall"))
+
     def test_steel_only_while_the_block_is_in_force(self):
         window = mock.Mock(setup_busy=False, steel_busy=False)
         steel = {"at": time.time(), "ok": True, "configuration": "current"}

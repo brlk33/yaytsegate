@@ -602,7 +602,7 @@ class Window(Frameless, QWidget):
                                      tr(f"Версия {product.VERSION}", f"Version {product.VERSION}"))
         self.sidebar.chosen.connect(self.select_page)
         self.sidebar.language.clicked.connect(self.switch_language)
-        self.sidebar.theme.clicked.connect(self.switch_theme)
+        self.sidebar.theme.clicked.connect(lambda _checked=False: self.switch_theme())
         self.sidebar.status.clicked.connect(lambda: self.select_page(HOME_PAGE))
         self.theme_button = self.sidebar.theme
         self.paint_switch_icons(animate=False)
@@ -682,6 +682,12 @@ class Window(Frameless, QWidget):
         if self.data:
             self.apply_snapshot(self.data)
         self.show_home()
+        if getattr(self, "setup_busy", False) and getattr(self, "setup_display", None):
+            self.hero.show_state(*self.setup_caption)
+            self.sidebar.status.show_state(*self.setup_mini)
+            self.hero.progress_value = self.setup_display[1]
+            self.hero.show_steps(*self.setup_display)
+            self.hero.bar.setValue(round(self.setup_display[1] * 1000))
         self.adapt()
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.setFocus()
@@ -895,6 +901,15 @@ class Window(Frameless, QWidget):
         when = checked_at_text(check.get("at") if check else 0)
         if getattr(self, "setup_busy", False) or getattr(self, "steel_busy", False):
             return None
+        kill = data.get("kill") or {}
+        if kill.get("requested") and kill.get("status") in ("conflict", "overridden", "firewall-off"):
+            self.home_live = True
+            return ("fail", tr("Общая блокировка не работает", "Global blocking is not working"),
+                    tr("Другое правило разрешает выход без VPN.", "Another rule permits access without VPN.")
+                    if kill["status"] == "conflict" else
+                    tr("Проверь брандмауэр Windows.", "Check Windows Firewall."),
+                    [("review_firewall", tr("Открыть защиту", "Review protection"), "big")],
+                    "", tr("Проверь защиту", "Check protection"), tr("Брандмауэр", "Firewall"))
         fresh = check is not None and now - check.get("at", 0) < 7 * 86400
         # a problem seen now (not by the last check): the last check's list would contradict the header
         self.home_live = True
@@ -1108,6 +1123,8 @@ class Window(Frameless, QWidget):
             self.allow_firewall()
         elif key == "recover_vpn":
             self.recover_vpn()
+        elif key == "review_firewall":
+            self.select_page(PROTECTION_PAGE)
         elif key == "review_apps":
             self.select_page(SITES_PAGE)
         elif key == "servers":
@@ -1162,18 +1179,21 @@ class Window(Frameless, QWidget):
         keys = [key for key, _text in names]
         steps = [[text, "run" if index == 0 else "wait"] for index, (_key, text) in enumerate(names)]
         found = {"problems": [], "items": [], "tun": None, "mode": None}
-        self.hero.show_state("working", tr("Проверяем…", "Checking…") if check_only else
+        self.setup_caption = ("working", tr("Проверяем…", "Checking…") if check_only else
                              tr("Настраиваем…", "Setting up…"),
                              tr("Это займёт меньше минуты.", "It takes less than a minute.") if check_only else
                              tr("Это займёт меньше минуты. Если что-то нужно изменить, Windows один раз спросит "
                                 "разрешение.", "It takes less than a minute. If something needs changing, Windows "
                                 "asks for permission once."))
-        self.sidebar.status.show_state("working", tr("Проверяем…", "Checking…") if check_only else
+        self.setup_mini = ("working", tr("Проверяем…", "Checking…") if check_only else
                                        tr("Настраиваем…", "Setting up…"), tr("Меньше минуты", "Under a minute"))
+        self.hero.show_state(*self.setup_caption)
+        self.sidebar.status.show_state(*self.setup_mini)
         self.hero.show_details([])
 
         def show(progress):
-            self.hero.show_steps([(text, state) for text, state in steps], progress)
+            self.setup_display = ([(text, state) for text, state in steps], progress)
+            self.hero.show_steps(*self.setup_display)
 
         def mark(key, state, title=None):
             index = keys.index(key)
@@ -1501,6 +1521,7 @@ class Window(Frameless, QWidget):
 
         def finish():
             self.setup_busy = False
+            self.setup_display = None
             live = self.data.get("client") or client
             try:
                 port = live.proxy_port() if live is not None and live.running else None
@@ -1706,6 +1727,10 @@ class Window(Frameless, QWidget):
 
             def after(_steel):
                 self.steel_busy = False
+                pending = getattr(self, "pending_theme", None)
+                if pending:
+                    self.pending_theme = None
+                    QTimer.singleShot(0, lambda: self.switch_theme(pending))
                 for toggle in (self.home_steel, getattr(self, "strict_toggle", self.home_steel)):
                     toggle.setEnabled(True)
                 self.snapshot.refresh()
@@ -4810,8 +4835,13 @@ class Window(Frameless, QWidget):
     def switch_theme(self, choice=None):
         if self.busy():
             return
-        if choice is None:
+        if choice not in ("light", "dark", "system"):
             choice = "light" if C["name"] == "dark" else "dark"
+        if getattr(self, "steel_busy", False):
+            # The egg owns the completion signal. Keep it alive until the check finishes.
+            self.pending_theme = choice
+            self.notify(tr("Тема сменится после проверки", "Theme will change after the check"))
+            return
         if choice == (appearance().get("theme") or "system"):
             return
         try:
@@ -4820,7 +4850,7 @@ class Window(Frameless, QWidget):
             alert(self, product.NAME, str(error))
             return
         origin = self.theme_button.mapTo(self, self.theme_button.rect().center())
-        before = self.grab()
+        before = None if getattr(self, "setup_busy", False) else self.grab()
         self.setUpdatesEnabled(False)
         try:
             self.drop_content()
@@ -4829,10 +4859,14 @@ class Window(Frameless, QWidget):
             dark_frame(self)
         finally:
             self.setUpdatesEnabled(True)
-        ThemeReveal(self, before, origin).start()
+        if before is not None:
+            ThemeReveal(self, before, origin).start()
 
     def drop_content(self):
         """Delete the current interface right away: a new style sheet would otherwise restyle it for nothing."""
+        if getattr(self, "privacy", None) is not None:
+            self.privacy.stop()
+            self.privacy = None
         old, self.content = self.content, None
         if old is not None:
             old.hide()

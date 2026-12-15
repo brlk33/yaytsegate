@@ -202,10 +202,33 @@ class StepList(QWidget):
             line.addWidget(words, 1)
             self.column.addLayout(line)
             self.rows.append((mark, words))
+        for i, (mark, words) in enumerate(self.rows):
+            if i >= len(steps):
+                mark.set_state("wait")
+            mark.setVisible(i < len(steps))
+            words.setVisible(i < len(steps))
         for (mark, words), (text, state) in zip(self.rows, steps):
             mark.set_state(state)
             words.setText(text)
             words.setStyleSheet(f"color: {C['text'] if state in ('run', 'done') else C['text2']};")
+
+        self.fit_rows()
+
+    def fit_rows(self):
+        for mark, words in self.rows:
+            if not words.isHidden():
+                words.ensurePolished()
+                width = max(1, self.width() - mark.width() - px(10))
+                height = words.fontMetrics().boundingRect(0, 0, width, 10000,
+                                                           int(Qt.TextFlag.TextWordWrap), words.text()).height()
+                words.setMinimumHeight(max(mark.height(), height + px(3)))
+        self.column.invalidate()
+        self.setMinimumHeight(self.column.minimumSize().height())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if event.oldSize().width() != event.size().width():
+            self.fit_rows()
 
 
 class Hero(QFrame):
@@ -309,6 +332,9 @@ class Hero(QFrame):
         rect = self.text.fontMetrics().boundingRect(0, 0, width, 10000, int(Qt.TextFlag.TextWordWrap |
                                                     Qt.AlignmentFlag.AlignHCenter), self.text.text())
         self.text.setFixedHeight(rect.height() + 2)
+        title = self.title.fontMetrics().boundingRect(0, 0, max(1, self.width() - px(64)), 10000,
+                                                       int(Qt.TextFlag.TextWordWrap), self.title.text())
+        self.title.setMinimumHeight(title.height() + 2)
 
     def show_steps(self, steps, progress=None):
         self.steps.setVisible(bool(steps))
