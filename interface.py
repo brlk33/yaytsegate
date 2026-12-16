@@ -771,31 +771,58 @@ Toggle = Switch
 
 
 class FadeStack(QStackedWidget):
-    """Pages appear like Notion's: a short fade and a 6px rise, only when the user switches."""
+    """The old page dissolves into the new one. Only a picture of the old page is faded, so each frame costs a copy
+    of pixels, and the new page stands still: text is in its place from the first moment and nothing can be left
+    shifted or cut when pages change quickly."""
 
     def show_page(self, index):
         if index == self.currentIndex():
             return
+        veil = getattr(self, "_veil", None)
+        if veil is not None:
+            self._veil = None
+            veil.motion.stop()
+            veil.hide()
+            veil.deleteLater()
+        before = self.currentWidget()
+        picture = before.grab() if before is not None and self.isVisible() and animations_enabled() else None
         self.setCurrentIndex(index)
-        page = self.currentWidget()
-        if not animations_enabled():
-            return
-        effect = QGraphicsOpacityEffect(page)
-        page.setGraphicsEffect(effect)
-        fade = QPropertyAnimation(effect, b"opacity", page)
-        fade.setDuration(240)
-        fade.setStartValue(0.0)
-        fade.setEndValue(1.0)
-        fade.setEasingCurve(QEasingCurve.Type.OutCubic)
-        fade.finished.connect(lambda: page.setGraphicsEffect(None))
-        rise = QPropertyAnimation(page, b"pos", page)
-        rise.setDuration(380)
-        rise.setStartValue(page.pos() + QPoint(0, px(10)))
-        rise.setEndValue(page.pos())
-        rise.setEasingCurve(spring())
-        page._transition = (fade, rise)
-        fade.start()
-        rise.start()
+        if picture is not None:
+            self._veil = PageVeil(self, picture)
+
+
+class PageVeil(QWidget):
+    def __init__(self, host, picture):
+        super().__init__(host)
+        self.picture, self.opacity = picture, 1.0
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setGeometry(host.rect())
+        self.motion = QVariantAnimation(self)
+        self.motion.setStartValue(1.0)
+        self.motion.setEndValue(0.0)
+        self.motion.setDuration(180)
+        self.motion.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.motion.valueChanged.connect(self.fade)
+        self.motion.finished.connect(self.gone)
+        self.show()
+        self.raise_()
+        self.motion.start()
+
+    def fade(self, value):
+        self.opacity = float(value)
+        self.update()
+
+    def gone(self):
+        if getattr(self.parentWidget(), "_veil", None) is self:
+            self.parentWidget()._veil = None
+        self.deleteLater()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setOpacity(self.opacity)
+        p.fillRect(self.rect(), QColor(C["bg"]))      # the ground first: the new page doesn't shine through old text
+        p.drawPixmap(0, 0, self.picture)
+        p.end()
 
 
 class Dot(QLabel):
@@ -1004,10 +1031,6 @@ def icon(name, color=None, filled=False):
         egg.cubicTo(8, 21, 4.5, 18.5, 4.5, 14)
         egg.cubicTo(4.5, 10, 7.5, 3, 12, 3)
         p.drawPath(egg)
-        p.drawLine(QPointF(5.5, 9.5), QPointF(18.5, 9.5))       # the hat's brim
-        p.drawPolyline(QPolygonF([QPointF(8, 9.5), QPointF(9, 4.8), QPointF(15, 4.8), QPointF(16, 9.5)]))
-        line((9, 13), (11, 13))                                  # dark glasses
-        line((13, 13), (15, 13))
     elif name == "wall":
         box(3, 5, 18, 14, 1.5)
         line((3, 9.7), (21, 9.7))
@@ -1058,46 +1081,13 @@ def icon(name, color=None, filled=False):
 
 
 def spy_egg(size, color=None):
-    """The mascot: an egg in a hat and a coat with dark glasses, the incognito sign of Yaytsegate.
-    One solid colour (the text colour of the theme); glasses, hat band and collar are cut out."""
+    """The program's own sign as a picture: the same plain egg as on Home."""
+    from ui import egg
     pixmap = QPixmap(size * 2, size * 2)
     pixmap.setDevicePixelRatio(2)
     pixmap.fill(Qt.GlobalColor.transparent)
     p = QPainter(pixmap)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    p.scale(size / 100, size / 100)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(color or C["text"]))
-    egg = QPainterPath()                       # the egg
-    egg.moveTo(50, 14)
-    egg.cubicTo(70, 14, 82, 44, 82, 60)
-    egg.cubicTo(82, 80, 68, 92, 50, 92)
-    egg.cubicTo(32, 92, 18, 80, 18, 60)
-    egg.cubicTo(18, 44, 30, 14, 50, 14)
-    p.drawPath(egg)
-    p.drawRoundedRect(QRectF(14, 36, 72, 7), 3.5, 3.5)   # the hat
-    hat = QPainterPath()
-    hat.moveTo(27, 38)
-    hat.cubicTo(27, 22, 32, 10, 50, 13)
-    hat.cubicTo(68, 10, 73, 22, 73, 38)
-    hat.closeSubpath()
-    p.drawPath(hat)
-    p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
-    p.drawRect(QRectF(27.5, 31, 45, 3.2))     # hat band
-    p.drawRect(QRectF(14, 43, 72, 2.6))       # gap under the brim
-    p.drawRoundedRect(QRectF(29, 50, 17, 10), 4, 4)      # dark glasses
-    p.drawRoundedRect(QRectF(54, 50, 17, 10), 4, 4)
-    p.drawRect(QRectF(45, 53, 10, 2.4))
-    collar = QPainterPath()                    # the turned-up collar of the coat
-    collar.moveTo(19, 66)
-    collar.cubicTo(30, 70, 40, 66, 50, 80)
-    collar.cubicTo(60, 66, 70, 70, 81, 66)
-    p.setBrush(Qt.BrushStyle.NoBrush)
-    p.setPen(QPen(QColor(0, 0, 0), 2.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-    p.drawPath(collar)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(0, 0, 0))
-    p.drawEllipse(QPointF(50, 86), 1.8, 1.8)  # buttons
+    egg.paint(p, QRectF(0, 0, size, size), "plain")
     p.end()
     return pixmap
 
@@ -1502,23 +1492,37 @@ class PressFeedback(QObject):
                 watched._pressed_effect = effect
             if getattr(watched, "_pressed_effect", None) is effect:
                 effect.setOpacity(0.62)
-        elif getattr(watched, "_pressed_effect", None) is effect and effect is not None:
-            back = QPropertyAnimation(effect, b"opacity", effect)
-            back.setDuration(220)
-            back.setEasingCurve(QEasingCurve.Type.OutCubic)
-            back.setStartValue(effect.opacity())
-            back.setEndValue(1.0)
-
-            def done(widget=watched, effect=effect):
-                try:
-                    if widget.graphicsEffect() is effect:
-                        widget.setGraphicsEffect(None)
-                except RuntimeError:
-                    pass
-            back.finished.connect(done)
-            watched._pressed_effect = None
-            back.start()
+                QTimer.singleShot(600, watched, lambda: self.check(watched))
+        else:
+            self.release(watched)
         return False
+
+    def check(self, widget):
+        """A menu or a dialog opened by the press takes the release for itself: the button must not stay dim."""
+        if QApplication.mouseButtons() == Qt.MouseButton.NoButton:
+            self.release(widget)
+        elif getattr(widget, "_pressed_effect", None) is not None:
+            QTimer.singleShot(300, widget, lambda: self.check(widget))
+
+    def release(self, widget):
+        effect = getattr(widget, "_pressed_effect", None)
+        widget._pressed_effect = None
+        if effect is None or widget.graphicsEffect() is not effect:
+            return
+        back = QPropertyAnimation(effect, b"opacity", effect)
+        back.setDuration(220)
+        back.setEasingCurve(QEasingCurve.Type.OutCubic)
+        back.setStartValue(effect.opacity())
+        back.setEndValue(1.0)
+
+        def done():
+            try:
+                if widget.graphicsEffect() is effect:
+                    widget.setGraphicsEffect(None)
+            except RuntimeError:
+                pass
+        back.finished.connect(done)
+        back.start()
 
 
 def install_motion(app):
@@ -1570,83 +1574,4 @@ class Waves(QWidget):
             p.setPen(QPen(color, max(1.0, 2.6 * (1 - t))))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawEllipse(center, radius, radius)
-        p.end()
-
-
-class Handoff(QWidget):
-    """Two app icons with a soft pulse travelling from one to the other, like AirDrop between phones:
-    the left one dims, the right one grows a little and glows."""
-
-    def __init__(self, left, right, parent=None, size=56):
-        super().__init__(parent)
-        self.left, self.right, self.size = left, right, px(size)
-        self.setFixedHeight(self.size + px(36))
-        self.setMinimumWidth(self.size * 4)
-        self.phase = 0.0
-        self.clock = QVariantAnimation(self)
-        self.clock.setStartValue(0.0)
-        self.clock.setEndValue(1.0)
-        self.clock.setDuration(1500)
-        self.clock.setEasingCurve(QEasingCurve.Type.InOutSine)
-        self.clock.valueChanged.connect(self.tick)
-        self.done = 0
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        if animations_enabled():
-            self.clock.start()
-        else:
-            self.phase = 1.0
-
-    def tick(self, value):
-        self.phase = float(value)
-        self.update()
-
-    def paintEvent(self, event):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        s, w, h = self.size, self.width(), self.height()
-        gap = max(s * 2.2, w * 0.42)
-        left = QPointF(w / 2 - gap / 2, h / 2)
-        right = QPointF(w / 2 + gap / 2, h / 2)
-        t = self.phase
-        accent = QColor(C["blue"])
-        # the path between them: a dotted line that fills as the pulse passes
-        steps = 9
-        for index in range(steps):
-            x = left.x() + s * 0.75 + (right.x() - left.x() - s * 1.5) * index / (steps - 1)
-            lit = max(0.0, 1 - abs(t * (steps + 2) - 1 - index) / 2.2)
-            dot = QColor(C["text3"])
-            dot = QColor(round(dot.red() + (accent.red() - dot.red()) * lit),
-                         round(dot.green() + (accent.green() - dot.green()) * lit),
-                         round(dot.blue() + (accent.blue() - dot.blue()) * lit))
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(dot)
-            radius = px(2.2) + px(1.6) * lit
-            p.drawEllipse(QPointF(x, h / 2), radius, radius)
-        # rings around the receiving icon once the pulse arrives
-        arrive = max(0.0, (t - 0.55) / 0.45)
-        if arrive > 0:
-            for ring in range(2):
-                k = min(1.0, arrive * 1.1 - ring * 0.25)
-                if k <= 0:
-                    continue
-                color = QColor(accent)
-                color.setAlphaF(0.45 * (1 - k))
-                p.setPen(QPen(color, 2))
-                p.setBrush(Qt.BrushStyle.NoBrush)
-                radius = s * (0.55 + 0.5 * k)
-                p.drawEllipse(right, radius, radius)
-        def draw(pixmap, center, scale, opacity):
-            if pixmap is None or pixmap.isNull():
-                return
-            side = s * scale
-            p.setOpacity(opacity)
-            p.drawPixmap(QRectF(center.x() - side / 2, center.y() - side / 2, side, side), pixmap,
-                         QRectF(pixmap.rect()))
-            p.setOpacity(1.0)
-        draw(self.left, left, 1.0 - 0.12 * t, 1.0 - 0.45 * t)
-        grow = QEasingCurve(QEasingCurve.Type.OutBack).valueForProgress(min(1.0, arrive * 1.2))
-        draw(self.right, right, 1.0 + 0.08 * grow, 0.75 + 0.25 * min(1.0, t * 1.6))
         p.end()

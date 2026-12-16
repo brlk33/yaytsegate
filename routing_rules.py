@@ -48,11 +48,13 @@ def website(value):
     if "://" not in url:
         url = "https://" + url
     if any(char.isspace() or ord(char) < 32 for char in url) or "\\" in url:
-        raise ValueError(tr("Укажи URL без пробелов.", "Enter a URL without spaces."))
+        raise ValueError(tr("В адресе не должно быть пробелов.", "The address can't have spaces."))
     parsed = urlsplit(url)
     if (parsed.scheme not in ("http", "https") or not parsed.hostname or
             parsed.username is not None or parsed.password is not None):
-        raise ValueError(tr("Укажи ссылку http:// или https:// без логина и пароля.", "Enter an http:// or https:// URL without credentials."))
+        raise ValueError(tr("Адрес должен начинаться с http:// или https://, без логина и пароля.", "The address must start with "
+                                                                                      "http:// or https:// and have "
+                                                                                      "no login or password."))
     port = parsed.port
     if port is not None and port < 1:
         raise ValueError(tr("Порт сайта должен быть больше нуля.", "The port number must be greater than zero."))
@@ -62,10 +64,10 @@ def website(value):
 def executable(value, *, must_exist=True):
     path = Path(value.strip().strip('"'))
     if not path.is_absolute() or path.suffix.casefold() != ".exe":
-        raise ValueError(tr("Выбери локальный исполняемый файл .exe.", "Choose a local .exe file."))
+        raise ValueError(tr("Выбери файл .exe на этом компьютере.", "Choose an .exe file on this computer."))
     path = path.resolve()
     if not path.drive or path.drive.startswith("\\") or (must_exist and not path.is_file()):
-        raise ValueError(tr("Исполняемый файл не найден на локальном диске.", "The executable was not found on a local drive."))
+        raise ValueError(tr("Такого файла нет на диске.", "There's no such file on the disk."))
     return str(path)
 
 
@@ -77,12 +79,12 @@ def make_rule(kind, name, target, profile=None, id=None, *, must_exist=True, bro
     elif kind == "app":
         target = executable(target, must_exist=must_exist)
     else:
-        raise ValueError(tr("Неизвестный тип правила.", "Unknown rule type."))
+        raise ValueError(tr("Запись повреждена. Удали её и добавь заново.", "The record is damaged. Delete it and add it again."))
     rule_id = id or uuid4().hex
     if kind != "site" or not isinstance(browser, str) or not browser.casefold().endswith(".exe"):
         browser = None
     if not re.fullmatch(r"[a-z0-9-]{1,64}", rule_id) or (profile is not None and not isinstance(profile, str)):
-        raise ValueError(tr("Некорректные параметры правила.", "Invalid rule settings."))
+        raise ValueError(tr("Запись повреждена. Удали её и добавь заново.", "The record is damaged. Delete it and add it again."))
     fallback = urlsplit(target).hostname if kind == "site" else Path(target).stem
     if kind != "site":
         clean_before, cache_days, isolated, private_only = False, 0, False, False
@@ -101,7 +103,8 @@ def load():
         return []
     data = automatic.read_json(FILE)
     if not isinstance(data, list):
-        raise ValueError(tr("Не удалось прочитать список правил.", "Could not read the rules."))
+        raise ValueError(tr("Список сайтов не прочитался. Верни прошлую версию в «Истории».", "The list of sites couldn't be read. Bring back "
+                                                                   "an earlier version in History."))
     return [make_rule(item["kind"], item["name"], item["target"], item.get("profile"), item["id"],
                       must_exist=False, browser=item.get("browser"), clean_before=item.get("clean_before") is True,
                       cache_days=item.get("cache_days", 0), isolated=item.get("isolated") is True,
@@ -129,10 +132,11 @@ def save(rules, *, expected=None):
     identifications = [(rule.kind, os.path.normcase(rule.target) if rule.kind == "app" else rule.target)
                        for rule in rules]
     if len(set(identifications)) != len(identifications):
-        raise ValueError(tr("Такое правило уже есть.", "A rule for this target already exists."))
+        raise ValueError(tr("Такая запись уже есть.", "There's already such a record."))
     with write_guard():
         if expected is not None and load() != expected:
-            raise ValueError(tr("Список обновился. Повтори изменение.", "List updated. Retry the change."))
+            raise ValueError(tr("Пока ты менял запись, список обновился. Повтори изменение.", "The list was updated while you were "
+                                                                        "editing. Make the change again."))
         automatic.write_json(FILE, [asdict(rule) for rule in rules])
 
 
@@ -140,7 +144,7 @@ def find(id):
     for rule in load():
         if rule.id == id:
             return rule
-    raise Closed(tr("Правило больше не существует.", "This rule no longer exists."))
+    raise Closed(tr("Этой записи уже нет.", "This record is gone."))
 
 
 def processes(rules):

@@ -98,7 +98,7 @@ def run(ops, stage, *, allow_prompt=True, wait=30.0):
         OPS.unlink(missing_ok=True)
         raise OSError(tr("Нужно разрешение администратора.", "Administrator permission is needed."))
     deadline = time.monotonic() + wait
-    while time.monotonic() < deadline and not RESULT.exists():
+    while time.monotonic() < deadline and not firewall.answered(RESULT):
         time.sleep(.2)
     try:
         answer = RESULT.read_text(encoding="utf-8-sig").strip()
@@ -107,6 +107,6 @@ def run(ops, stage, *, allow_prompt=True, wait=30.0):
     diagnostics.log("admin", answer[:200])
     done, refused = parse(answer)
     if refused or done < len(ops):
-        raise OSError(tr("Помощник отказался: это системное, защитное или VPN-задание или служба.",
-                         "The helper refused: a system, security or VPN task or service."))
+        raise OSError(tr("Это часть Windows, защита или VPN. Яйцегейт такое не выключает.",
+                         "This is part of Windows, protection or a VPN. Yaytsegate doesn't turn these off."))
     return done

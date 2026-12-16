@@ -46,31 +46,29 @@ CONSEQUENCES = {
     "core": ("Программа может перестать работать.", "The program may stop working."),
     "auth": ("Не получится войти в аккаунт, уже открытый сеанс может закончиться.",
              "You will not be able to sign in; an open session may end."),
-    "licensing": ("Программа может решить, что лицензии нет, и ограничить функции или перестать запускаться.",
-                  "The program may decide it has no licence and limit features or stop starting."),
-    "updates": ("Программа перестанет обновляться — со временем в ней останутся известные уязвимости.",
-                "The program stops updating — over time known vulnerabilities stay in it."),
-    "security_updates": ("Не придут обновления защиты: компьютер станет уязвимее. Не рекомендуется.",
-                         "Security updates stop arriving: the computer becomes more vulnerable. Not recommended."),
+    "licensing": ("Программа может решить, что она не куплена, и не запуститься.",
+                  "The program may decide it isn't paid for and not start."),
+    "updates": ("Программа не будет обновляться. Со временем её станет проще взломать.",
+                "The program won't update. Over time it becomes easier to break into."),
+    "security_updates": ("Не закрывай: компьютер перестанет получать обновления защиты.",
+                         "Don't close it: the computer stops getting protection updates."),
     "sync": ("Данные перестанут сохраняться в облаке и появляться на других устройствах; локальные копии "
              "останутся.", "Data stops saving to the cloud and reaching other devices; local copies stay."),
-    "diagnostics": ("Разработчик не получит отчёты о сбоях. На работу программы обычно не влияет.",
-                    "The developer gets no crash reports. Usually no effect on the program."),
-    "telemetry": ("Обычно ни на что не влияет: это сбор статистики использования.",
-                  "Usually no effect: this is usage statistics."),
-    "ads_tracking": ("Обычно ни на что не влияет; иногда в программе пропадает реклама или часть страницы.",
-                     "Usually no effect; sometimes ads or part of a page disappear in the program."),
-    "cdn": ("Через CDN приходят файлы, страницы и обновления многих компаний — может сломаться что угодно.",
-            "Files, pages and updates of many companies come through a CDN — anything may break."),
-    "vendor": ("Сервер разработчика может отвечать за вход, лицензию, обновления и основную работу — "
-               "последствия заранее не известны.",
-               "The developer's server may handle sign-in, licence, updates and the main work — the effect is not "
-               "known in advance."),
+    "diagnostics": ("Программа будет работать как раньше, а разработчик не получит отчёты о сбоях.",
+                    "The program works as before and the developer gets no crash reports."),
+    "telemetry": ("Программа будет работать как раньше, а разработчик не узнает, как ты ею пользуешься.",
+                  "The program works as before and the developer won't know how you use it."),
+    "ads_tracking": ("Пропадёт реклама, иногда вместе с частью страницы.",
+                     "Ads go away, sometimes along with part of a page."),
+    "cdn": ("Через эту сеть приходят файлы и обновления многих компаний. Сломаться может что угодно.",
+            "Files and updates of many companies come through this network. Anything may break."),
+    "vendor": ("Это сервер разработчика. Без него могут не работать вход, обновления или вся программа.",
+               "This is the developer's server. Without it sign-in, updates or the whole program may not work."),
     "local": ("Пропадёт связь с устройствами дома (принтер, роутер, другие компьютеры) или между частями самой "
               "программы.", "Contact with home devices (printer, router, other computers) or between parts of the "
                             "program itself is lost."),
-    "unknown": ("Назначение неизвестно — может сломаться что угодно, от входа до основной работы.",
-                "The purpose is unknown — anything from sign-in to the main work may break."),
+    "unknown": ("Непонятно, зачем он программе. Сломаться может что угодно.",
+                "It's unclear what the program needs it for. Anything may break."),
 }
 
 MS_ENDPOINTS = "Microsoft: «Manage connection endpoints for Windows 11» (learn.microsoft.com)"
@@ -205,8 +203,8 @@ def classify(host, address="", *, publishers=(), tracker=None):
                            tr("Адрес в локальной сети или на этом компьютере.", "The address is local."))
     if not host:
         return Destination(host, address, "unknown", "none",
-                           tr("Имени нет в DNS-кэше Windows: по одному адресу назначение не определить.",
-                              "The name is not in Windows' DNS cache: one address does not tell the purpose."))
+                           tr("Windows не знает названия этого сайта, а по одному адресу не понять, чей он.",
+                              "Windows doesn't know this site's name, and the address alone doesn't tell whose it is."))
     best = None
     for suffix, category, vendor, source in KNOWN:
         if _suffix(host, suffix) and (best is None or len(suffix) > len(best[0])):
@@ -231,24 +229,23 @@ def classify(host, address="", *, publishers=(), tracker=None):
     if any(_suffix(host, domain) for domain in domains) or (own and own.split(".")[0] in words):
         hint = _hint(host)
         return Destination(host, address, "vendor", "listed" if any(_suffix(host, d) for d in domains) else "name",
-                           tr(f"Сервер разработчика ({own}). Чем именно он занят, снаружи не видно",
-                              f"The developer's server ({own}). What it does is not visible from outside")
+                           tr(f"Сервер разработчика ({own}). Зачем он нужен программе, не видно",
+                              f"The developer's server ({own}). What the program needs it for can't be seen")
                            + (tr(f"; по имени похоже на «{tr(*CATEGORIES[hint])}»",
                                  f"; by the name it looks like “{tr(*CATEGORIES[hint])}”") if hint else "") + ".",
                            tr("издатель программы", "the program's publisher"), own)
     if any(_suffix(host, suffix) for suffix in CDN):
         return Destination(host, address, "cdn", "listed",
-                           tr("Сеть доставки контента: через неё работают многие компании, чьи это данные — "
-                              "не видно.", "A content delivery network: many companies use it, whose data it is "
-                                           "is not visible."), tr("встроенный список CDN", "built-in CDN list"))
+                           tr("Через эту сеть раздают файлы многие компании. Чьи файлы здесь, не видно.", "Many companies share files through this network. Whose files these are "
+                                           "can't be seen."), tr("встроенный список CDN", "built-in CDN list"))
     hint = _hint(host)
     if hint:
         return Destination(host, address, hint, "name",
                            tr("Только по словам в имени; назначение не проверено.",
                               "Only by words in the name; the purpose is not verified."))
     return Destination(host, address, "unknown", "none",
-                       tr("Адреса нет в списках. Трафик зашифрован, назначение не видно.",
-                          "The address is on no list. Traffic is encrypted, the purpose is not visible."))
+                       tr("Яйцегейт не знает этого адреса.",
+                          "Yaytsegate doesn't know this address."))
 
 
 def _hint(host):

@@ -69,8 +69,8 @@ def vpn_findings(client, servers):
                              risky[0].risk))
         else:
             findings.append((ON, tr("Все серверы с современным шифрованием", "Every server uses modern encryption"),
-                             tr("Reality или TLS: провайдер не видит, какие сайты ты открываешь.",
-                                "Reality or TLS: your provider can't see which sites you open.")))
+                             tr("Провайдер не видит, какие сайты ты открываешь через VPN.",
+                                "Your provider doesn't see which sites you open through the VPN.")))
     if client is None or getattr(client, "family", "") != "v2rayn":
         return findings
     root = client.root
@@ -80,43 +80,46 @@ def vpn_findings(client, servers):
         findings.append((ON, tr("Режим TUN: через VPN идёт всё", "TUN mode: everything goes through the VPN"), ""))
     else:
         findings.append((WARN, tr("Только системный прокси", "System proxy only"),
-                         tr("Программы, которые не смотрят на прокси, идут мимо VPN. Включи TUN в v2rayN или "
-                            "добавь такие программы в правила Яйцегейта.",
-                            "Apps that ignore the proxy bypass the VPN. Turn on TUN in v2rayN or add those apps "
-                            "to Yaytsegate's rules.")))
+                         tr("Игры, консоль и другие программы без прокси идут мимо VPN. Включи TUN, чтобы через VPN "
+                            "шёл весь компьютер.",
+                            "Games, the console and other programs without a proxy go around the VPN. Turn on TUN to "
+                            "send the whole computer through it.")))
     routing = active_routing(root)
     if routing and ("whitelist" in routing.casefold() or "绕过" in routing):
         findings.append((INFO, tr("Часть сайтов идёт напрямую", "Some sites go direct"),
-                         tr(f"В v2rayN выбрана маршрутизация «{routing}»: сайты из её списка открываются без VPN.",
-                            f"v2rayN uses the “{routing}” routing: sites on its list open without the VPN.")))
+                         tr(f"В v2rayN включена маршрутизация «{routing}». Сайты из её списка открываются без VPN.",
+                            f"v2rayN uses the “{routing}” routing. Sites on its list open without the VPN.")))
     dns = settings.get("SimpleDNSItem") or {}
     direct = str(dns.get("DirectDNS") or "").strip()
     remote = str(dns.get("RemoteDNS") or "").strip()
     if direct in CHINESE_DNS or str(dns.get("BootstrapDNS") or "") in CHINESE_DNS:
         findings.append((WARN, tr("DNS по умолчанию из Китая", "Default DNS from China"),
-                         tr(f"v2rayN спрашивает адреса прямых сайтов у {direct}. Кнопка справа поставит "
-                            "надёжный DNS сама.",
-                            f"v2rayN asks {direct} for direct sites' addresses. The button on the right sets a "
-                            "trusted DNS."), "dns"))
+                         tr(f"Когда сайт открывается без VPN, v2rayN сообщает его название серверу {direct}. Кнопка "
+                            f"справа поменяет DNS.",
+                            f"When a site opens without the VPN, v2rayN tells its name to {direct}. The button on "
+                            f"the right changes the DNS."), "dns"))
     if remote.startswith(("https://", "tls://", "quic://")):
         findings.append((ON, tr("Зашифрованный DNS через VPN", "Encrypted DNS through the VPN"), ""))
     inbound = (settings.get("Inbound") or [{}])
     if isinstance(inbound, list) and inbound and isinstance(inbound[0], dict) and inbound[0].get("AllowLANConn"):
         findings.append((WARN, tr("Прокси открыт для локальной сети", "The proxy is open to the local network"),
-                         tr("Любое устройство в твоей Wi-Fi сети может ходить через твой VPN. Выключи «Разрешить "
-                            "подключения из локальной сети» в v2rayN.",
-                            "Any device on your Wi-Fi can use your VPN. Turn off “Allow connections from LAN” in "
+                         tr("Через твой VPN может выйти любой, кто подключён к твоему Wi-Fi. Выключи в v2rayN "
+                            "«Разрешить подключения из локальной сети».",
+                            "Anyone on your Wi-Fi can use your VPN. Turn off “Allow connections from the LAN” in "
                             "v2rayN.")))
     core = settings.get("CoreBasicItem") or {}
     if core.get("LogEnabled") and str(core.get("Loglevel", "")).casefold() in ("debug", "info"):
         findings.append((INFO, tr("v2rayN пишет подробный журнал", "v2rayN keeps a detailed log"),
-                         tr("В журнале остаются адреса сайтов. Поставь уровень «warning».",
-                            "Site addresses stay in the log. Set the level to “warning”.")))
+                         tr("В нём остаются адреса сайтов, которые ты открывал. Поставь в v2rayN уровень журнала "
+                            "«warning».",
+                            "It keeps the addresses of sites you opened. Set the log level to “warning” in v2rayN.")))
     bare = sum(1 for server in servers if getattr(server, "bare_tls", False))
     if bare:
         findings.append((WARN, tr(f"Серверы без маскировки TLS: {bare}", f"Servers without TLS disguise: {bare}"),
-                         tr("У них не задан fingerprint (uTLS): такое соединение легче распознать как VPN.",
-                            "They have no fingerprint (uTLS) set: such a connection is easier to spot as a VPN.")))
+                         tr("Провайдеру легче понять, что это VPN, и заблокировать его. В настройках этих серверов "
+                            "не указан fingerprint (uTLS).",
+                            "It's easier for your provider to spot the VPN and block it. These servers have no "
+                            "fingerprint (uTLS) set.")))
     return findings
 
 
@@ -220,16 +223,21 @@ def collect(data):
             items.append(Item("firewall", "guard", "wall", tr("Брандмауэр", "Firewall"),
                               ON if in_sync else WARN, "", None if in_sync else "firewall", True))
     kill = data.get("kill") or {}
-    if strict.get("kill_all") and kill.get("requested"):
+    import strict_gate
+    mode = strict_gate.kill_mode(strict)
+    if mode == "all":
         # The system-wide block: its state is what Windows has in force, not the switch.
         status = kill.get("status")
         state, note = ((ON, tr("все программы", "all programs")) if status == "on" else
                        (WARN, tr("не подтверждено", "not confirmed")))
+    elif mode == "apps":
+        count = len(strict_gate.kill_apps(strict))
+        state, note = ON, tr(f"программ: {count}", f"programs: {count}")
     elif strict.get("kill_all"):
         state, note = ON, tr("через Яйцегейт", "through Yaytsegate")
     else:
         state, note = OFF, ""
-    items.append(Item("kill", "guard", "plug", tr("Без VPN — без сети", "No VPN, no network"), state, note,
+    items.append(Item("kill", "guard", "plug", "Kill switch", state, note,
                       "kill_all"))
     guarded = privacy_guard.settings()
     items.append(Item("guard", "browser", "globe", tr("Защита браузеров", "Browser protection"),
@@ -250,7 +258,7 @@ def collect(data):
 
 # Fixes "Turn on all protection" may run: each turns something on and is undone by its own switch. Finding a
 # VPN folder, choosing a browser or a DNS need the person's own choice and stay single buttons.
-AUTOMATIC = ("launch_vpn", "vpn_autostart", "setup", "strict", "firewall", "kill_all", "guard", "trackers", "links",
+AUTOMATIC = ("launch_vpn", "vpn_autostart", "setup", "strict", "firewall", "guard", "trackers", "links",
              "windows")
 
 

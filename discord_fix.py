@@ -207,7 +207,7 @@ def describe():
             "waiting": tr("включится с Discord", "starts with Discord"),
             "starting": tr("запускается…", "starting…"),
             "failed": tr("не запустился", "didn't start"),
-            "damaged": tr("файлы повреждены — переустанови", "files damaged — reinstall")}.get(state, state)
+            "damaged": tr("файлы повреждены, переустанови Яйцегейт", "files are damaged, reinstall Yaytsegate")}.get(state, state)
 
 
 def set_on(on, *, allow_prompt=True):

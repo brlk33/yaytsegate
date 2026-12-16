@@ -215,10 +215,10 @@ MODE_TEXT = {
 # ------------------------------------------------------------------ the audit
 
 def method():
-    return tr("Прочитаны настройки Windows (адаптеры, DNS-серверы, DoH, групповая политика). По настройкам видно, "
-            "может ли DNS шифроваться; было ли зашифровано конкретное соединение, не измерялось.",
-            "Windows settings were read (adapters, DNS servers, DoH, group policy). They show whether DNS can be "
-            "encrypted; whether a given query was encrypted was not measured.")
+    return tr("Яйцегейт посмотрел настройки DNS в Windows. По ним видно, может ли она шифровать запросы. Шифрует ли "
+              "на самом деле, не проверялось.",
+            "Yaytsegate looked at the DNS settings in Windows. They show whether it can encrypt requests. Whether it "
+            "really does wasn't checked.")
 
 
 def audit(facts=None, browser_list=None, runner=subprocess.run):
@@ -229,8 +229,8 @@ def audit(facts=None, browser_list=None, runner=subprocess.run):
     if not isinstance(facts, dict) or not facts.get("ok"):
         checks.append(Check("dns.encryption", "dns", UNCHECKED,
                             tr("DNS-настройки Windows не прочитаны", "Windows DNS settings could not be read"),
-                            tr("PowerShell не ответил или эти команды недоступны в этой версии Windows.",
-                               "PowerShell did not answer or these commands are missing in this Windows version."),
+                            tr("Windows не ответила. Возможно, это старая версия.",
+                               "Windows didn't answer. It may be an old version."),
                             method()))
     else:
         checks.extend(_encryption_checks(facts))
@@ -238,10 +238,10 @@ def audit(facts=None, browser_list=None, runner=subprocess.run):
         text, state = MODE_TEXT.get(item["mode"], MODE_TEXT["default"])
         checks.append(Check("dns.browser." + re.sub(r"\W+", "-", item["browser"].casefold()).strip("-"), "dns", state,
                             f"{item['browser']}: " + tr(*text),
-                            tr(f"Источник: {item['source']}. Сайты, открытые через VPN-прокси, определяет сервер VPN — "
-                               "эта настройка касается сайтов, открытых напрямую.",
-                               f"Source: {item['source']}. Sites opened through the VPN proxy are looked up by the VPN "
-                               "server — this setting is about sites opened directly."),
+                            tr(f"Источник: {item['source']}. Это касается сайтов, которые открываются без VPN. Через "
+                               f"VPN адреса ищет его сервер.",
+                               f"Source: {item['source']}. This applies to sites opened without the VPN. Through the "
+                               f"VPN, its server looks up addresses."),
                             tr("Прочитаны настройки браузера на диске.", "The browser's settings on disk were read."),
                             advice="" if state == CLEAR else tr(
                                 "В настройках браузера: «Конфиденциальность» → «Использовать безопасный DNS», "
@@ -258,10 +258,8 @@ def _encryption_checks(facts):
     if str(policy) == "1":
         checks.append(Check("dns.policy", "dns", FOUND,
                             tr("Шифрование DNS запрещено политикой", "DNS encryption is forbidden by policy"),
-                            tr("Групповая политика DoHPolicy = «запретить»: Windows не будет шифровать DNS. "
-                               "Если компьютер рабочий, это решает администратор.",
-                               "Group policy DoHPolicy = prohibit: Windows will not encrypt DNS. On a work "
-                               "computer this is the administrator's choice."), method(), data={"policy": 1}))
+                            tr("Администратор запретил Windows шифровать DNS (политика DoHPolicy).",
+                               "An administrator forbade Windows to encrypt DNS (the DoHPolicy policy)."), method(), data={"policy": 1}))
     servers = [server for row in rows for server in row["servers"]]
     plain = [server for server in servers if not server["encrypted"]]
     fallback = [server for server in servers if server["encrypted"] and server["fallback"]]
@@ -272,10 +270,10 @@ def _encryption_checks(facts):
         detail += tr(f". Правил для корпоративных имён: {nrpt} — такие имена спрашиваются у заданных серверов.",
                      f". Corporate name rules: {nrpt} — those names are asked of the set servers.")
     data = {"adapters": rows, "policy": policy, "auto": facts.get("auto"), "nrpt": nrpt}
-    impact = tr("Провайдер и все на пути до DNS-сервера видят имена сайтов, которые программы ищут мимо VPN. "
-                "Шифрование защищает вопросы в пути, но сам оператор DNS их видит.",
-                "The provider and everyone on the way to the DNS server see the site names apps look up around the "
-                "VPN. Encryption protects the questions on the way, but the DNS operator itself still sees them.")
+    impact = tr("Провайдер видит названия сайтов, которые открываются без VPN. Если зашифровать DNS, их увидит "
+                "только владелец DNS-сервера.",
+                "Your provider sees the names of sites opened without the VPN. If DNS is encrypted, only the DNS "
+                "server's owner sees them.")
     advice = tr("«Параметры» → «Сеть и Интернет» → адаптер → «Назначение DNS-сервера» → «Изменить»: сервер с "
                 "шифрованием (например, 1.1.1.1 или 9.9.9.9) и «Только зашифрованный».",
                 "Settings → Network & internet → adapter → DNS server assignment → Edit: a server with encryption "
@@ -283,23 +281,23 @@ def _encryption_checks(facts):
     if not servers:
         checks.append(Check("dns.encryption", "dns", UNCHECKED,
                             tr("DNS-серверы активных адаптеров не найдены", "No DNS servers found on active adapters"),
-                            tr("Нет активного подключения или адреса DNS выдаются иначе.",
-                               "No active connection, or DNS addresses come another way."), method(), data=data))
+                            tr("Похоже, компьютер не подключён к сети.",
+                               "The computer doesn't seem to be connected to a network."), method(), data=data))
     elif plain:
         checks.append(Check("dns.encryption", "dns", POSSIBLE,
                             tr("DNS не шифруется", "DNS is not encrypted"), detail + ". " + impact, method(),
                             advice=advice, data=data))
     elif fallback:
         checks.append(Check("dns.encryption", "dns", POSSIBLE,
-                            tr("DNS шифруется, но может перейти на обычный", "DNS is encrypted but may fall back"),
+                            tr("DNS шифруется не всегда", "DNS isn't always encrypted"),
                             detail + tr(". Если зашифрованный сервер недоступен, Windows спросит без шифрования.",
                                         ". If the encrypted server is unreachable, Windows asks without encryption."),
                             method(), advice=advice, data=data))
     else:
         checks.append(Check("dns.encryption", "dns", CLEAR,
-                            tr("DNS шифруется, без перехода на обычный", "DNS is encrypted, no fallback"),
-                            detail + tr(". Оператор DNS всё равно видит, какие имена спрашиваются.",
-                                        ". The DNS operator still sees which names are asked."), method(), data=data))
+                            tr("DNS шифруется всегда", "DNS is always encrypted"),
+                            detail + tr(". Владелец DNS-сервера всё равно видит названия сайтов.",
+                                        ". The DNS server's owner still sees the site names."), method(), data=data))
     return checks
 
 
@@ -330,27 +328,25 @@ def resolver_address(resolve=socket.getaddrinfo):
 def resolver_test(vpn_exit="", *, resolve=socket.getaddrinfo, servers=None):
     """One Check: does the system resolver reach the internet through the VPN? servers: configured DNS addresses
     (from audit data) to name the operator."""
-    method = tr("Системному DNS задан вопрос whoami.akamai.net; ответ — адрес резолвера, который на самом деле "
-                "спрашивает интернет за этот компьютер.",
-                "The system DNS was asked for whoami.akamai.net; the answer is the address of the resolver that "
-                "really asks the internet for this computer.")
+    method = tr("Яйцегейт спросил у сайта whoami.akamai.net, какой сервер ищет адреса для этого компьютера.",
+                "Yaytsegate asked whoami.akamai.net which server looks up addresses for this computer.")
     address = resolver_address(resolve)
     if not address:
         return Check("dns.resolver", "dns", UNCHECKED, tr("Резолвер DNS не определён", "The DNS resolver is unknown"),
-                     tr("Ответа нет: нет сети, DNS заблокирован или защита не пускает запрос.",
-                        "No answer: no network, DNS is blocked, or protection stops the request."),
+                     tr("Ответа нет: нет сети или запрос не пропустила защита.",
+                        "No answer: there's no network or protection stopped the request."),
                      method, resolver_sent())
     known = RESOLVERS.get(address)
     data = {"resolver": address, "operator": known or "", "configured": list(servers or [])}
     if vpn_exit and address == vpn_exit:
         return Check("dns.resolver", "dns", CLEAR, tr("DNS идёт через VPN", "DNS goes through the VPN"),
-                     tr("Резолвер выходит в интернет с адресом VPN-сервера.",
-                        "The resolver goes online with the VPN server's address."), method, resolver_sent(), data=data)
+                     tr("Адреса сайтов ищет сервер VPN. Провайдер их не видит.",
+                        "The VPN server looks up site addresses. Your provider doesn't see them."), method, resolver_sent(), data=data)
     who = known or tr("не VPN-сервер", "not the VPN server")
-    detail = tr(f"Вопросы DNS уходят в интернет через резолвер {net_checks.mask(address)} ({who}). Программы, "
-                "которые не ходят через VPN, раскрывают ему и провайдеру имена сайтов.",
-                f"DNS questions go online through the resolver {net_checks.mask(address)} ({who}). Apps that do not go "
-                "through the VPN reveal site names to it and to the provider.")
+    detail = tr(f"Адреса сайтов ищет {net_checks.mask(address)} ({who}). Он и провайдер видят названия сайтов, "
+                f"которые программы открывают без VPN.",
+                f"{net_checks.mask(address)} ({who}) looks up site addresses. It and your provider see the names of "
+                f"sites programs open without the VPN.")
     if not vpn_exit:
         detail += tr(" Адрес VPN неизвестен — сравнить не с чем.", " The VPN address is unknown — nothing to compare with.")
     return Check("dns.resolver", "dns", POSSIBLE, tr("Системный DNS идёт мимо VPN", "System DNS goes around the VPN"),

@@ -71,17 +71,13 @@ LABELS = {
 }
 
 NOTES = {
-    "vpn": ("Ядру VPN эти данные нужны в открытом виде при каждом подключении; пароли клиентов при этом хранятся "
-            "под DPAPI.",
-            "The VPN core needs these in the clear on every connection; client passwords are kept under DPAPI."),
+    "vpn": ("Без этих данных VPN не подключится, поэтому зашифровать их нельзя.",
+            "The VPN can't connect without this data, so it can't be encrypted."),
     "log": ("Журналы могут содержать адреса сайтов и серверов.", "Logs may contain site and server addresses."),
     "history": ("Показывает, куда подключались программы.", "Shows where apps connected to."),
-    "backup": ("Незашифрованная копия читается любой программой от твоего имени. Шифрование копий включается "
-               "в настройках очистки.",
-               "An unencrypted backup is readable by any program running as you. Backup encryption is in the "
-               "cleanup settings."),
-    "temp": ("Остаток прерванной операции; его можно удалить.", "Left over from an interrupted operation; safe to "
-             "delete."),
+    "backup": ("Эту копию может прочитать любая программа. Включи шифрование копий в настройках очистки.",
+               "Any program can read this copy. Turn on encryption of copies in the cleanup settings."),
+    "temp": ("Осталось от прерванной работы. Можно удалить.", "Left over from interrupted work. You can delete it."),
 }
 
 

@@ -78,28 +78,49 @@ def tier_text(key):
     """(title, one line) for a tier, in the current language."""
     return {
         "daily": (tr("Повседневный", "Everyday"),
-                  tr("Почта, соцсети, YouTube под своими аккаунтами", "Mail, social networks, YouTube with your accounts")),
+                  tr("Для почты, соцсетей и YouTube под своими аккаунтами", "For mail, social networks and YouTube under "
+                                                                      "your accounts")),
         "private": (tr("Приватный", "Private"),
-                    tr("Поиск и сайты без аккаунтов. Всегда инкогнито", "Searches and sites without accounts. Always incognito")),
+                    tr("Для сайтов, где ты не хочешь оставлять следов. Всегда в режиме инкогнито", "For sites where you don't want to leave "
+                                                                        "traces. Always incognito")),
         "stealth": (tr("Максимально скрытный", "Maximum stealth"),
-                    tr("Через сеть Tor: медленно, но почти не отследить", "Through Tor: slow, but nearly untraceable")),
+                    tr("Открывает сайты через сеть Tor. Медленно, зато найти тебя почти невозможно", "Opens sites through the Tor network. "
+                                                                          "Slow, but you're almost impossible to "
+                                                                          "trace")),
     }[key]
 
 
 def advice(tier, name):
     """(recommended, short reason) for a browser in this role."""
     notes = {
-        "daily": {"Firefox": (True, tr("Рекомендуем: открытый код, мало телеметрии", "Recommended: open source, little telemetry")),
-                  "Brave": (True, tr("Хорошо: сам блокирует рекламу", "Good: blocks ads by itself")),
+        "daily": {"Firefox": (True, tr("Советуем: открытый код, мало рассказывает разработчику", "Recommended: open source, "
+                                                                                     "tells its developer little")),
+                  "Brave": (True, tr("Хороший выбор: сам блокирует рекламу", "A good choice: blocks ads itself")),
                   "Vivaldi": (True, tr("Подходит", "Fits")),
-                  "Chrome": (False, tr("Подходит, но Google видит много", "Fits, but Google sees a lot")),
-                  "Edge": (False, tr("Подходит, но Microsoft видит много", "Fits, but Microsoft sees a lot")),
-                  "Яндекс Браузер": (False, tr("Не рекомендуем: много данных уходит Яндексу", "Not recommended: a lot goes to Yandex")),
-                  "Opera": (False, tr("Не рекомендуем: закрытый код, много телеметрии", "Not recommended: closed, much telemetry"))},
-        "private": {"Brave": (True, tr("Рекомендуем: защита от отпечатка и рекламы из коробки", "Recommended: fingerprint and ad protection built in")),
-                    "Mullvad Browser": (True, tr("Отлично: одинаковый отпечаток у всех, как в Tor", "Great: everyone looks the same, like Tor")),
-                    "LibreWolf": (True, tr("Хорошо: Firefox без телеметрии", "Good: Firefox without telemetry"))},
-        "stealth": {"Tor Browser": (True, tr("Рекомендуем: сеть Tor, лучший уровень скрытности", "Recommended: the Tor network, the best stealth")),
+                  "Chrome": (False, tr("Подойдёт, но Google узнает, какие сайты ты открываешь", "It will do, but Google learns which sites "
+                                                                          "you open")),
+                  "Edge": (False, tr("Подойдёт, но Microsoft узнает, какие сайты ты открываешь", "It will do, but Microsoft learns which "
+                                                                           "sites you open")),
+                  "Яндекс Браузер": (False, tr("Не советуем: отправляет Яндексу много данных о тебе", "Not recommended: "
+                                                                                              "sends Yandex a lot of "
+                                                                                              "data about you")),
+                  "Opera": (False, tr("Не советуем: код закрыт, и он много рассказывает разработчику", "Not recommended: closed "
+                                                                                        "source and it tells its "
+                                                                                        "developer a lot"))},
+        "private": {"Brave": (True, tr("Советуем: сразу блокирует рекламу и мешает узнать тебя по настройкам "
+                                       "компьютера", "Recommended: blocks "
+                                                                                                "ads from the start "
+                                                                                                "and keeps sites "
+                                                                                                "from recognising "
+                                                                                                "your computer")),
+                    "Mullvad Browser": (True, tr("Отличный выбор: для сайтов все его пользователи выглядят одинаково", "An excellent "
+                                                                                                    "choice: all its "
+                                                                                                    "users look the "
+                                                                                                    "same to sites")),
+                    "LibreWolf": (True, tr("Хороший выбор: Firefox, который ничего не отправляет разработчику", "A good choice: Firefox that sends its "
+                                                                             "developer nothing"))},
+        "stealth": {"Tor Browser": (True, tr("Советуем: прячет тебя лучше всех", "Recommended: hides "
+                                                                                                 "you best of all")),
                     "Mullvad Browser": (True, tr("Хорошо, но без сети Tor", "Good, but without the Tor network"))},
     }
     return notes.get(tier, {}).get(name, (False, ""))
@@ -137,21 +158,22 @@ def options():
     """[(key, title, description)] in the current language."""
     return [
     ("always_private", tr("Всегда приватное окно", "Always a private window"),
-     tr("Браузер открывается сразу в режиме инкогнито: после закрытия не остаётся ни истории, ни cookies",
-        "The browser opens straight in incognito: nothing stays after closing, no history, no cookies")),
+     tr("Закроешь браузер — история и cookies удалятся",
+        "Close the browser and the history and cookies are gone")),
     ("no_saving", tr("Ничего не запоминать", "Remember nothing"),
      tr("Не сохранять пароли, адреса, карты и историю", "Don't save passwords, addresses, cards or history")),
     ("no_account", tr("Без аккаунта браузера", "No browser account"),
-     tr("Вход в Google / Firefox-аккаунт и синхронизация выключены, чтобы поиски не привязались к тебе",
-        "Signing in to Google / Firefox accounts and sync are off, so searches aren't tied to you")),
+     tr("В браузер нельзя войти под аккаунтом Google или Firefox, поэтому поиск не свяжется с тобой",
+        "You can't sign in to the browser with a Google or Firefox account, so searches aren't linked to you")),
     ("https_only", tr("Только HTTPS", "HTTPS only"),
-     tr("Незащищённые сайты открываются только после предупреждения", "Insecure sites open only after a warning")),
+     tr("Перед сайтом без HTTPS браузер предупредит", "The browser warns you before a site without "
+                                                                      "HTTPS")),
     ("less_tracking", tr("Меньше слежки", "Less tracking"),
-     tr("Сторонние cookies, предзагрузка, подсказки поиска и статистика выключены",
-        "Third-party cookies, preloading, search suggestions and usage reports are off")),
+     tr("Рекламным сетям сложнее следить за тобой, а поиск не получает недописанное",
+        "Ad networks find it harder to follow you, and search doesn't get unfinished words")),
     ("fingerprint", tr("Защита от отпечатка", "Fingerprint protection"),
-     tr("Холст, шрифты и железо выглядят типовыми или слегка шумят. Firefox и Brave",
-        "Canvas, fonts and hardware look standard or slightly noisy. Firefox and Brave")),
+     tr("Сайтам сложнее узнать твой компьютер по шрифтам и видеокарте. Только Firefox и Brave",
+        "Sites find it harder to recognise your computer by fonts and graphics card. Firefox and Brave only")),
     ]
 
 
@@ -224,22 +246,18 @@ def stealth_exe(found=None):
 
 
 def configured(tier, name, exe):
-    """[(done, text)]: what Yaytsegate has set up for a browser in this role, including the current Brave startup policy."""
+    """[(done, text)]: what Yaytsegate has set up for a browser in this role."""
     import link_router
     import privacy_guard
     data = privacy_guard.settings()
-    startup = []
-    if name == "Brave":
-        applied = bool(exe and data.get("brave_new_tab_checked") == str(exe) and privacy_guard.brave_startup() in (None, 5))
-        startup = [(applied, tr("При настройке выбрана новая вкладка для текущего профиля",
-                                "New tab selected during setup for the current profile") if applied else
-                    tr("В Brave выбери «При запуске → Новая вкладка»", "Select On startup → Open the new tab page in Brave"))]
     if tier == "daily":
         links = link_router.handles_links() and os.path.normcase(link_router.fallback() or "") == os.path.normcase(exe or "")
-        return startup + [(links, tr("Ссылки из Telegram и других программ открываются здесь",
+        return [(links, tr("Ссылки из Telegram и других программ открываются здесь",
                            "Links from Telegram and other apps open here")),
-                (bool(data["browser_guard"]), tr("Защита браузера: без утечки WebRTC, без телеметрии",
-                                                  "Browser protection: no WebRTC leak, no telemetry")),
+                (bool(data["browser_guard"]), tr("Звонки в браузере не выдают адрес, разработчик не получает "
+                                                 "статистику",
+                                                  "Browser calls don't give away your address and the developer gets "
+                                                  "no statistics")),
                 (bool(data.get("daily_blocker")), tr("Блокировщик рекламы uBlock Origin Lite",
                                                      "uBlock Origin Lite ad blocker"))]
     if tier == "private":
@@ -248,16 +266,17 @@ def configured(tier, name, exe):
         items = [(True, tr("Сайты «только в приватном браузере» открываются здесь",
                            "“Private browser only” sites open here"))]
         if name in PRIVATE_BY_DESIGN:
-            items.append((True, tr("Приватный сам по себе: ничего менять не нужно", "Private by design: nothing to change")))
+            items.append((True, tr("Он и так приватный, настраивать нечего", "It's private already, nothing "
+                                                                                    "to set up")))
         else:
             items += [(bool(chosen.get(key)), titles[key]) for key in OPTION_KEYS if supports(name, key)]
-        return startup + items
+        return items
     if tier == "stealth":
-        return [(True, tr("Ссылки на .onion-сайты (даркнет) открываются здесь", "Links to .onion sites open here")),
-                (True, tr("Сам подключается к сети Tor при запуске; первый раз — до минуты",
-                          "Connects to the Tor network by itself; the first time takes up to a minute")),
-                (True, tr("Стандартный уровень защиты Tor: открываются все сайты",
-                          "Tor's Standard security level: every site works"))]
+        return [(True, tr("Здесь открываются сайты .onion", ".onion sites open here")),
+                (True, tr("Подключается к Tor сам. Первый раз ждать до минуты",
+                          "Connects to Tor itself. The first time it takes up to a minute")),
+                (True, tr("Открываются все сайты: уровень защиты Tor обычный",
+                          "All sites open: Tor's protection level is standard"))]
     return []
 
 
@@ -299,7 +318,8 @@ def install(offer, location=None):
     Returns None on success, raises OSError otherwise."""
     tool = winget()
     if not tool:
-        raise OSError(tr("В Windows нет winget. Скачай браузер с сайта: ", "Windows has no winget. Get the browser "
+        raise OSError(tr("Яйцегейт ставит браузеры через winget, а в этой Windows его нет. Скачай браузер с сайта: ",
+                         "Yaytsegate installs browsers with winget, and this Windows doesn't have it. Get the browser "
                          "from its site: ") + offer.site)
     command = [tool, "install", "--id", offer.winget, "--exact", "--silent", "--accept-package-agreements",
                "--accept-source-agreements", "--disable-interactivity"]
@@ -317,92 +337,3 @@ def install(offer, location=None):
         raise OSError(tr(f"winget не смог установить {offer.name}.", f"winget could not install {offer.name}.") +
                       (f"\n{tail}" if tail else ""))
     return None
-
-
-def set_brave_new_tab(exe):
-    """Explicit setup only. Unmanaged PCs can ignore even a mandatory HKCU RestoreOnStartup.
-    Navigate a new, empty window, then select and read back the built-in Brave setting.
-    Never target an existing window or use global keyboard or mouse input.
-    """
-    import integration
-    import privacy_guard
-    path = Path(exe).resolve()
-    if path.name.casefold() != "brave.exe" or not path.is_file():
-        return False
-    privacy_guard.update(brave_new_tab_checked="")
-    if privacy_guard.brave_startup() not in (None, 5):
-        return False
-    result = integration.ps("$exe=" + integration.literal(str(path)) + "\n" + BRAVE_START, timeout=32)
-    if result == "confirmed":
-        privacy_guard.update(brave_new_tab_checked=str(exe))
-        return True
-    return False
-
-
-BRAVE_START = r'''Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
-Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class BraveSetting { [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,int m,int k,int p); }'
-$all=[Windows.Automation.Condition]::TrueCondition
-$tree=[Windows.Automation.TreeScope]
-function BraveWindows {
-    foreach ($p in (Get-Process brave -ErrorAction SilentlyContinue)) {
-        if ($p.Path -eq $exe -and $p.MainWindowHandle -ne 0) {
-            [Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
-        }
-    }
-}
-function FindType($parent,$type){
-    $cond=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,$type)
-    $parent.FindAll($tree::Descendants,$cond)
-}
-function ValueOf($e){$e.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value}
-function Selected($e){$e.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected}
-function SettingsRadio($window){
-    foreach($doc in (FindType $window ([Windows.Automation.ControlType]::Document))){
-        if ($doc.Current.AutomationId -ne 'RootWebArea' -or (ValueOf $doc) -notin @('chrome://settings/','brave://settings/')){continue}
-        $radios=@(FindType $doc ([Windows.Automation.ControlType]::RadioButton))
-        if ($radios.Count -eq 3 -and $radios[0].Current.Name -match '^(Open the new tab page|Открывать новую вкладку|Новая вкладка|Открывать страницу новой вкладки|Открывать новую вкладку браузера|Відкривати нову вкладку|Відкривати сторінку нової вкладки)$'){
-            return $radios[0]
-        }
-    }
-}
-$old=@(BraveWindows | ForEach-Object {$_.Current.NativeWindowHandle})
-Start-Process -FilePath $exe -ArgumentList '--no-first-run --no-default-browser-check --force-renderer-accessibility --new-window about:blank'
-$end=(Get-Date).AddSeconds(22)
-$win=$null
-$sent=$false
-while((Get-Date) -lt $end){
-    Start-Sleep -Milliseconds 400
-    if(-not $win){
-        $new=@(BraveWindows | Where-Object {$_.Current.NativeWindowHandle -notin $old})
-        if ($new.Count -ne 1){continue}
-        $win=$new[0]
-        $hwnd=[IntPtr]$win.Current.NativeWindowHandle
-    }
-    if(-not $sent){
-        $box=FindType $win ([Windows.Automation.ControlType]::Edit) | Where-Object {$_.Current.ClassName -eq 'BraveOmniboxViewViews'} | Select-Object -First 1
-        if(-not $box -or (ValueOf $box) -ne 'about:blank'){continue}
-        $box.SetFocus()
-        $box.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('brave://settings/')
-        Start-Sleep -Milliseconds 300
-        if (-not $box.Current.HasKeyboardFocus -or (ValueOf $box) -notmatch '^brave://settings/?$'){break}
-        $null=[BraveSetting]::PostMessage($hwnd,256,13,1)
-        $null=[BraveSetting]::PostMessage($hwnd,257,13,1)
-        $sent=$true
-        continue
-    }
-    $target=SettingsRadio $win
-    if(-not $target){continue}
-    if(-not (Selected $target)){
-        if(-not $target.Current.IsEnabled){break}
-        $target.SetFocus()
-        Start-Sleep -Milliseconds 300
-        if(-not $target.Current.HasKeyboardFocus){break}
-        $null=[BraveSetting]::PostMessage($hwnd,256,32,1)
-        $null=[BraveSetting]::PostMessage($hwnd,258,32,1)
-        $null=[BraveSetting]::PostMessage($hwnd,257,32,1)
-        Start-Sleep -Milliseconds 750
-    }
-    $checked=SettingsRadio $win
-    if($checked -and (Selected $checked)){'confirmed'}
-    break
-}'''

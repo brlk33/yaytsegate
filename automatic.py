@@ -12,13 +12,13 @@ PREFS = ENV / "automatic.json"
 STATUS = ENV / "background.json"
 PURGING = ENV / "browser-cleanup.lock"
 FAILURES = {
-    "config": ("Параметры профиля не поддерживаются", "Unsupported profile settings"),
+    "config": ("Такой тип сервера Яйцегейт проверить не умеет", "Yaytsegate can't check this kind of server"),
     "core": ("Xray не запустился", "Xray did not start"),
-    "job": ("Windows не разрешила запустить изолированный Xray", "Windows blocked the isolated Xray process"),
-    "listener": ("Xray не открыл локальный порт", "Xray did not open a local port"),
+    "job": ("Windows не дала запустить Xray для проверки", "Windows didn't let Xray start for the check"),
+    "listener": ("Xray запустился, но не отвечает", "Xray started but doesn't answer"),
     "timeout": ("Сервер не ответил на проверку", "The server did not respond"),
-    "tls": ("Сбой при проверке сертификата", "Certificate check failed"),
-    "network": ("Нет HTTPS-соединения через сервер", "The server could not establish an HTTPS connection"),
+    "tls": ("Сертификат сервера не прошёл проверку", "The server's certificate didn't pass the check"),
+    "network": ("Сайты через этот сервер не открываются", "Sites don't open through this server"),
     "pending": ("Проверка…", "Checking…"),
 }
 

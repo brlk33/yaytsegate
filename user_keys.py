@@ -75,8 +75,8 @@ class Keyring:
     def _sealed(self, identity):
         sealed = self._seal(identity)
         if not vault.is_sealed(sealed) or sealed == identity:
-            raise file_crypto.CryptoError(tr("Не удалось защитить ключ средствами Windows — ключ не сохранён.",
-                                             "Windows could not protect the key — it was not saved."))
+            raise file_crypto.CryptoError(tr("Ключ не сохранён: Windows не смогла его зашифровать.",
+                                             "The key wasn't saved: Windows couldn't encrypt it."))
         return sealed
 
     @staticmethod
@@ -213,14 +213,12 @@ def default():
 def leaked_key_steps():
     """What to do when a private key may have leaked (shown by the window)."""
     return tr(
-        "1. Сделай новый ключ (кнопка «Обновить ключ») — новые файлы будут шифроваться им.\n"
-        "2. Отправь новый публичный ключ тем, кто шифрует для тебя, и попроси больше не использовать старый.\n"
-        "3. Старый ключ оставь, пока нужны старые файлы: он их открывает, но новых не шифрует.\n"
-        "4. Если старые файлы больше не нужны или могли попасть к чужим — удали их и старый ключ.",
-        "1. Make a new key (“Rotate key”) — new files will use it.\n"
-        "2. Send the new public key to people who encrypt for you and ask them to stop using the old one.\n"
-        "3. Keep the old key while you need old files: it opens them but encrypts nothing new.\n"
-        "4. If old files are no longer needed or may have leaked — delete them and the old key.")
+        "1. Нажми «Обновить ключ».\n2. Отправь новый открытый ключ тем, кто шлёт тебе файлы.\n3. Старый ключ не "
+        "удаляй, пока нужны файлы, которые им зашифрованы.\n4. Если старый ключ мог попасть к чужим, удали и его, и "
+        "эти файлы.",
+        "1. Press “Renew key”.\n2. Send the new public key to those who send you files.\n3. Don't delete the old key "
+        "while you need files encrypted with it.\n4. If strangers may have got the old key, delete both it and those "
+        "files.")
 
 
 __all__ = ["Key", "Keyring", "PURPOSES", "KEYRING", "default", "leaked_key_steps", "key_id"]

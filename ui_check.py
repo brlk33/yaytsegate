@@ -3,7 +3,9 @@
 stray argument does nothing. Writes <folder>/<phase>.json and <phase>.png and exits.
 
 Phases: setup (VPN up: «Настроить»), check («Проверить снова»), home (only read Home), steel (turn enhanced protection on), off (turn it off), novpn (VPN stopped:
-«Настроить» again). A phase whose name contains "denied" answers the Windows prompt with «Нет» (Windows Sandbox has
+«Настроить» again), unticked («Настроить» without TUN, the v2rayN start and Brave), kill-all / kill-apps / kill-off (the
+kill switch; kill-apps takes YG_UI_APP2), place (a place of the person's own), place-off, tabs (the sections one
+after another for 75 s with a check running). "stalls" in the result: every moment the window was silent. A phase whose name contains "denied" answers the Windows prompt with «Нет» (Windows Sandbox has
 no UAC, so the refusal is put in at the prompt itself: firewall.elevated raises what Windows returns)."""
 import json
 import time
@@ -54,7 +56,41 @@ def run(app, folder, phase):
     def snapshot_ready():
         return bool(window.data) and "client" in window.data
 
+    beat = {"at": time.monotonic(), "own": False}
+    stalls = result["stalls"] = []
+
+    def heart():
+        beat["at"] = time.monotonic()
+
+    pulse = QTimer(window)
+    pulse.timeout.connect(heart)
+    pulse.start(20)
+
+    def watch_stalls():
+        """The window must answer all the time: where the main thread is whenever it is silent for 250 ms."""
+        import sys
+        import threading
+        import traceback
+        main = threading.main_thread().ident
+        while not state.get("closed"):
+            silent = time.monotonic() - beat["at"]
+            if silent > .25 and not beat["own"]:
+                at = beat["at"]
+                frame = sys._current_frames().get(main)
+                where = [f"{Path(item.filename).name}:{item.lineno} {item.name}"
+                         for item in traceback.extract_stack(frame)][-7:] if frame else []
+                while beat["at"] == at and not beat["own"] and not state.get("closed"):
+                    time.sleep(.02)
+                stalls.append({"ms": round((time.monotonic() - at) * 1000), "at": round(at - started, 1),
+                               "where": where})
+            time.sleep(.03)
+    import threading as _threading
+    _threading.Thread(target=watch_stalls, daemon=True).start()
+
     def finish():
+        beat["own"] = True      # what follows reads the firewall and the network here, only for the report
+        state["closed"] = True
+        window.setWindowTitle("ui-check: report")
         check, steel = window.home_memory()
         data = window.data or {}
         client = data.get("client")
@@ -72,6 +108,15 @@ def run(app, folder, phase):
                                       "in_sync": firewall.in_sync(), "helper": firewall.helper_state()}
         except Exception as error:   # the report says what broke instead of stopping
             result["firewall_now"] = repr(error)
+        try:
+            import firewall
+            import geo_spoof
+            result["kill"] = {"mode": strict_gate.kill_mode(), "status": firewall.kill_status(),
+                              "apps": [item["name"] for item in strict_gate.kill_apps()]}
+            result["place"] = {"mode": geo_spoof.settings().get("mode"), "point": bool(geo_spoof.point()),
+                               "firefox": sorted(geo_spoof.firefox_prefs())}
+        except Exception as error:
+            result["kill"] = repr(error)
         try:
             import leak_check
             import updates
@@ -101,6 +146,33 @@ def run(app, folder, phase):
         window.close()          # stops the snapshot thread and the privacy center, like closing the window
         QTimer.singleShot(1500, lambda: app.exit(0))
 
+    def start_work():
+        """What the kill switch and location cards do on a click, in a thread like there."""
+        if phase.startswith("unticked"):
+            window.run_setup(chosen={"autostart", "firewall", "check"})
+            state["step"] = "setup"
+            return
+
+        def work():
+            import firewall
+            import geo_spoof
+            at = time.monotonic()
+            try:
+                if phase.startswith("kill-"):
+                    app2 = os.environ.get("YG_UI_APP2")
+                    apps = [{"name": "Plain", "exe": app2}] if phase.startswith("kill-apps") and app2 else None
+                    note("kill: " + str(firewall.set_kill(phase.split("-")[1], apps)))
+                elif phase.startswith("place-off"):
+                    geo_spoof.choose("off")
+                else:
+                    geo_spoof.choose("own", ("Berlin", 52.52, 13.405))
+            except Exception as error:
+                note("error: " + repr(error))
+            note(f"took {time.monotonic() - at:.1f}s")
+            state["done"] = True
+        import threading
+        threading.Thread(target=work, daemon=True).start()
+
     def tick():
         elapsed = time.monotonic() - started
         if elapsed > 240:
@@ -111,7 +183,12 @@ def run(app, folder, phase):
             if snapshot_ready() and elapsed > 3:
                 note(f"data: client={getattr(window.data.get('client'), 'name', None)}")
                 window.snapshot.refresh()
-                if phase.startswith(("setup", "novpn")):
+                if phase.startswith("tabs"):
+                    state["step"], state["page"], state["until"] = "tabs", 0, elapsed + 75
+                elif phase.startswith(("kill-", "place", "unticked")):
+                    state["step"] = "work"
+                    start_work()
+                elif phase.startswith(("setup", "novpn")):
                     window.run_setup()
                     state["step"] = "setup"
                 elif phase.startswith("check"):   # «Проверить снова»: no prompt, no restart
@@ -130,6 +207,21 @@ def run(app, folder, phase):
                     state["step"] = "settle"
                     state["until"] = elapsed + 4
                 note("started " + state["step"])
+        elif state["step"] == "tabs":       # a person clicking through the sections while everything runs
+            pages = [item if isinstance(item, str) else item[0] for group in settings_app.NAV for item in group]
+            window.select_page(pages[state["page"] % len(pages)])
+            state["page"] += 1
+            if state["page"] == 5:
+                window.run_setup(check_only=True)
+            if elapsed > state["until"]:
+                note(f"{state['page']} sections opened")
+                finish()
+                return
+        elif state["step"] == "work":
+            if state.get("done"):
+                note("work done")
+                window.snapshot.refresh()
+                state["step"], state["until"] = "settle", elapsed + 4
         elif state["step"] == "setup":
             if not getattr(window, "setup_busy", False):
                 note("setup done")

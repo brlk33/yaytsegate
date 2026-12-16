@@ -54,8 +54,10 @@ def check_protected_apps():
     active = routing_rules.processes(protected_apps())
     if active:
         names = ", ".join(sorted({item.name for item in active.values()}))
-        raise gate.Closed(tr(f"Прокси сохранён для работающих приложений ({names}). Дождись окончания загрузок и закрой их перед сменой сервера.",
-                             f"The proxy was kept for running apps ({names}). Let their downloads finish and close them before switching servers."))
+        raise gate.Closed(tr(f"Сервер не переключён, чтобы не прервать загрузки: {names}. Дождись их конца и закрой "
+                             f"эти программы.",
+                             f"The server wasn't switched so as not to break downloads: {names}. Wait for them to "
+                             f"finish and close these programs."))
 
 UI = r"""
 Add-Type -AssemblyName UIAutomationClient
@@ -193,7 +195,19 @@ def switch(root, row, *, dry=False):
     keys = lambda item: (item.name, item.address.casefold(), item.port,
                          "tcp" if item.transport in ("tcp", "raw", "") else item.transport.casefold())
     if sum(keys(item) == keys(row) for item in records) != 1:
-        raise gate.Closed(tr("В списке v2rayN найдено несколько одинаковых строк. Дай нужному серверу уникальное имя.", "v2rayN contains duplicate entries. Give the server a unique name."))
+        raise gate.Closed(tr("В v2rayN несколько серверов с одинаковым названием. Переименуй нужный.", "v2rayN "
+                                                                                                                        "has "
+                                                                                                                        "several "
+                                                                                                                        "servers "
+                                                                                                                        "with "
+                                                                                                                        "the "
+                                                                                                                        "same "
+                                                                                                                        "name. "
+                                                                                                                        "Rename "
+                                                                                                                        "the "
+                                                                                                                        "one "
+                                                                                                                        "you "
+                                                                                                                        "need."))
     payload = json.dumps({"name": row.name, "address": row.address, "port": str(row.port),
                           "network": row.transport}, ensure_ascii=False)
     messages = json.dumps({
@@ -201,7 +215,8 @@ def switch(root, row, *, dry=False):
         "window": tr("Открой окно v2rayN из трея и повтори.", "Open v2rayN from the tray and try again."),
         "grid": tr("Список серверов v2rayN не найден.", "The v2rayN server list was not found."),
         "row": tr("Сервер не найден. Проверь фильтр v2rayN.", "Server not found. Check the v2rayN filter."),
-        "blocked": tr("Windows заблокировала переключение v2rayN.", "Windows blocked v2rayN profile switching."),
+        "blocked": tr("Windows не дала переключить сервер в v2rayN.", "Windows didn't let the server in v2rayN be "
+                                                                    "switched."),
     }, ensure_ascii=False)
     found = v2rayn_pid(root)
     if found is None:
@@ -210,7 +225,8 @@ def switch(root, row, *, dry=False):
               f"$profile={integration.literal(payload)} | ConvertFrom-Json; "
               f"$dry=${'true' if dry else 'false'}; ")
     if integration.ps(script + UI, tr("Переключение профиля v2rayN", "Switching v2rayN profile")) != "FOUND":
-        raise gate.Closed(tr("v2rayN не подтвердил команду выбора сервера.", "v2rayN did not confirm the server selection."))
+        raise gate.Closed(tr("v2rayN не переключил сервер. Попробуй выбрать его в самом v2rayN.", "v2rayN didn't switch the server. Try "
+                                                                             "choosing it in v2rayN itself."))
 
 
 def local_port():
@@ -222,11 +238,15 @@ def local_port():
     from browser_setup import INET
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, INET) as key:
         if winreg.QueryValueEx(key, "ProxyEnable")[0] != 1:
-            raise gate.Closed(tr("В v2rayN нужно включить «Установить системный прокси».", "Enable Set system proxy in v2rayN."))
+            raise gate.Closed(tr("Включи в v2rayN «Установить системный прокси».", "Turn on “Set system "
+                                                                                           "proxy” in v2rayN."))
         setting = str(winreg.QueryValueEx(key, "ProxyServer")[0])
     match = re.search(r"(?:^|;)(?:https?=)?(?:127\.0\.0\.1|localhost):(\d+)(?:;|$)", setting, re.I)
     if not match:
-        raise gate.Closed(tr("Системный прокси Windows не указывает на локальный порт v2rayN.", "The Windows system proxy does not point to a local v2rayN port."))
+        raise gate.Closed(tr("Прокси Windows занят не v2rayN. Включи в v2rayN «Установить системный прокси».", "The Windows proxy "
+                                                                                                "isn't v2rayN's. "
+                                                                                                "Turn on “Set system "
+                                                                                                "proxy” in v2rayN."))
     return int(match[1])
 
 
@@ -237,7 +257,7 @@ def system_proxy(root):
             binary, _ = gate.process_details(row.pid)
             if binary.is_relative_to((root / "bin").resolve()):
                 return automatic.Route(local, row.pid)
-    raise gate.Closed(tr("Ожидаю запуска системного прокси v2rayN.", "Waiting for the v2rayN system proxy to start."))
+    raise gate.Closed(tr("Жду, пока v2rayN включит прокси.", "Waiting for v2rayN to turn its proxy on."))
 
 
 def clean_before_web():
@@ -255,7 +275,14 @@ def choose_default_browser():
         for browser, path in browser_setup.discover():
             if path.resolve() == executable:
                 return browser, executable
-    raise gate.Closed(tr("Не удалось распознать браузер Windows для автоматической очистки cookies.", "The default Windows browser was not recognized for automatic cookie cleanup."))
+    raise gate.Closed(tr("Cookies не удалены: Яйцегейт не понял, какой браузер стоит по умолчанию.", "Cookies "
+                                                                                                      "weren't "
+                                                                                                      "deleted: "
+                                                                                                      "Yaytsegate "
+                                                                                                      "couldn't tell "
+                                                                                                      "which browser "
+                                                                                                      "is the "
+                                                                                                      "default."))
 
 
 def clean_browser_before_web():
@@ -264,7 +291,14 @@ def clean_browser_before_web():
     browser, executable = choose_default_browser()
     profiles = list(dict.fromkeys(privacy_cleanup.profiles_for(browser, executable)))
     if not profiles:
-        raise gate.Closed(tr("У браузера не найдены профили, в которых можно безопасно очистить cookies.", "No supported profiles were found for this browser."))
+        raise gate.Closed(tr("Cookies не удалены: профили браузера не нашлись.", "Cookies "
+                                                                                                           "weren't "
+                                                                                                           "deleted: "
+                                                                                                           "the "
+                                                                                                           "browser's "
+                                                                                                           "profiles "
+                                                                                                           "weren't "
+                                                                                                           "found."))
     result = privacy_cleanup.clean_browser(browser, executable, profiles,
                                            privacy_cleanup.load_policy(), lambda *_: None)
     if not result.complete:
@@ -349,8 +383,8 @@ def prepare(profile=None, *, client=None):
         if profile:
             matching = [row for row in rows if row.id == profile]
             if not matching:
-                raise gate.Closed(tr("Сервер этого правила недоступен. Проверь список серверов.",
-                                     "The rule's server is unavailable. Check the server list."))
+                raise gate.Closed(tr("Сервера для этой записи больше нет. Выбери другой.",
+                                     "This record's server is gone. Choose another one."))
             target = matching[0]
         else:
             if not approvals:
@@ -437,8 +471,8 @@ def run():
                             remember(chosen, active)
                             issue = ""
                         else:
-                            issue = tr(f"{chosen.name} · Нужен другой сервер. Общий сервер не изменён.",
-                                       f"{chosen.name} needs a different server. The shared server hasn't changed.")
+                            issue = tr(f"{chosen.name}: нужен другой сервер. Сервер в v2rayN остался прежним.",
+                                       f"{chosen.name}: another server is needed. The server in v2rayN is unchanged.")
                     except (OSError, ValueError, KeyError, sqlite3.Error, gate.Closed) as error:
                         issue = f"{chosen.name} · {error}"
             initial = False

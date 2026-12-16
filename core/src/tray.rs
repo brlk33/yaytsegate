@@ -178,9 +178,9 @@ fn show_menu(window: isize) {
             AppendMenuW(sub, 0, 100 + index, wide(&rule.name.replace('&', "&&")).as_ptr());
         }
         if rules.is_empty() {
-            AppendMenuW(sub, 0x1 | 0x2, 0, wide(&tr("Нет правил", "No rules")).as_ptr()); // grayed
+            AppendMenuW(sub, 0x1 | 0x2, 0, wide(&tr("Список пуст", "The list is empty")).as_ptr()); // grayed
         }
-        AppendMenuW(menu, 0x10, sub as usize, wide(&tr("Правила", "Rules")).as_ptr()); // MF_POPUP
+        AppendMenuW(menu, 0x10, sub as usize, wide(&tr("Сайты и приложения", "Sites and apps")).as_ptr()); // MF_POPUP
         AppendMenuW(menu, 0, 4, wide(&tr("Какое время видят сайты", "Which time sites see")).as_ptr());
         if let Some(version) = shared.update.lock().unwrap().clone() {
             let text = tr(&format!("Перезапустить и обновить до {version}"), &format!("Restart and update to {version}"));
@@ -220,36 +220,36 @@ fn restore_internet(shared: Arc<Shared>) {
     std::thread::spawn(move || {
         use crate::killswitch::Restore;
         shared.balloon(&tr("Возвращаю интернет", "Restoring internet"),
-                       &tr("Снимаю блокировку «Для всех программ» и проверяю подключение…",
-                           "Lifting the “For all programs” block and checking the connection…"), Click::Nothing);
-        let recovery = tr("Если не помогло: «Пуск» → «Яйцегейт» → «Восстановление сети».",
-                          "If that does not help: Start → Yaytsegate → Network recovery.");
+                       &tr("Выключаю kill switch и проверяю подключение…",
+                           "Turning the kill switch off and checking the connection…"), Click::Nothing);
+        let recovery = tr("Если интернета нет, открой «Пуск» → «Яйцегейт» → «Восстановление сети».",
+                          "If there is no internet, open Start → Yaytsegate → Network recovery.");
         let (title, text) = match crate::killswitch::restore(&shared.data) {
-            Restore::Done => (tr("Интернет возвращён", "Internet restored"),
-                              tr("Блокировка снята, контрольное подключение прошло. Включить её снова можно в «Защите».",
-                                 "The block is lifted and a control connection went through. Turn it on again in Protection.")),
-            Restore::LiftedOffline => (tr("Блокировка снята, но интернета нет", "Block lifted, but no internet"),
-                tr("Яйцегейт больше не закрывает интернет, но контрольное подключение не прошло. Проверь Wi-Fi или кабель.",
-                   "Yaytsegate no longer closes the internet, but a control connection did not go through. Check Wi-Fi or the cable.")),
-            Restore::StillBlocked(why) => (tr("Интернет не возвращён", "Internet not restored"), format!("{} {recovery}", match why {
-                "previous_damaged" | "no_previous" => tr("Не нашёл достоверную исходную настройку брандмауэра, поэтому блокировку не снял.",
-                                                         "No trustworthy original firewall setting found, so the block was left."),
-                "tun_leftover" => tr("Осталась временная блокировка от прерванного включения TUN.",
-                                     "A temporary block from an interrupted TUN switch is left."),
-                _ => tr("Windows всё ещё блокирует исходящие соединения: это настройка администратора или другой программы.",
-                        "Windows still blocks outgoing connections: a setting of the administrator or another program."),
+            Restore::Done => (tr("Интернет работает", "The internet works"),
+                              tr("Kill switch выключен. Включить его снова можно в «Подключении».",
+                                 "The kill switch is off. Turn it on again in Connection.")),
+            Restore::LiftedOffline => (tr("Kill switch выключен, но интернета нет", "The kill switch is off, but there is no internet"),
+                tr("Яйцегейт ничего не закрывает. Проверь Wi-Fi или кабель.",
+                   "Yaytsegate closes nothing. Check Wi-Fi or the cable.")),
+            Restore::StillBlocked(why) => (tr("Интернет всё ещё закрыт", "The internet is still closed"), format!("{} {recovery}", match why {
+                "previous_damaged" | "no_previous" => tr("Яйцегейт не знает, какой была настройка брандмауэра раньше, поэтому не стал её менять.",
+                                                         "Yaytsegate doesn't know what the firewall setting was before, so it left it alone."),
+                "tun_leftover" => tr("TUN включился не до конца, и интернет остался закрытым.",
+                                     "TUN didn't finish turning on and the internet stayed closed."),
+                _ => tr("Его закрывает не Яйцегейт, а администратор или другая программа.",
+                        "It isn't closed by Yaytsegate but by the administrator or another program."),
             })),
             Restore::Failed(error) => (tr("Не удалось вернуть интернет", "Could not restore internet"),
-                                       format!("{} {error}. {recovery}", tr("Помощник брандмауэра:", "Firewall helper:"))),
+                                       format!("{} {error}. {recovery}", tr("Windows ответила:", "Windows answered:"))),
             Restore::Silent => (tr("Брандмауэр не ответил", "The firewall did not answer"),
-                                format!("{} {recovery}", tr("Помощник не ответил за 45 секунд.", "The helper did not answer in 45 seconds."))),
+                                format!("{} {recovery}", tr("Прошло 45 секунд. Попробуй ещё раз.", "45 seconds have passed. Try again."))),
             Restore::Busy => (tr("Уже возвращаю интернет", "Already restoring internet"),
-                              tr("Дождись результата предыдущего нажатия.", "Wait for the result of the previous click.")),
+                              tr("Подожди, ты уже нажал.", "Wait, you already pressed it.")),
             Restore::NoTask => {
                 old(&["--core-task", "lift-kill"], false);
                 (tr("Возвращаю интернет", "Restoring internet"),
-                 tr("Помощник брандмауэра не установлен. Подтверди запрос администратора, чтобы снять блокировку.",
-                    "The firewall helper is not installed. Confirm the administrator prompt to lift the block."))
+                 tr("Windows спросит разрешение. Нажми «Да».",
+                    "Windows asks for permission. Press Yes."))
             }
         };
         shared.balloon(&title, &text, Click::Nothing);
@@ -259,8 +259,8 @@ fn restore_internet(shared: Arc<Shared>) {
 fn turn_off() {
     std::thread::spawn(|| {
         // A plain Windows question: it opens at once, no window of the app is started for it.
-        let text = wide(&tr("Выключить Яйцегейт?\n\nПравила перестанут действовать, пока ты не включишь его снова.",
-                            "Turn Yaytsegate off?\n\nRules stop working until you turn it on again."));
+        let text = wide(&tr("Выключить Яйцегейт?\n\nСайты будут открываться как обычно, пока ты не включишь его снова.",
+                            "Turn Yaytsegate off?\n\nSites open as usual until you turn it on again."));
         let caption = wide("Яйцегейт");
         // MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND | MB_TOPMOST
         let answer = unsafe { MessageBoxW(0, text.as_ptr(), caption.as_ptr(), 0x4 | 0x20 | 0x1_0000 | 0x4_0000) };

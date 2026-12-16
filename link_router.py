@@ -190,6 +190,43 @@ def browser_for(url, rules):
     return rule.browser if rule else None
 
 
+OPENED = ENV / "opened-links.json"
+AGAIN = 3.0   # seconds: the same link again this soon is a repeat, not a second wish
+
+
+def repeated(url, now=None):
+    """True when this very link was opened a moment ago. A program may send one click several times (and a person
+    may double-click): the first one opens a tab, the rest don't. Only hashes are kept, for a few seconds."""
+    import hashlib
+    import json
+    import msvcrt
+    import time
+    now = time.time() if now is None else now
+    key = hashlib.sha256(url.encode("utf-8", "replace")).hexdigest()[:24]
+    try:
+        OPENED.parent.mkdir(parents=True, exist_ok=True)
+        with open(OPENED, "a+b") as file:
+            file.seek(0)
+            msvcrt.locking(file.fileno(), msvcrt.LK_LOCK, 1)    # several processes may come at once
+            try:
+                try:
+                    seen = {k: t for k, t in json.loads(file.read() or b"{}").items() if 0 <= now - t < AGAIN}
+                except (ValueError, TypeError, AttributeError):
+                    seen = {}
+                again = key in seen
+                seen[key] = now
+                file.seek(0)
+                file.truncate()
+                file.write(json.dumps(seen).encode("ascii"))
+                file.flush()
+            finally:
+                file.seek(0)
+                msvcrt.locking(file.fileno(), msvcrt.LK_UNLCK, 1)
+        return again
+    except OSError:
+        return False
+
+
 def open_url(url, expected=None):
     from i18n import tr
     import privacy_guard
@@ -202,7 +239,7 @@ def open_url(url, expected=None):
             url = privacy_guard.clean_link(url)
         rule = rule_for(url, rules)
         if expected is not None and expected != rule:
-            raise OSError(tr("Проверь правила этого сайта.", "Check this site's rules."))
+            raise OSError(tr("Проверь этот сайт в списке.", "Check this site on the list."))
         host = (urlsplit(url).hostname or "").casefold()
         # The gateway uses the first match. Never launch a more specific VPN link into a direct exception.
         if rule:
@@ -210,9 +247,12 @@ def open_url(url, expected=None):
             first = next((r for r in rules if r.kind == "site" and
                           strict_gate.matches(host, strict_gate.site_domains(r))), None)
             if first and first != rule and not routing_rules.same_route(first, rule):
-                raise OSError(tr("Для сайта заданы разные маршруты. Проверь записи.", "Conflicting routes. Check the site rules."))
+                raise OSError(tr("Для сайта есть две записи с разным подключением. Оставь одну.", "The site has two records with "
+                                                                                      "different connections. Keep "
+                                                                                      "one."))
     except (ValueError, KeyError, TypeError) as error:
-        raise OSError(tr("Не удалось проверить ссылку и правила.", "Could not check the link and rules.")) from error
+        raise OSError(tr("Ссылка не открыта: Яйцегейт не смог прочитать список сайтов.", "The link wasn't opened: Yaytsegate couldn't read "
+                                                                   "the list of sites.")) from error
     if host.endswith(".onion"):
         import browser_roles
         browser = browser_roles.stealth_exe()
@@ -224,7 +264,9 @@ def open_url(url, expected=None):
     else:
         browser = browser_for(url, rules) or fallback()
     if not browser or not Path(browser).is_file() or ours(browser):
-        raise OSError(tr("Выбранный браузер не найден. Проверь настройки сайта.", "Selected browser missing. Check site settings."))
+        raise OSError(tr("Браузера, выбранного для сайта, нет на компьютере. Выбери другой в карточке.", "The browser chosen for the site "
+                                                                                  "isn't on the computer. Choose "
+                                                                                  "another in the card."))
     if rule:
         site_access.require_route(rule, browser, url)
     if rule is not None and getattr(rule, "isolated", False):

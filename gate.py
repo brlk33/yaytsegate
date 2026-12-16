@@ -183,7 +183,7 @@ def tcp_table():
             return (TcpRow*count).from_buffer_copy(buffer, 4)
         if result != 122:
             break
-    raise Closed(tr("Windows не вернула владельцев TCP-соединений.", "Windows did not report the TCP connection owners."))
+    raise Closed(tr("Windows не сказала, какие программы сейчас в интернете.", "Windows didn't say which programs are online."))
 
 
 def local_side(row):
@@ -211,7 +211,7 @@ def process_details(pid):
     api.GetProcessTimes.argtypes = [wt.HANDLE] + [ct.POINTER(wt.FILETIME)]*4
     handle = api.OpenProcess(0x1000, False, pid)
     if not handle:
-        raise Closed(tr("Xray остановился или заменился.", "Xray stopped or was replaced."))
+        raise Closed(tr("Xray остановился или его заменили.", "Xray stopped or was replaced."))
     try:
         path = ct.create_unicode_buffer(32768)
         length = wt.DWORD(len(path))

@@ -536,7 +536,8 @@ def erase(link, *, delete_credential=None):
                 return removed > 0
         except sqlite3.OperationalError as error:
             if "locked" in str(error).lower() or "busy" in str(error).lower():
-                raise Busy(tr(f"Закрой «{link.program}» и попробуй снова: программа держит файл.",
-                              f"Close “{link.program}” and try again: the app holds the file.")) from error
+                raise Busy(tr(f"Закрой «{link.program}» и попробуй снова. Пока программа открыта, файл не изменить.",
+                              f"Close “{link.program}” and try again. The file can't be changed while the program is "
+                              f"open.")) from error
             raise
     raise ValueError(method)

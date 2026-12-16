@@ -92,6 +92,16 @@ def vpn_watch():
     import gate
     import v2rayn_setup
     from i18n import tr
+    try:
+        import brave_start
+        brave_start.follow()      # the wish waits for Brave to close; costs nothing once done
+    except OSError as error:
+        log("brave", str(error))
+    try:
+        import geo_spoof
+        geo_spoof.follow()        # another server, another city; costs nothing unless the person chose that
+    except (OSError, ValueError) as error:
+        log("place", str(error))
     told = gate.ENV / "vpn-watch.json"     # a new process each run: what was told is kept on disk
     try:
         v2rayn_setup.WATCH["told"] = set(_json.loads(told.read_text(encoding="utf-8")).get("told", []))
@@ -134,76 +144,6 @@ def risk_check(port):
     import risk_check as risks
     risks.refresh(int(port))
     answer(json.dumps({"risk": risks.current() or "", "zone": risks.zone_name()}, ensure_ascii=False))
-
-
-def browser_offer(item):
-    """A rule site was opened in the wrong browser: Yaytsegate did not let it through and offers the
-    right one. Answers "open" (opened there), "later" (don't ask about this site for a while) or ""."""
-    import subprocess
-    from PySide6.QtCore import QFileInfo, Qt
-    from PySide6.QtWidgets import QFileIconProvider, QHBoxLayout, QPushButton
-    import settings_app
-    from i18n import tr
-    from interface import Dialog, Handoff, px
-    from widgets import label, wrapped
-    item = json.loads(item)
-    settings_app.create_application()
-    browser, url, name = item.get("browser", ""), item.get("url", ""), item.get("name", "")
-    stem = settings_app.browser_title(browser)
-    import site_icons
-    from interface import tile
-
-    def picture(exe):
-        if not exe:
-            return None
-        return tile(site_icons.package_logo(exe) or QFileIconProvider().icon(QFileInfo(exe)), px(64))
-    dialog = Dialog(None)
-    dialog.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
-    dialog.setWindowTitle("Яйцегейт")
-    dialog.setFixedWidth(px(440))
-    body = dialog.content()
-    body.setContentsMargins(px(28), 0, px(28), px(24))
-    body.setSpacing(px(10))
-    body.addWidget(Handoff(picture(item.get("from", "")), picture(browser)))
-    title = label(tr(f"Яйцегейт не пустил на «{name}»", f"Yaytsegate stopped “{name}”"), "sheetTitle")
-    title.setWordWrap(True)
-    title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    body.addWidget(title)
-    why = (tr("Этот сайт открывается только в приватном браузере — так его не свяжут с тобой.",
-              "This site opens only in the private browser, so it can't be tied to you.")
-           if item.get("private") else
-           tr(f"Для этого сайта выбран {stem}.", f"{stem} is chosen for this site."))
-    text = wrapped(why, "muted")
-    text.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    body.addWidget(text)
-    body.addSpacing(px(8))
-    row = QHBoxLayout()
-    row.setSpacing(px(8))
-    later = QPushButton(tr("Не сейчас", "Not now"), objectName="quiet")
-    go = QPushButton(tr(f"Открыть в {stem}", f"Open in {stem}"), objectName="primary")
-    go.setDefault(True)
-    for button in (later, go):
-        button.setCursor(Qt.CursorShape.PointingHandCursor)
-        button.setMinimumHeight(px(38))
-        row.addWidget(button, 1)
-    later.clicked.connect(lambda: dialog.done(2))
-    go.clicked.connect(lambda: dialog.done(1))
-    body.addLayout(row)
-    result = dialog.exec()
-    if result == 1:
-        try:
-            import link_router
-            link_router.open_url(url)
-        except OSError as error:
-            from widgets import alert
-            alert(None, "Яйцегейт", str(error))
-            answer("later")
-            return
-        answer("open")
-    elif result == 2:
-        answer("later")
-    else:
-        answer("")
 
 
 def clock_match(port):
@@ -311,10 +251,10 @@ def confirm_off():
     from widgets import confirm
     settings_app.create_application()
     if confirm(None, product.NAME, tr(f"Выключить {product.NAME}?", f"Turn {product.NAME} off?"),
-               tr("Сайты и приложения из правил будут работать как обычно, без своего сервера, строгий "
-                  "режим выключится. Включить снова можно в окне Яйцегейта.",
-                  "Rule sites and apps will work as usual without their server and strict mode turns off. "
-                  "You can turn it back on in the Yaytsegate window."),
+               tr("Усиленная защита и kill switch выключатся. Без VPN сайты из списка откроются напрямую. Включить "
+                  "всё снова можно в окне Яйцегейта.",
+                  "Enhanced protection and the kill switch turn off. Without the VPN, sites on the list open "
+                  "directly. Turn everything on again in Yaytsegate's window."),
                action=tr("Выключить", "Turn off"), danger=True):
         answer("off")
 
@@ -368,7 +308,7 @@ JOBS = {"package-watch": package_watch, "start-vpn": start_vpn, "vpn-watch": vpn
         "risk-check": risk_check, "update": update,
         "install-update": install_update, "confirm-off": confirm_off, "clock-match": clock_match,
         "clock-restore": clock_restore, "zone-check": zone_check,
-        "tunnel-config": tunnel_config, "browser-offer": browser_offer,
+        "tunnel-config": tunnel_config,
         "privacy-watch": privacy_watch, "lift-kill": lift_kill}
 
 

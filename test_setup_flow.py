@@ -40,8 +40,8 @@ class Fake:
         self.checks.append({"outcome": outcome, "title": title, "text": text, "action": action,
                             "items": list(items), **context})
 
-    def run_setup(self, check_only=False):
-        settings_app.Window.run_setup(self, check_only)
+    def run_setup(self, check_only=False, chosen=None):
+        settings_app.Window.run_setup(self, check_only, chosen)
 
 
 GOOD = {"settings": True, "tun": True, "running": True, "task": "ok", "others": 0}
@@ -81,6 +81,26 @@ class SetupFlowTests(unittest.TestCase):
 
     def result(self):
         return self.window.checks[-1]
+
+    # 0. «Настроить» does only what is ticked
+    def test_unticked_items_are_not_done_and_not_reported(self):
+        self.mocks["helper"].return_value = "missing"
+        self.mocks["facts"].return_value = {"settings": False, "tun": False, "running": True, "task": "ok", "others": 0}
+        self.mocks["route"].return_value = ("off", "TUN выключен", {})
+        self.window.run_setup(chosen={"vpnstart", "check"})
+        self.mocks["global"].assert_not_called()
+        self.mocks["prepare"].assert_called_once_with(self.exe, tun=False)
+        self.assertEqual(self.elevated, ["V2RAYN"])          # the firewall helper wasn't asked for
+        self.assertNotIn("TUN выключен: ты снял галочку", self.rows())
+        self.assertNotIn("Брандмауэр готов", self.rows())
+        self.assertNotEqual(self.result()["action"], "setup")
+
+    def test_nothing_about_vpn_ticked_asks_windows_for_nothing(self):
+        self.window.run_setup(chosen={"autostart"})
+        self.assertEqual(self.elevated, [])
+        self.mocks["prepare"].assert_not_called()
+        self.mocks["exit"].assert_not_called()
+        self.assertEqual(self.result()["title"], "Настроено, но не проверено")
 
     # 1. a false check mark
     def test_damaged_settings_never_show_tun_as_done(self):
@@ -128,7 +148,7 @@ class SetupFlowTests(unittest.TestCase):
         self.mocks["facts"].return_value = {"settings": True, "tun": False, "running": True, "task": "ok",
                                             "others": 0}
         self.window.run_setup()
-        self.assertEqual(self.rows()["TUN включён в v2rayN, но адаптер не поднят"], "bad")
+        self.assertEqual(self.rows()["TUN включён в v2rayN, но не запустился"], "bad")
         self.assertEqual(self.result()["action"], "restart_vpn")
 
     def test_first_launch_waits_for_discovery(self):
@@ -205,8 +225,8 @@ class SetupFlowTests(unittest.TestCase):
     def test_all_in_place(self):
         self.window.run_setup()
         rows = self.rows()
-        self.assertEqual(rows["Адаптер TUN включён"], "ok")
-        self.assertEqual(rows["Автозапуск v2rayN настроен в Яйцегейте"], "ok")
+        self.assertEqual(rows["TUN включён"], "ok")
+        self.assertEqual(rows["v2rayN запускается вместе с Windows"], "ok")
         self.assertEqual((self.result()["outcome"], self.result()["mode"]), ("ok", "tun"))
         self.assertEqual(len(self.elevated), 1)
 

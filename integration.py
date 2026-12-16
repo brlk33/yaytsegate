@@ -47,7 +47,8 @@ def ps(code, stage=None, timeout=53):
                                 capture_output=True, encoding="utf-8", errors="replace", timeout=timeout,
                                 creationflags=subprocess.CREATE_NO_WINDOW)
     except subprocess.TimeoutExpired as error:
-        raise OSError(f"{stage}\n" + tr(f"Windows не ответила за {timeout} секунд.", f"Windows did not respond within {timeout} seconds.")) from error
+        raise OSError(f"{stage}\n" + tr(f"Windows не ответила за {timeout} секунд. Попробуй ещё раз.", f"Windows didn't answer within "
+                                                                                     f"{timeout} seconds. Try again.")) from error
     except OSError as error:
         message = tr("Не удалось запустить PowerShell.", "Could not start PowerShell.")
         raise OSError(f"{stage}\n{message} {error.strerror or error}") from error
@@ -65,7 +66,7 @@ def error_detail(result):
         except ValueError:
             continue
         if note.get("native") == 1223:
-            return tr("Запрос прав администратора был отменён (1223).", "The administrator prompt was canceled (1223).")
+            return tr("Ты не дал разрешение Windows (1223).", "You didn't give Windows permission (1223).")
         suffix = " · ".join(str(note[key]) for key in ("hresult", "id") if note.get(key))
         return f"{note['message']}\n{suffix}".strip()
     lines = [line.strip() for line in result.stderr.splitlines() if line.strip()
@@ -126,7 +127,11 @@ def replace_task(previous, current_exe):
     if latest and (Path(latest["exe"]) != Path(current_exe) or latest["args"] != "--background"):
         if previous and latest["exe"] == previous["exe"] and latest["args"] == previous["args"]:
             return
-        raise RuntimeError(tr("Фоновая задача изменена вне Яйцегейта. Её настройки сохранены.", "The background task was changed outside Gate. Its settings were preserved."))
+        raise RuntimeError(tr("Задачу запуска Яйцегейта поменяла другая программа или человек. Яйцегейт её не тронул.", "Another program or "
+                                                                                                "person changed "
+                                                                                                "Yaytsegate's start "
+                                                                                                "task. Yaytsegate "
+                                                                                                "left it alone."))
     code = (f"$task='{TASK}'; $t=Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue; "
             "if($t){Stop-ScheduledTask -InputObject $t; Unregister-ScheduledTask -InputObject $t -Confirm:$false}; ")
     if previous:
@@ -146,7 +151,7 @@ def verify_worker(exe):
         except (OSError, TypeError, ValueError, KeyError, Closed):
             pass
         time.sleep(.3)
-    raise RuntimeError(tr("Windows не запустила фоновую задачу.", "Windows did not start the background task."))
+    raise RuntimeError(tr("Windows не запустила фоновую часть Яйцегейта.", "Windows didn't start Yaytsegate's background part."))
 
 
 # A setup that started this long ago and never finished was cut off (the app was closed or killed, an
@@ -172,7 +177,8 @@ def ours(task_exe, exe):
 def prepare_global(exe):
     exe = exe.resolve()
     if exe.name.casefold() != product.EXECUTABLE.casefold() or not exe.is_file():
-        raise ValueError(tr("Исполняемый файл программы не найден.", "The application executable was not found."))
+        raise ValueError(tr("Файл программы не нашёлся. Переустанови Яйцегейт.", "The program's file wasn't found. Reinstall "
+                                                                     "Yaytsegate."))
     current = state()
     registered = inspect_task()
     if unfinished(current):
@@ -183,8 +189,10 @@ def prepare_global(exe):
     if registered and (registered["count"] != 1 or registered["args"] != "--background" or
                        not (ours(registered["exe"], exe) or current and
                             Path(registered["exe"]).resolve() == Path(current["exe"]).resolve())):
-        raise RuntimeError(tr("Имя фоновой задачи уже используется другой программой.",
-                              "Another app is already using the background task name."))
+        raise RuntimeError(tr("В Планировщике Windows уже есть чужая задача с таким же именем. Переименуй её и "
+                              "попробуй снова.",
+                              "Task Scheduler already has someone else's task with this name. Rename it and try "
+                              "again."))
     if current and registered and registered["running"] and Path(current["exe"]).resolve() == exe:
         return current
 

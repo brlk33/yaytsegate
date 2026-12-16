@@ -89,21 +89,15 @@ class PrivateBrowserPolicyTest(unittest.TestCase):
     def tearDown(self):
         drop_test_keys()
 
-    def test_brave_starts_fresh_only_while_assigned(self):
+    def test_the_old_brave_policy_is_taken_back_and_a_foreign_one_stays(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(
                 privacy_guard, "STATE", Path(folder) / "privacy.json"):
-            for options in ({"daily_browser": "Brave"}, {"private_browser": "Brave"}, {"daily_browser": ""}):
-                privacy_guard.set_roles(ROOT, **options)
-                self.assertEqual(privacy_guard.brave_startup(ROOT), 5)
-                self.assertIsNone(privacy_guard._read(ROOT + r"\Google\Chrome", "RestoreOnStartup"))
-            privacy_guard.set_roles(ROOT, private_browser="")
-            self.assertIsNone(privacy_guard.brave_startup(ROOT))
-            for prior in (1, 5):
+            for owned, left in ((True, None), (False, 5)):
                 with privacy_guard._key(ROOT + r"\BraveSoftware\Brave", write=True) as key:
-                    reg.SetValueEx(key, "RestoreOnStartup", 0, reg.REG_DWORD, prior)
+                    reg.SetValueEx(key, "RestoreOnStartup", 0, reg.REG_DWORD, 5)
+                privacy_guard.update(brave_new_tab_owned=owned)
                 privacy_guard.set_roles(ROOT, daily_browser="Brave")
-                privacy_guard.set_roles(ROOT, daily_browser="")
-                self.assertEqual(privacy_guard.brave_startup(ROOT), prior)
+                self.assertEqual(privacy_guard.brave_startup(ROOT), left)
 
     def test_options_go_only_to_the_private_browser_and_leave_cleanly(self):
         with tempfile.TemporaryDirectory() as folder, \
@@ -167,13 +161,11 @@ class PrivateOnlySiteTest(unittest.TestCase):
                                     port_alive=lambda port: True)
         private = r"C:\Brave\brave.exe"
         with mock.patch.object(browser_roles, "private_exe", lambda: private), \
-                mock.patch.object(strict_gate, "upstream_hint", lambda: 1080), \
-                mock.patch.object(strict_gate, "notice") as noticed:
+                mock.patch.object(strict_gate, "upstream_hint", lambda: 1080):
             refused = policy.decide("forum.example", r"C:\Firefox\firefox.exe")
             self.assertEqual(refused.action, "block")
             for _ in range(10):
                 self.assertEqual(policy.decide("forum.example", r"C:\Firefox\firefox.exe").action, "block")
-            noticed.assert_not_called()
             self.assertNotEqual(policy.decide("forum.example", private).reason[:5], refused.reason[:5])
             self.assertIsNone(policy.not_private(rule, "forum.example", r"C:\Telegram\Telegram.exe"))
 

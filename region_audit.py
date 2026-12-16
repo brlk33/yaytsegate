@@ -78,20 +78,18 @@ def check_region():
     if values["device"] is not None:
         lines.append(tr(f"Регион настройки устройства: {device_name}", f"Device setup region: {device_name}"))
     differ = values["device"] is not None and values["home"] is not None and values["device"] != values["home"]
-    advice = tr("«Страну или регион» меняют в Параметрах → «Время и язык» → «Язык и регион». Регион настройки "
-                "устройства Параметры не меняют: Яйцегейт может сделать его таким же, как «Страна или регион», — "
-                "старое значение сохранится во вкладке «История». Программы увидят новое значение после перезапуска.",
-                "Change “Country or region” in Settings → Time & language → Language & region. Settings can't change "
-                "the device setup region: Yaytsegate can make it the same as “Country or region”, keeping the old "
-                "value in History. Apps see the new value after a restart.")
+    advice = tr("Страну можно поменять в «Параметры» → «Время и язык» → «Язык и регион». Есть ещё регион, который "
+                "Windows запомнила при установке, и в «Параметрах» его нет. Яйцегейт сделает их одинаковыми, а "
+                "вернуть можно в «Истории». Программы увидят новую страну после перезапуска.",
+                "Change the country in Settings → Time & language → Language & region. There's also a region Windows "
+                "remembered during setup, and it isn't in Settings. Yaytsegate makes them the same, and you can undo "
+                "it in History. Programs see the new country after a restart.")
     finding = audit.Finding(
         "telemetry.region", "telemetry", "low",
         tr("Windows сообщает программам страну", "Windows tells apps your country"),
         "; ".join(lines) + ".",
-        tr("Программы и Microsoft Store читают эти настройки прямо с компьютера, без интернета, поэтому VPN их не "
-           "скрывает. По ним можно понять, где ты на самом деле.",
-           "Apps and the Microsoft Store read these settings straight from the computer, without the internet, so "
-           "a VPN doesn't hide them. They can show where you really are."),
+        tr("Программы узнают страну из настроек Windows. VPN этого не скрывает.",
+           "Programs learn the country from Windows settings. The VPN doesn't hide that."),
         advice, open_uri="ms-settings:regionformatting")
     if differ:
         finding.fix = align_device

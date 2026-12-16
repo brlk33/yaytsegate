@@ -45,37 +45,33 @@ OPEN_FILES_BATCH = 2         # processes whose open files are read per look (the
 
 # What a connection is known to be. Only "listed" and "local" are facts; "named" is a guess from the name.
 PURPOSES = {
-    "listed": ("реклама или слежка — адрес в списке трекеров", "ads or tracking — the address is on the tracker list"),
-    "named": ("похоже на диагностику — по имени адреса, не проверено",
-              "looks like diagnostics — by the address name, not verified"),
+    "listed": ("реклама или слежка: адрес есть в списке трекеров", "ads or tracking: the address is on the tracker list"),
+    "named": ("похоже на статистику, судя по названию",
+              "looks like statistics, judging by the name"),
     "local": ("этот компьютер или локальная сеть", "this computer or the local network"),
-    "unknown": ("назначение неизвестно (трафик зашифрован)", "purpose unknown (traffic is encrypted)"),
+    "unknown": ("непонятно, зачем", "unclear what for"),
 }
 
 CAPABILITIES = [
     (True, ("Процессы программы и все дочерние процессы, их запуск и завершение",
             "The app's processes and all child processes, their start and end")),
-    (True, ("Создание, изменение, переименование и удаление файлов и папок в папках программы — сразу, "
-            "по событиям Windows", "Files and folders created, changed, renamed and deleted in the app's folders — "
-                                   "as Windows reports them")),
+    (True, ("Какие файлы программа создаёт, меняет и удаляет в своих папках", "Which files the program creates, changes and deletes in its folders")),
     (True, ("Файлы, которые процессы программы держат открытыми (чтение или запись), с PID",
             "Files the app's processes hold open (read or write), with PID")),
     (True, ("Изменения реестра в разделах программы, автозагрузке и службах", "Registry changes in the app's keys, "
                                                                             "startup and services")),
     (True, ("Сетевые соединения TCP (IPv4 и IPv6) и открытые UDP-порты с процессом и PID",
             "TCP connections (IPv4 and IPv6) and open UDP ports with process and PID")),
-    (False, ("Какой именно процесс изменил файл в папке — нужен ETW с правами администратора",
-             "Which process changed a file in a folder — needs ETW with administrator rights")),
-    (False, ("Короткие чтения файлов: открытые файлы читаются по очереди, по два процесса раз в 4 секунды, "
-             "поэтому файл, открытый на несколько секунд, может быть не замечен",
-             "Short file reads: open files are read in turn, two processes every 4 seconds, so a file open for a "
-             "few seconds may be missed")),
-    (False, ("Объём переданных данных по каждому соединению — Windows отдаёт его только администратору",
-             "Bytes sent per connection — Windows reports it only to administrators")),
-    (False, ("Содержимое трафика и адреса внутри VPN/HTTPS — зашифровано", "Traffic content and addresses inside "
-                                                                         "VPN/HTTPS — encrypted")),
-    (False, ("Имя сайта, если его нет в DNS-кэше Windows (например, DNS идёт через VPN)",
-             "The site name when it is not in Windows' DNS cache (for example DNS goes through the VPN)")),
+    (False, ("Какой именно процесс изменил файл: это Windows показывает только администратору",
+             "Which process changed a file: Windows shows this only to an administrator")),
+    (False, ("Файл, который программа открыла на пару секунд, Яйцегейт может не заметить",
+             "Yaytsegate may miss a file the program opened for a couple of seconds")),
+    (False, ("Сколько данных ушло: это Windows показывает только администратору",
+             "How much data was sent: Windows shows this only to an administrator")),
+    (False, ("Что именно передаёт программа: данные зашифрованы", "What exactly the program sends: the data "
+                                                                           "is encrypted")),
+    (False, ("Название сайта, если Windows его не знает. Так бывает, когда включён VPN",
+             "The site's name if Windows doesn't know it. This happens when the VPN is on")),
 ]
 
 
@@ -641,8 +637,8 @@ class Monitor:
                              process=name, pid=pid, operation="opened", target=item.path)
             except psutil.AccessDenied:
                 self.denied.add(pid)
-                self.log("open", tr(f"Открытые файлы процесса {name} не видны без прав администратора",
-                                    f"Open files of {name} are not visible without administrator rights"),
+                self.log("open", tr(f"Файлы процесса {name} Windows показывает только администратору",
+                                    f"Windows shows the files of {name} only to an administrator"),
                          process=name, pid=pid, operation="denied", result=tr("нет доступа", "access denied"))
             except (psutil.Error, OSError):
                 continue
@@ -698,8 +694,8 @@ class Monitor:
             lines.append(tr(f"Сейчас работает процессов: {len(self.processes)} ({', '.join(names[:5])}).",
                             f"Processes running now: {len(self.processes)} ({', '.join(names[:5])})."))
         else:
-            lines.append(tr("Программа сейчас не запущена: запусти её, чтобы увидеть, что она делает.",
-                            "The app is not running: start it to see what it does."))
+            lines.append(tr("Запусти программу, чтобы увидеть, что она делает.",
+                            "Start the program to see what it does."))
         rows = [row for row in self.destinations() if row[1] != "local"]
         if rows:
             lines.append(tr(f"За {minutes} мин. связывалась с адресами ({len(rows)}):",
@@ -707,10 +703,8 @@ class Monitor:
             for name, kind, _hosts, _seen, new in rows[:12]:
                 lines.append(f"  • {name} — {tr(*PURPOSES[kind])}" + (tr(" · новый", " · new") if new else ""))
             if not any(endpoint.host for endpoint in self.endpoints.values()):
-                lines.append(tr("Имён сайтов нет в DNS-кэше Windows (вероятно, DNS идёт через VPN), поэтому "
-                                "показаны только адреса.",
-                                "Site names are not in Windows' DNS cache (DNS probably goes through the VPN), so "
-                                "only addresses are shown."))
+                lines.append(tr("Windows не знает названий этих сайтов, поэтому здесь только адреса.",
+                                "Windows doesn't know these sites' names, so only addresses are shown."))
         elif names:
             lines.append(tr("В сеть пока не выходила.", "No network connections so far."))
         network_files = [path for path, (kind, _how) in self.files.items()
@@ -724,8 +718,8 @@ class Monitor:
             lines.append(tr(f"Изменений в реестре программы: {counts['registry']}.",
                             f"Changes in the app's registry keys: {counts['registry']}."))
         if counts["autostart"] or counts["service"]:
-            lines.append(tr("Во время наблюдения менялись автозагрузка или службы Windows — см. журнал.",
-                            "Startup or Windows services changed while watching — see the log."))
+            lines.append(tr("Поменялось то, что запускается вместе с Windows. Подробности ниже.",
+                            "What starts with Windows has changed. Details below."))
         return lines
 
     def export(self, path):
@@ -803,21 +797,22 @@ def profile(group):
     size = app_cleanup.size_text
     lines = []
     if "login" in totals:
-        lines.append(tr("Хранит вход в аккаунты (cookies, сеансы, токены): по ним сайты и сервисы узнают тебя.",
-                        "Keeps you signed in (cookies, sessions, tokens): sites and services recognise you by them."))
+        lines.append(tr("Помнит, что ты вошёл в аккаунт.",
+                        "Remembers that you're signed in."))
     if "identity" in totals:
-        lines.append(tr("Хранит постоянный идентификатор устройства или лицензию.",
-                        "Keeps a permanent device id or license."))
+        lines.append(tr("Хранит номер, по которому узнаёт твой компьютер, или лицензию.",
+                        "Keeps a number it recognises your computer by, or a licence."))
     if "keys" in totals:
         lines.append(tr("Здесь лежат ключи или учётные данные.", "Keys or credentials are stored here."))
     if "telemetry" in totals:
-        lines.append(tr(f"Копит телеметрию для отправки разработчику: {size(totals['telemetry'])}.",
-                        f"Collects telemetry for its developer: {size(totals['telemetry'])}."))
+        lines.append(tr(f"Собрала для разработчика статистику: {size(totals['telemetry'])}.",
+                        f"Collected statistics for the developer: {size(totals['telemetry'])}."))
     if "crash" in totals:
         lines.append(tr(f"Хранит отчёты о сбоях: {size(totals['crash'])}.", f"Keeps crash reports: {size(totals['crash'])}."))
     web = totals.get("cache", 0) + totals.get("sw_cache", 0)
     if web:
-        lines.append(tr(f"Хранит копии загруженного из сети: {size(web)}.", f"Keeps copies of downloaded data: {size(web)}."))
+        lines.append(tr(f"Хранит то, что скачала из интернета: {size(web)}.", f"Keeps what it downloaded from the "
+                                                                            f"internet: {size(web)}."))
     if "logs" in totals:
         lines.append(tr(f"Ведёт журналы: {size(totals['logs'])}.", f"Writes logs: {size(totals['logs'])}."))
     if group.engines:

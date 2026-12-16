@@ -175,8 +175,8 @@ def schedule(update):
     import integration
 
     if not re.fullmatch(r"[a-f0-9]{64}", update.digest) or not matches(update.installer, update.digest):
-        raise ValueError(tr("Файл обновления изменился. Gate загрузит его снова.",
-                            "The update file changed. Gate will download it again."))
+        raise ValueError(tr("Файл обновления повреждён. Яйцегейт скачает его снова.",
+                            "The update file is damaged. Yaytsegate will download it again."))
     integration.ps(
         f"$task={integration.literal(UPDATE_TASK)}; $exe={integration.literal(update.installer)}; "
         "$old=Get-ScheduledTask -TaskName $task -TaskPath '\\' -ErrorAction SilentlyContinue; "

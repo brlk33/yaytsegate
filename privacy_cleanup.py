@@ -434,7 +434,9 @@ def clean_browser(browser, exe, profiles, exceptions, step):
     close_windows(list(browser_processes(exe)), timeout=4)
     if list(browser_processes(exe)):
         outcome.complete = False
-        outcome.note = tr("Браузер остался запущен. Закройте его полностью и повторите.", "The browser is still running. Close it completely and try again.")
+        outcome.note = tr("Браузер ещё работает. Закрой его и повтори.", "The browser is still "
+                                                                                          "running. Close it and try "
+                                                                                          "again.")
         step(browser.name, len(profiles))
         return outcome
     for profile in profiles:
@@ -445,7 +447,14 @@ def clean_browser(browser, exe, profiles, exceptions, step):
                 outcome.cookies += cookie_rows(profile.folder / name, gecko, exceptions=exceptions)
         except (OSError, sqlite3.Error, subprocess.SubprocessError):
             outcome.complete = False
-            outcome.note = tr("Часть файлов была недоступна. Проверьте, что браузер полностью закрыт.", "Some files were unavailable. Make sure the browser is fully closed.")
+            outcome.note = tr("Часть файлов не очистилась. Проверь, что браузер закрыт, и повтори.", "Some files "
+                                                                                                        "weren't "
+                                                                                                        "cleaned. "
+                                                                                                        "Check that "
+                                                                                                        "the browser "
+                                                                                                        "is closed "
+                                                                                                        "and try "
+                                                                                                        "again.")
         finally:
             step(browser.name, 1)
     return outcome
@@ -462,7 +471,12 @@ def clear_local(progress, *, exceptions=(), only=None):
         if profiles:
             inventory.append((browser, exe, profiles))
         elif browser.name not in CHROMIUM_DIRS and browser.name not in {"Firefox", "Opera", "LibreWolf", "Waterfox"}:
-            outcomes[browser.name] = Result(browser.name, complete=False, note=tr("Профили этого браузера не обслуживаются.", "This browser's profiles are unsupported."))
+            outcomes[browser.name] = Result(browser.name, complete=False, note=tr("Этот браузер Яйцегейт чистить не "
+                                                                                  "умеет.", "Yaytsegate "
+                                                                                                                              "can't "
+                                                                                                                              "clean "
+                                                                                                                              "this "
+                                                                                                                              "browser."))
     total = sum(len(rows) for _, _, rows in inventory)
     done = 0
     guard = threading.Lock()

@@ -134,9 +134,9 @@ impl Keeper {
         self.issue = if self.yielded.is_empty() {
             String::new()
         } else if english {
-            format!("{} holds the system proxy. Strict mode is waiting.", self.yielded)
+            format!("{} took the Windows proxy. Close that program.", self.yielded)
         } else {
-            format!("Системный прокси занят программой {}. Строгий режим ждёт.", self.yielded)
+            format!("прокси Windows занял {}. Закрой эту программу.", self.yielded)
         };
         Ok(())
     }

@@ -10,10 +10,10 @@ import browser_roles
 import privacy_guard
 import product
 from i18n import language, tr
-from interface import C, Select, Switch, icon, px, spy_egg, tile
+from interface import C, Select, Switch, icon, px, tile
 from widgets import alert, label, run_task, set_row, show_dialog, wrapped
 
-TIER_ICONS = {"daily": "globe", "private": "egg", "stealth": None}
+TIER_ICONS = {"daily": "globe", "private": "lock", "stealth": "eye"}
 
 
 def browser_icon(exe, size=18):
@@ -50,10 +50,7 @@ class TierCard(QFrame):
         badge = QLabel()
         badge.setFixedSize(px(34), px(34))
         badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        if TIER_ICONS[tier.key]:
-            badge.setPixmap(icon(TIER_ICONS[tier.key]).pixmap(px(24), px(24)))
-        else:
-            badge.setPixmap(spy_egg(px(32)))
+        badge.setPixmap(icon(TIER_ICONS[tier.key]).pixmap(px(22), px(22)))
         row.addWidget(badge, 0, Qt.AlignmentFlag.AlignTop)
         text = QVBoxLayout()
         text.setSpacing(2)
@@ -121,10 +118,6 @@ class TierCard(QFrame):
             picker.setCurrentIndex(max(0, picker.findData(chosen if chosen in names else "")))
             picker.activated.connect(lambda _index, picker=picker: self.assign(picker.currentData()))
             self.controls.addWidget(picker, 0, Qt.AlignmentFlag.AlignLeft if self.stacked else Qt.AlignmentFlag.AlignRight)
-            if chosen == "Brave" and chosen in names:
-                fresh = QPushButton(tr("Новая вкладка", "New tab"), objectName="quiet")
-                fresh.clicked.connect(lambda: self.setup_brave(names[chosen]))
-                self.controls.addWidget(fresh, 0, Qt.AlignmentFlag.AlignLeft if self.stacked else Qt.AlignmentFlag.AlignRight)
             if self.tier.key == "private" and chosen and browser_roles.policy_name(chosen):
                 tune = QPushButton(tr("Настроить", "Set up"), objectName="quiet")
                 tune.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -178,28 +171,10 @@ class TierCard(QFrame):
             button.setProperty("folder", folder)
             button.setText(self.short(folder))
 
-    def setup_brave(self, exe):
-        if getattr(self, "checking_startup", False):
-            return
-        self.checking_startup = True
-        def done(applied, error):
-            import shiboken6
-            if not shiboken6.isValid(self):
-                return
-            self.checking_startup = False
-            self.fill(self.found)
-            if not applied or error:
-                alert(self.owner, "Brave", tr("Проверь в Brave настройки запуска. Выбери «Новая вкладка». "
-                                             "Или закрой Brave и нажми «Новая вкладка» в Яйцегейте ещё раз.",
-                                             "Choose Open the new tab page in Brave settings. Or close Brave and retry New tab here."))
-        run_task(self.owner, lambda: browser_roles.set_brave_new_tab(exe), done)
-
     def assign(self, name):
         exe = dict(self.found).get(name) if name else None
         try:
             browser_roles.assign(self.tier.key, name or "", exe)
-            if name == "Brave" and exe:
-                self.setup_brave(exe)
         except OSError as error:
             alert(self.owner, product.NAME, str(error))
         self.fill(self.found)
@@ -219,8 +194,6 @@ class TierCard(QFrame):
             exe = dict(found).get(suggested.name)
             if exe:
                 browser_roles.assign(self.tier.key, suggested.name, exe)
-                if suggested.name == "Brave":
-                    self.setup_brave(exe)
             self.fill(found)
             self.changed.emit()
         run_task(self.owner, lambda: (browser_roles.install(suggested, location), browser_roles.installed(fresh=True))[1],
@@ -258,8 +231,10 @@ def tiers_dialog(window):
     panel.changed.connect(lambda: getattr(window, "refresh_browsers", lambda: None)())
     column.addWidget(panel)
     show_dialog(window, tr("Браузеры", "Browsers"), tr("Три браузера — три задачи", "Three browsers, three jobs"),
-                tr("Яйцегейт сам настроит каждый под его задачу. Ставится через winget с сайта разработчика.",
-                   "Yaytsegate sets each one up for its job. Installed with winget from the developer's site."),
+                tr("Личное в одном, приватное в другом: так сайтам сложнее связать их между собой. Яйцегейт скачает "
+                   "браузер у разработчика и настроит.",
+                   "Personal things in one, private in another: sites find it harder to link them. Yaytsegate "
+                   "downloads the browser from its developer and sets it up."),
                 extra=holder)
 
 
@@ -285,8 +260,8 @@ def options_dialog(window):
         switches[key] = switch
         column.addWidget(set_row(title, description, switch))
     choice = show_dialog(window, name, tr("Приватный браузер", "Private browser"),
-                         tr("Перезапусти браузер, чтобы изменения заработали.",
-                            "Restart the browser for the changes to apply."), extra=holder,
+                         tr("Закрой браузер и открой снова, тогда настройки заработают.",
+                            "Close the browser and open it again for the settings to work."), extra=holder,
                          actions=(("cancel", tr("Отмена", "Cancel")), ("yes", tr("Сохранить", "Save"))),
                          default="yes")
     if choice != "yes":

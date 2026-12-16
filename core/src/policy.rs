@@ -280,8 +280,8 @@ impl Policy {
         }
         let stem = Path::new(&wanted).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
         Some(Decision::block(self.tr(
-            format!("Яйцегейт не пустил: «{}» открывается только в {stem}.", rule.name),
-            format!("Yaytsegate stopped this: “{}” opens only in {stem}.", rule.name),
+            format!("«{}» открывается только в {stem}. Так выбрано в карточке сайта.", rule.name),
+            format!("“{}” opens only in {stem}. That's set in the site's card.", rule.name),
         ), Some(rule.id.clone())))
     }
 
@@ -321,15 +321,12 @@ impl Policy {
         }
         let english = english(&self.data);
         let (title, text) = if english {
-            ("The rule's server is not available".to_string(),
-             format!("“{}” needs a server that can't run on its own here, and v2rayN is on another one. Its traffic \
-                      is held; v2rayN is not switched for it. Choose another server in the rule, or switch v2rayN yourself.",
+            ("This record needs another server".to_string(),
+             format!("“{}” is set to another server. Switch the server in v2rayN, or choose the current one in the card.",
                      rule.name))
         } else {
-            ("Сервер правила недоступен".to_string(),
-             format!("Для «{}» нужен сервер, который здесь нельзя запустить отдельно, а v2rayN сейчас на другом. \
-                      Трафик правила задержан, общий сервер v2rayN ради него не переключается. Выбери в правиле \
-                      другой сервер или переключи v2rayN сам.", rule.name))
+            ("Нужен другой сервер".to_string(),
+             format!("Для «{}» выбран другой сервер. Переключи сервер в v2rayN или выбери в карточке тот, который работает сейчас.", rule.name))
         };
         self.tell(&format!("route:{}", rule.id), Duration::from_secs(600), &title, &text);
         crate::events::record(&self.data, "rules", "apply", false, "no_vpn", &[("rule", "not_applied")]);
@@ -400,6 +397,33 @@ impl Decider for Policy {
     }
 
     fn decide(&self, host: &str, exe: Option<&str>, pid: Option<u32>) -> Decision {
+        let decision = self.choose(host, exe, pid);
+        if decision.action == crate::gate::Action::Direct && self.upstream().is_none()
+            && exe.is_some_and(|exe| held(&file(&self.data, "strict.json"), exe)) {
+            return Decision::block(self.tr("VPN не работает, а этой программе без него выход закрыт.".into(),
+                                           "The VPN is down and this program may not go online without it.".into()), None);
+        }
+        decision
+    }
+}
+
+/// The kill switch is on for all programs (settings from before 1.19 have no kill_mode and needed three switches).
+fn no_direct(strict: &Value) -> bool {
+    let on = |name: &str| strict.get(name).and_then(Value::as_bool) == Some(true);
+    on("kill_all") || (on("kill_firewall") && strict.get("kill_mode").and_then(Value::as_str) == Some("all"))
+}
+
+/// This program is on the kill switch's own list and the list is in force.
+fn held(strict: &Value, exe: &str) -> bool {
+    strict.get("kill_firewall").and_then(Value::as_bool) == Some(true)
+        && strict.get("kill_mode").and_then(Value::as_str) == Some("apps")
+        && strict.get("kill_apps").and_then(Value::as_array).is_some_and(|items| items.iter()
+            .filter_map(|item| item.get("exe").and_then(Value::as_str))
+            .any(|item| item.to_lowercase() == exe.to_lowercase()))
+}
+
+impl Policy {
+    fn choose(&self, host: &str, exe: Option<&str>, pid: Option<u32>) -> Decision {
         let name = exe.map(exe_name).unwrap_or_default();
         if !name.is_empty() {
             let bypass = self.caches.lock().unwrap().bypass.get(5.0, || self.bypass());
@@ -419,7 +443,7 @@ impl Decider for Policy {
             });
             if on && self.trackers.contains(host) {
                 let mut decision = Decision::tracker();
-                decision.reason = self.tr("Трекер заблокирован.".into(), "Tracker blocked.".into());
+                decision.reason = self.tr("Это адрес рекламы или слежки. Яйцегейт его закрыл.".into(), "This is an ad or tracking address. Yaytsegate closed it.".into());
                 return decision;
             }
         }
@@ -428,9 +452,9 @@ impl Decider for Policy {
             if upstream.is_some() {
                 return Decision::vpn(None);
             }
-            if file(&self.data, "strict.json").get("kill_all").and_then(Value::as_bool) == Some(true) {
-                return Decision::block(self.tr("VPN выключен, а интернет без VPN запрещён.".into(),
-                                               "The VPN is off and traffic without it is blocked.".into()), None);
+            if no_direct(&file(&self.data, "strict.json")) {
+                return Decision::block(self.tr("VPN не работает, а kill switch закрывает интернет без него. Запусти VPN.".into(),
+                                               "The VPN is down, and the kill switch closes the internet without it. Start the VPN.".into()), None);
             }
             return Decision::direct();
         };
@@ -446,11 +470,11 @@ impl Decider for Policy {
             // Its own server is down: never through another one, and never in silence.
             let english = english(&self.data);
             let (title, text) = if english {
-                ("The rule's server is down".to_string(),
+                ("The server doesn't answer".to_string(),
                  format!("“{}” is set to a server that does not answer now. Choose another server in its card.", rule.name))
             } else {
-                ("Сервер правила не отвечает".to_string(),
-                 format!("Для «{}» выбран сервер, который сейчас не работает. Выбери другой в карточке правила.", rule.name))
+                ("Сервер не отвечает".to_string(),
+                 format!("Для «{}» выбран сервер, который сейчас не работает. Выбери другой в карточке.", rule.name))
             };
             self.tell(&format!("dead:{}:{server}", rule.id), Duration::from_secs(600), &title, &text);
             return Decision::block(text, id);
@@ -458,8 +482,8 @@ impl Decider for Policy {
         let upstream = self.upstream();
         if upstream.is_none() {
             return Decision::block(self.tr(
-                format!("«{}» открывается только через VPN, а он сейчас выключен.", rule.name),
-                format!("“{}” works only through the VPN, which is off.", rule.name)), Some(rule.id.clone()));
+                format!("«{}» открывается только через VPN, а он не работает. Запусти VPN.", rule.name),
+                format!("“{}” opens only through the VPN, and it's down. Start the VPN.", rule.name)), Some(rule.id.clone()));
         }
         self.follow_zone(&rule, &name, pid, upstream, false);
         self.decide_rule(&rule)
@@ -544,6 +568,14 @@ mod tests {
         assert_eq!(off.decide("example.com", None, None).action, Action::Direct);
         let (killed, _) = policy("plain-kill", json!([]), &[("strict.json", json!({"kill_all": true}))], false);
         assert_eq!(killed.decide("example.com", None, None).action, Action::Block);
+        let (all, _) = policy("kill-all", json!([]), &[("strict.json", json!({"kill_firewall": true, "kill_mode": "all"}))], false);
+        assert_eq!(all.decide("example.com", None, None).action, Action::Block);
+        let chosen = json!({"kill_firewall": true, "kill_mode": "apps", "kill_apps": [{"name": "Steam", "exe": "C:\\Steam\\steam.exe"}]});
+        let (some, _) = policy("kill-apps", json!([]), &[("strict.json", chosen.clone())], false);
+        assert_eq!(some.decide("example.com", Some("c:\\steam\\Steam.exe"), None).action, Action::Block);
+        assert_eq!(some.decide("example.com", Some("C:\\x\\other.exe"), None).action, Action::Direct);
+        let (up, _) = policy("kill-apps-up", json!([]), &[("strict.json", chosen)], true);
+        assert_eq!(up.decide("example.com", Some("C:\\Steam\\steam.exe"), None).action, Action::Vpn);
     }
 
     #[test]

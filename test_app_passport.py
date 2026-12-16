@@ -38,7 +38,7 @@ class PassportTests(unittest.TestCase):
         self.assertEqual({fact.state for fact in result}, {"unchecked"})
 
     def test_mask_never_shows_the_whole_value(self):
-        self.assertEqual(app_passport.mask("westcoast"), "we••••••")
+        self.assertEqual(app_passport.mask("webjasper"), "we••••••")
         self.assertEqual(app_passport.mask("ab"), "••")
 
     def test_summary_names_what_was_found(self):

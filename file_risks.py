@@ -85,16 +85,17 @@ def inspect(path):
     last = suffixes[-1] if suffixes else ""
     if BIDI.search(name):
         risk.kinds.append(DISGUISED)
-        risk.reasons.append(tr("В имени есть невидимый символ, переворачивающий текст: настоящее расширение скрыто.",
-                               "The name has an invisible character that flips text: the real extension is hidden."))
+        risk.reasons.append(tr("В имени спрятан символ, который переворачивает текст. Так скрывают, что файл "
+                               "запускается.",
+                               "The name hides a character that flips text. That's how they hide that the file runs."))
     if len(suffixes) >= 2 and suffixes[-2] in DECOY and last in EXECUTABLE | MACRO:
         risk.kinds.append(DISGUISED)
-        risk.reasons.append(tr(f"Двойное расширение: выглядит как {suffixes[-2]}, а на самом деле {last}.",
-                               f"Double extension: looks like {suffixes[-2]} but is really {last}."))
+        risk.reasons.append(tr(f"Притворяется файлом {suffixes[-2]}, а на самом деле это {last}.",
+                               f"Pretends to be {suffixes[-2]} but is really {last}."))
     if re.search(r"\s{4,}\.[^.]+$", clean) or name != name.rstrip(" ."):
         risk.kinds.append(DISGUISED)
-        risk.reasons.append(tr("Много пробелов перед расширением — его прячут за краем окна.",
-                               "Many spaces before the extension hide it past the window edge."))
+        risk.reasons.append(tr("В имени много пробелов, чтобы ты не увидел его конец.",
+                               "The name has many spaces so you don't see its end."))
     if last in EXECUTABLE:
         risk.kinds.append(EXECUTABLE_KIND)
         risk.reasons.append(tr(f"Запускаемый файл ({last}).", f"A file that runs ({last})."))
@@ -152,15 +153,15 @@ def findings(risks, seen, complete, folder):
     runnable = [risk for risk in risks if EXECUTABLE_KIND in risk.kinds and DISGUISED not in risk.kinds]
     macro = [risk for risk in risks if MACRO_KIND in risk.kinds and DISGUISED not in risk.kinds]
     images = [risk for risk in risks if CONTAINER_KIND in risk.kinds]
-    advice_open = tr("Не открывай файл, если не ждал его. Проверь его антивирусом («Проверить файл») или удали.",
-                     "Do not open it unless you expected it. Scan it with the antivirus (Check file) or delete it.")
+    advice_open = tr("Не ждал этот файл — не открывай. Проверь его антивирусом или удали.",
+                     "If you didn't expect this file, don't open it. Check it with an antivirus or delete it.")
     if disguised:
         found.append(Finding("files.disguised", "files", "high",
                              tr("Файлы маскируются под другой тип", "Files disguise their type"),
                              tr(f"Найдено: {len(disguised)}. Имя выглядит как документ или картинка, а файл запускается.",
                                 f"Found: {len(disguised)}. The name looks like a document or picture, but the file "
                                 "runs."),
-                             tr("Это частый приём вредоносных рассылок.", "This is a common trick of malicious mail."),
+                             tr("Так часто рассылают вирусы.", "Viruses are often sent this way."),
                              advice_open, entries=[entry(risk, folder) for risk in disguised]))
     if runnable:
         internet = [risk for risk in runnable if risk.from_internet]
@@ -168,37 +169,36 @@ def findings(risks, seen, complete, folder):
                              tr("Запускаемые файлы в загрузках", "Files that run, in downloads"),
                              tr(f"Всего {len(runnable)}, из них скачано из интернета: {len(internet)}.",
                                 f"{len(runnable)} in total, {len(internet)} downloaded from the internet."),
-                             tr("Запуск даёт программе те же права, что у тебя. У файлов без отметки о скачивании "
-                                "Windows не покажет предупреждение.",
-                                "Running one gives it your rights. For files without a download mark Windows will not "
-                                "show a warning."),
-                             tr("Удали установщики, которые больше не нужны; незнакомые проверь антивирусом.",
-                                "Delete installers you no longer need; scan unknown ones."),
+                             tr("Запустишь такой файл — он сможет всё, что можешь ты. О некоторых Windows даже не "
+                                "предупредит.",
+                                "Run such a file and it can do whatever you can. Windows won't even warn you about "
+                                "some of them."),
+                             tr("Ненужные установщики удали, незнакомые проверь антивирусом.",
+                                "Delete installers you don't need and check unknown ones with an antivirus."),
                              entries=[entry(risk, folder) for risk in runnable]))
     if macro:
         found.append(Finding("files.macro", "files", "medium",
                              tr("Документы с макросами", "Documents with macros"),
                              tr(f"Найдено: {len(macro)}.", f"Found: {len(macro)}."),
-                             tr("Макрос в документе — это программа. Её включение по просьбе из документа — частый "
-                                "способ заражения.", "A macro is a program. Enabling it because a document asks is a "
-                                                     "common way to get infected."),
-                             tr("Открывай такие документы без включения макросов.", "Open them without enabling "
-                                                                                     "macros."),
+                             tr("Макрос — это программа внутри документа. Вирус попросит её включить и заразит "
+                                "компьютер.", "A macro is a program inside a document. A virus asks you to "
+                                                     "turn it on and infects the computer."),
+                             tr("Открывать такие документы можно, но макросы не включай.", "You can open such documents, "
+                                                                                    "but don't turn the macros on."),
                              entries=[entry(risk, folder) for risk in macro]))
     if images:
         found.append(Finding("files.images", "files", "low",
                              tr("Образы дисков", "Disk images"),
                              tr(f"Найдено: {len(images)}.", f"Found: {len(images)}."),
-                             tr("Файлы внутри образа могут потерять отметку о скачивании и открыться без "
-                                "предупреждения.", "Files inside an image may lose the download mark and open "
-                                                   "without a warning."),
+                             tr("Windows может не предупредить, что файл внутри образа опасен.", "Windows may not warn you that a file inside the image is "
+                                                   "dangerous."),
                              tr("Подключай образы только из известных источников.", "Mount images only from known "
                                                                                      "sources."),
                              entries=[entry(risk, folder) for risk in images]))
     found.append(Finding("files.scanned", "files", "ok", tr("Проверено файлов", "Files looked at"),
                          tr(f"{seen} в папке {folder}.", f"{seen} in {folder}.") +
-                         ("" if complete else tr(" Проверка остановилась на пределе — остальные не просмотрены.",
-                                                 " Stopped at the limit — the rest were not looked at.")) +
+                         ("" if complete else tr("Файлов слишком много, поэтому Яйцегейт проверил не все.",
+                                                 "There are too many files, so Yaytsegate didn't check them all.")) +
                          tr(" Смотрятся только имена и отметка о скачивании; файлы не открываются.",
                             " Only names and the download mark are read; files are not opened.")))
     return found

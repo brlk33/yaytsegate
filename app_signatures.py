@@ -27,12 +27,10 @@ STATUS = {VALID: ("Подпись действительна", "Valid signature"
           UNKNOWN: ("Подпись не удалось проверить", "The signature could not be checked")}
 CHUNK = 60
 LIMIT = 400
-NOTE = tr("Отсутствие подписи не доказывает, что программа вредоносная: многие бесплатные и самодельные программы не "
-          "подписаны. Наличие подписи тоже не гарантирует безопасность — она лишь говорит, кто выпустил файл и что "
-          "его не меняли. Проверка известных уязвимостей по версиям программ пока не выполняется.",
-          "A missing signature does not prove a program is harmful: many free and home-made programs are unsigned. A "
-          "signature does not guarantee safety either — it only says who published the file and that it was not "
-          "changed. Known vulnerabilities by program version are not checked yet.")
+NOTE = tr("Подпись говорит, кто выпустил файл и что его не меняли. Многие хорошие бесплатные программы не подписаны, "
+          "а подписанная может оказаться вредной. Известные дыры в программах Яйцегейт пока не проверяет.",
+          "A signature says who released the file and that it wasn't changed. Many good free programs aren't signed, "
+          "and a signed one may be harmful. Yaytsegate doesn't check programs for known holes yet.")
 
 
 @dataclass
@@ -134,8 +132,8 @@ def findings_for(area, rows, checked, place):
                              tr("Файл программы изменён после подписи", "A program file was changed after signing"),
                              tr(f"{place}: подпись не совпадает с содержимым файла.",
                                 f"{place}: the signature does not match the file's contents."),
-                             tr("Так бывает при повреждении файла или его подмене вредоносной программой.",
-                                "This happens when a file is damaged or replaced by malware."),
+                             tr("Файл повреждён, или его подменил вирус.",
+                                "The file is damaged, or a virus replaced it."),
                              tr("Переустанови программу с официального сайта и проверь компьютер антивирусом.",
                                 "Reinstall the program from its official site and scan the computer."),
                              entries=[entry(name, signature) for name, signature in changed]))
@@ -143,21 +141,22 @@ def findings_for(area, rows, checked, place):
         found.append(Finding(f"{area}.unsigned_temp", area, "high",
                              tr("Неподписанная программа запускается из «Загрузок» или временной папки",
                                 "An unsigned program runs from Downloads or the temp folder"),
-                             tr(f"{place}: файлы без подписи лежат там, откуда обычно запускаются вредоносные "
-                                "программы.", f"{place}: unsigned files sit where malware usually starts from."),
-                             tr("Установленные программы так не размещаются; это мог оставить установщик или "
-                                "вредоносный файл.", "Installed programs do not live there; an installer or a "
-                                                     "malicious file may have left it."),
-                             tr("Если не знаешь программу — выключи её автозапуск и проверь файл антивирусом.",
-                                "If you do not know it, turn off its startup and scan the file."),
+                             tr(f"{place}: отсюда обычно запускаются вирусы, а файлы не подписаны.", f"{place}: viruses usually start from here, and the files aren't "
+                                              f"signed."),
+                             tr("Обычные программы здесь не лежат. Файл мог остаться от установщика, а может быть "
+                                "вирусом.", "Ordinary programs aren't kept here. The file may be left by an "
+                                                     "installer, or be a virus."),
+                             tr("Не знаешь эту программу — выключи её запуск и проверь файл антивирусом.",
+                                "If you don't know this program, turn off its start and check the file with an "
+                                "antivirus."),
                              entries=[entry(name, signature) for name, signature in risky]))
     if untrusted:
         found.append(Finding(f"{area}.untrusted", area, "medium",
                              tr("Подпись программы не подтверждается", "A program's signature does not check out"),
                              tr(f"{place}: Windows не доверяет подписи или не может её проверить.",
                                 f"{place}: Windows does not trust the signature or cannot check it."),
-                             tr("Подпись может быть просроченной, самодельной или отозванной.",
-                                "The signature may be expired, self-made or revoked."), NOTE,
+                             tr("Возможно, подпись просрочена или её отозвали.",
+                                "The signature may be out of date or withdrawn."), NOTE,
                              entries=[entry(name, signature) for name, signature in untrusted]))
     if unsigned:
         found.append(Finding(f"{area}.unsigned", area, "low",
@@ -180,8 +179,8 @@ def check_autostart():
                              tr("Автозагрузка указывает на несуществующий файл", "Startup points to a missing file"),
                              tr("Программа удалена, а запись о её запуске осталась.",
                                 "The program was removed but its startup entry remains."),
-                             tr("Если файл позже появится по этому пути, он запустится сам.",
-                                "If a file later appears at that path, it will start by itself."),
+                             tr("Если на это место попадёт другой файл, Windows его запустит.",
+                                "If another file gets to this place, Windows starts it."),
                              tr("Убери запись в «Диспетчере задач» → «Автозагрузка».",
                                 "Remove the entry in Task Manager → Startup apps."),
                              entries=[Entry(name, path) for name, path in missing]))

@@ -64,14 +64,16 @@ TYPE = {  # role: (pixel size, weight) — screen title 26/600, egg title 22/600
 }
 SPACE = (0, 4, 8, 12, 16, 20, 24, 32, 40, 56)
 RADIUS = {"control": 8, "group": 12, "card": 16, "hero": 22}
-HEIGHT = {"row": 52, "row_tall": 64, "button": 34, "button_large": 44, "nav": 40, "icon_button": 32}
+HEIGHT = {"row": 52, "row_tall": 64, "button": 34, "button_large": 44, "nav": 34, "icon_button": 32}
 MOTION = {"micro": 120, "switch": 260, "expand": 300, "page": 370, "plate": 340, "thumb": 300, "fade": 240}
 EASE = (.2, .7, .2, 1)          # cubic-bezier of every move
-SIDEBAR_WIDTH = 252
-SIDEBAR_COMPACT = 68
-COMPACT_BELOW = 820             # narrower than this, the sidebar folds to icons
+SIDEBAR_WIDTH = 232
+SIDEBAR_COMPACT = 64
+COMPACT_BELOW = 720             # narrower than this, the sidebar folds to icons
 CONTENT_MAX = 860
-NAV_TILES = {"home": "#E0A325", "sites": "#2F7FE0", "settings": "#7A7F88"}
+NAV_TILES = {"home": "#E0A325", "sites": "#2F7FE0", "servers": "#3C8F8A", "conn": "#3E7CB1", "protect": "#566270",
+             "check": "#1F7F47", "browsers": "#D9772B", "mydata": "#B8783A", "windows": "#2F7FE0",
+             "history": "#8A6FC4", "app": "#7A7F88", "help": "#C8372D"}
 
 
 @dataclass

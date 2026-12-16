@@ -128,7 +128,7 @@ class Folders(Base):
         data["cfa"] = 0
         findings, _ = self.run_audit(data)
         self.assertIn("folders.cfa.off", self.ids(findings))
-        self.assertIn("не запрещает их читать", next(f for f in findings if f.id == "folders.cfa.off").details)
+        self.assertIn("Читать их она не запрещает", next(f for f in findings if f.id == "folders.cfa.off").details)
         data["cfa"] = None
         self.assertIn("unavailable.folders.cfa", self.ids(self.run_audit(data)[0]))
 
@@ -207,7 +207,7 @@ class Accounts(Base):
 
     def test_tips_cover_the_spec(self):
         text = " ".join(title + text for title, text in sec.account_tips())
-        for word in ("2", "passkeys", "ключ", "сеанс", "Восстановление", "Фишинг", "менеджер"):
+        for word in ("двухэтапная", "passkeys", "ключ", "сеанс", "Восстановление", "Фишинг", "менеджер"):
             self.assertIn(word.casefold(), text.casefold())
 
 

@@ -48,8 +48,8 @@ TITLES = {
     "off": ("Не зашифрован", "Not encrypted"),
     "encrypting": ("Идёт шифрование", "Encryption in progress"),
     "decrypting": ("Идёт расшифровка", "Decryption in progress"),
-    "suspended": ("Шифрование приостановлено — данные сейчас не защищены",
-                  "Encryption is suspended — data is not protected right now"),
+    "suspended": ("Защита диска остановлена: сейчас файлы можно прочитать",
+                  "Disk protection is paused: files can be read now"),
     "locked": ("Зашифрован и заблокирован", "Encrypted and locked"),
     "waiting": ("Шифрование устройства ждёт включения", "Device encryption is waiting to be turned on"),
     "unsupported": ("Шифрование для этого диска недоступно", "Encryption is not available for this drive"),
@@ -77,34 +77,34 @@ class Drive:
     def advice(self):
         if self.state == "on":
             if self.recovery_password is False:
-                return tr("Ключа восстановления (48 цифр) нет. Без него при сбое или замене платы данные не вернуть.",
-                          "There is no recovery password (48 digits). Without it data is lost if the board fails.")
-            return tr("Если ноутбук или диск украдут, данные без пароля Windows или ключа восстановления не прочитать. "
-                      "Убедись, что ключ восстановления сохранён вне этого компьютера (например, в учётной записи "
-                      "Microsoft или на бумаге).",
-                      "If the laptop or drive is stolen, the data cannot be read without your Windows password or the "
-                      "recovery key. Make sure the recovery key is saved off this computer (Microsoft account or paper).")
+                return tr("Нет ключа восстановления из 48 цифр. Если сломается материнская плата, файлы пропадут "
+                          "навсегда.",
+                          "There's no 48-digit recovery key. If the motherboard breaks, the files are lost for good.")
+            return tr("Если ноутбук украдут, твои файлы не прочитают. Проверь, что ключ восстановления хранится не "
+                      "на этом компьютере: в аккаунте Microsoft или на бумаге.",
+                      "If the laptop is stolen, no one reads your files. Check that the recovery key isn't kept on "
+                      "this computer: use your Microsoft account or paper.")
         if self.state == "suspended":
-            return tr("Ключ сейчас лежит на диске открыто. Обычно это временно на время обновления; если нет — "
-                      "возобнови защиту в «Управление BitLocker».",
-                      "The key is stored in the clear right now. Usually this is temporary during an update; otherwise "
-                      "resume protection in “Manage BitLocker”.")
+            return tr("Защита остановлена. Обычно это на время обновления Windows. Если она не вернётся сама, включи "
+                      "её в «Управление BitLocker».",
+                      "Protection is paused. Usually that's for a Windows update. If it doesn't come back by itself, "
+                      "turn it on in Manage BitLocker.")
         if self.state == "waiting":
-            return tr("Шифрование устройства включится после входа с учётной записью Microsoft — туда же сохранится "
-                      "ключ восстановления. Включить можно в Параметры → Конфиденциальность и защита → Шифрование "
-                      "устройства.",
-                      "Device encryption turns on after signing in with a Microsoft account, which also keeps the "
-                      "recovery key. Settings → Privacy & security → Device encryption.")
+            return tr("Войди в Windows под аккаунтом Microsoft, и шифрование включится. Туда же сохранится ключ "
+                      "восстановления. Где включить: «Параметры» → «Конфиденциальность и защита» → «Шифрование "
+                      "устройства».",
+                      "Sign in to Windows with a Microsoft account and encryption turns on. The recovery key is "
+                      "saved there too. Where: Settings → Privacy & security → Device encryption.")
         if self.state == "off":
-            return tr("Если компьютер или диск украдут, файлы можно прочитать, просто подключив диск к другому "
-                      "компьютеру. Яйцегейт шифрование не включает: перед включением сохрани ключ восстановления, "
-                      "иначе можно потерять все данные.",
-                      "If the computer or drive is stolen, files can be read by plugging the drive into another "
-                      "computer. Yaytsegate does not turn encryption on: save the recovery key first, or you may lose "
-                      "all data.")
+            return tr("Если компьютер украдут, вор прочитает все файлы: пароль Windows их не защищает. Включи "
+                      "шифрование в настройках Windows. Сначала сохрани ключ восстановления, без него можно потерять "
+                      "всё.",
+                      "If the computer is stolen, the thief reads every file: the Windows password doesn't protect "
+                      "them. Turn encryption on in Windows settings. Save the recovery key first, or you may lose "
+                      "everything.")
         if self.state in {"encrypting", "decrypting"}:
-            return tr("Не выключай компьютер из розетки, пока процесс не закончится.",
-                      "Keep the computer powered until it finishes.")
+            return tr("Не выключай компьютер, пока шифрование не закончится.",
+                      "Don't turn the computer off until encryption finishes.")
         return ""
 
 

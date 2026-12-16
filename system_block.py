@@ -181,7 +181,7 @@ def run_helper(allow_prompt=True, wait=40.0):
     else:
         raise OSError(tr("Нужно разрешение администратора.", "Administrator permission is needed."))
     deadline = time.monotonic() + wait
-    while time.monotonic() < deadline and not RESULT.exists():
+    while time.monotonic() < deadline and not firewall.answered(RESULT):
         time.sleep(.3)
     try:
         answer = RESULT.read_text(encoding="utf-8-sig").strip()
@@ -206,8 +206,8 @@ def apply(sites, apps, *, allow_prompt=True):
     automatic.write_json(FILE, {"sites": sites, "apps": apps, "patterns": patterns})
     done = run_helper(allow_prompt)
     if done[0] < len(sites) or done[1] < len(apps):
-        raise OSError(tr(f"Windows приняла запретов: сайтов {done[0]} из {len(sites)}, программ {done[1]} из "
-                         f"{len(apps)}. Возможно, программу уже перехватывает другой отладчик.",
-                         f"Windows took {done[0]} of {len(sites)} sites and {done[1]} of {len(apps)} programs. "
-                         "Another debugger may already hold that program."))
+        raise OSError(tr(f"Запретить получилось не всё. Сайтов: {done[0]} из {len(sites)}, программ: {done[1]} из "
+                         f"{len(apps)}. Возможно, мешает другая программа, которая следит за запуском.",
+                         f"Not everything was forbidden. Sites: {done[0]} of {len(sites)}, programs: {done[1]} of "
+                         f"{len(apps)}. Another program that watches starts may be in the way."))
     return done

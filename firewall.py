@@ -201,7 +201,7 @@ function YgApplyNow($p, $tunAge){
   # the user's intent is read now, from both files: an older request computed before "Restore internet"
   # can never put the block back
   $k=YgRead $p.kill; $s=YgRead $p.strict;
-  $want=[bool]($k -and ($k.on -eq $true) -and $s -and ($s.enabled -eq $true) -and ($s.kill_all -eq $true) -and ($s.kill_firewall -eq $true));
+  $want=[bool]($k -and ($k.on -eq $true) -and $s -and ($s.kill_firewall -eq $true) -and ($s.kill_mode -ne 'apps'));
   $step='kill';
   if($want){
    YgSavePrevious $p.previous $p.tungroup; $ks=YgKillSpecs $k;
@@ -277,6 +277,9 @@ def recovery_script(body=None):
     return body.replace(marker, SYNC_FUNCTIONS + "\n$P=" + helper_paths(env="$Data") + "\n")
 
 
+NO_HOST = "no-headless-host"
+
+
 def hidden_host():
     """conhost --headless runs PowerShell without the console window that otherwise flashes for a moment."""
     host = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "conhost.exe"
@@ -350,7 +353,7 @@ def helper_state():
     try:
         output = integration.ps(
             f"$t=Get-ScheduledTask -TaskName {integration.literal(HELPER)} -TaskPath '\\' -ErrorAction SilentlyContinue; "
-            "if($t){ $t.Actions[0].Execute + '|' + $t.Principal.UserId + '|' + [string]$t.Settings.MultipleInstances + '|' + $t.Actions[0].Arguments }",
+            "if($t){ $t.Actions[0].Execute + '|' + $t.Principal.UserId + '|' + [string]$t.Settings.MultipleInstances + '|' + $t.Description + '|' + $t.Actions[0].Arguments }",
             tr("Проверка помощника брандмауэра", "Checking the firewall helper")).strip()
     except OSError:
         return "missing"
@@ -358,10 +361,13 @@ def helper_state():
         return "missing"
     execute, _sep, rest = output.partition("|")
     user, _sep, rest = rest.partition("|")
-    instances, _sep, arguments = rest.partition("|")
+    instances, _sep, rest = rest.partition("|")
+    description, _sep, arguments = rest.partition("|")
     if instances.strip() != "Queue":
         return "old"   # IgnoreNew dropped a request that came while the helper was busy
-    program, expected = launch(sync_script(), direct=True)
+    # A task that starts PowerShell itself flashes a Terminal window. It is accepted only where the installer
+    # found that this Windows can't run a script through the windowless host.
+    program, expected = launch(sync_script(), direct=description.strip() == NO_HOST)
     if arguments.strip() != expected.strip() or Path(execute.strip('"')) != Path(program):
         return "old"
     own = os.environ.get("USERNAME", "").casefold()
@@ -381,17 +387,32 @@ def install_helper():
 
 def helper_install_code(user=None):
     """PowerShell (run as administrator) that registers the helper task. Queue: a start while it runs waits
-    its turn instead of being dropped."""
-    program, arguments = launch(sync_script(), direct=True)
+    its turn instead of being dropped.
+    The task runs through conhost --headless: no window at all. That host exits with 0 even when the script did
+    not start, so it is tried first with a script that leaves a file; without the file the task starts
+    PowerShell directly and says so in its description."""
+    program, arguments = launch(sync_script())
+    plain, plain_arguments = launch(sync_script(), direct=True)
     code = (
         f"$task={integration.literal(HELPER)}; "
         f"$user={integration.literal(user or current_user())}; "
-        f"$a=New-ScheduledTaskAction -Execute {integration.literal(program)} "
-        f"-Argument {integration.literal(arguments)}; "
+        f"$run={integration.literal(program)}; $with={integration.literal(arguments)}; $about=''; "
+        + ("" if program == plain else
+           "$probe=Join-Path $env:SystemRoot ('Temp\\yg-host-'+[Guid]::NewGuid().ToString('N')); "
+           "$try=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes(\"[IO.File]::WriteAllText('$probe','1')\")); "
+           "try{ Start-Process -FilePath $run -WindowStyle Hidden -ArgumentList "
+           f"('--headless \"{integration.PS}\" -NoProfile -NonInteractive -EncodedCommand '+$try) }}catch{{}}; "
+           "foreach($i in 1..60){ if(Test-Path -LiteralPath $probe){break}; Start-Sleep -Milliseconds 200 }; "
+           "if(Test-Path -LiteralPath $probe){ Start-Sleep -Milliseconds 200; "
+           "Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue }else{ "
+           f"$run={integration.literal(plain)}; $with={integration.literal(plain_arguments)}; "
+           f"$about={integration.literal(NO_HOST)} }}; ") +
+        "$a=New-ScheduledTaskAction -Execute $run -Argument $with; "
         "$p=New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest; "
         "$s=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries "
         "-MultipleInstances Queue -ExecutionTimeLimit (New-TimeSpan -Minutes 2); "
-        "Register-ScheduledTask -TaskPath '\\' -TaskName $task -Action $a -Principal $p -Settings $s -Force | Out-Null; "
+        "$more=@{}; if($about){ $more.Description=$about }; "
+        "Register-ScheduledTask -TaskPath '\\' -TaskName $task -Action $a -Principal $p -Settings $s @more -Force | Out-Null; "
         "Start-ScheduledTask -TaskPath '\\' -TaskName $task"
     )
     return code
@@ -399,7 +420,8 @@ def helper_install_code(user=None):
 
 def wanted():
     """Executables that must not bypass the gate: app rules minus the apps neighbours keep, while enhanced
-    protection is on (off, the apps are free again), plus the apps the person cut off from the network."""
+    protection is on (off, the apps are free again), plus the apps the person cut off from the network and the
+    ones chosen for the kill switch."""
     import neighbors
     import routing_rules
     import strict_gate
@@ -410,6 +432,8 @@ def wanted():
                 and Path(rule.target).name.casefold() not in skip and Path(rule.target).is_file()):
             programs.append(rule.target)
     programs += blocked()
+    if strict_gate.kill_mode() == "apps":
+        programs += [item["exe"] for item in strict_gate.kill_apps() if Path(item["exe"]).is_file()]
     return sorted(dict.fromkeys(programs), key=str.casefold)
 
 
@@ -441,7 +465,7 @@ def current():
         f"Get-NetFirewallRule -PolicyStore ActiveStore -Group {integration.literal(GROUP)} -ErrorAction SilentlyContinue | "
         "Where-Object { $_.Enabled -eq 'True' -and $_.Action -eq 'Block' -and $_.Direction -eq 'Outbound' } | "
         "Get-NetFirewallApplicationFilter | ForEach-Object { $_.Program }",
-        tr("Чтение правил брандмауэра", "Reading firewall rules"))
+        tr("Проверяю брандмауэр Windows", "Checking Windows Firewall"))
     return sorted({line.strip() for line in output.splitlines() if line.strip()}, key=str.casefold)
 
 
@@ -464,17 +488,21 @@ def sync(programs=None, *, allow_prompt=True):
     elif allow_prompt:
         start = install_helper   # registers the task and starts it once
     else:
-        raise OSError(tr("Помощник брандмауэра не установлен.", "The firewall helper is not installed."))
+        raise OSError(tr("Яйцегейт ещё не может менять брандмауэр. Нажми «Настроить» на главной.", "Yaytsegate can't change the firewall yet. Press Set "
+                                                                "up on Home."))
     data = run_request(start, start_helper)
     diagnostics.log("firewall", f"sync result: ok={data.get('ok')} kill={data.get('kill')} prev={data.get('previous')} "
                                 f"tun={data.get('tun')} conflicts={len(data.get('conflicts') or [])}")
     if not data.get("ok"):
-        raise OSError(data.get("error") or tr("Брандмауэр не применил правила.", "The firewall did not apply the rules."))
+        raise OSError(data.get("error") or tr("Брандмауэр Windows не принял правила. Попробуй ещё раз.", "Windows Firewall didn't accept the "
+                                                                                 "rules. Try again."))
     count = data["blocked"]
     automatic.write_json(STATE, {"at": time.time(), **data})
     if count < len(programs):   # say so instead of silently asking to update again
-        raise OSError(tr(f"Брандмауэр закрыл {count} из {len(programs)} программ. Отправь отчёт из «Диагностики».",
-                         f"The firewall covered {count} of {len(programs)} apps. Send the report from Diagnostics."))
+        raise OSError(tr(f"Закрыто программ: {count} из {len(programs)}. Остальные могут выйти мимо VPN. Отправь "
+                         f"отчёт: «Помощь» → «Диагностика».",
+                         f"Programs held: {count} of {len(programs)}. The others may go around the VPN. Send a "
+                         f"report: Help → Diagnostics."))
     return count
 
 
@@ -501,7 +529,6 @@ def network_signature():
 def follow_network(state):
     """Background: when adapters come or go (the TUN starts, another Wi-Fi), the app blocks are applied again
     without a prompt. `state` is the caller's dict that keeps the last signature."""
-    import strict_gate
     now = time.monotonic()
     if now - state.get("at", 0.0) < 10:
         return
@@ -511,7 +538,7 @@ def follow_network(state):
         return
     first = "signature" not in state
     state["signature"] = signature
-    if first or state.get("busy") or not strict_gate.enabled() or helper_state() != "ok" or not wanted():
+    if first or state.get("busy") or helper_state() != "ok" or not wanted():
         return
     import threading
 
@@ -543,10 +570,24 @@ def new_request():
     return number
 
 
-def read_result():
+def answered(path):
+    """The helper has written its answer: an empty file is one it has only opened."""
     try:
-        return parse_result(RESULT.read_text(encoding="utf-8-sig").strip())
+        return path.stat().st_size > 3      # more than the byte order mark
     except OSError:
+        return False
+
+
+def read_result():
+    """The helper's answer, or None while there is none: the file may be caught empty or half-written."""
+    try:
+        text = RESULT.read_text(encoding="utf-8-sig").strip()
+        if text.startswith("{"):
+            json.loads(text)
+        elif not text.startswith(("ok", "error")):
+            return None
+        return parse_result(text)
+    except (OSError, ValueError):
         return None
 
 
@@ -577,7 +618,7 @@ def run_request(start, again, timeout=45.0, every=10.0):
             except OSError:
                 pass
         time.sleep(.3)
-    raise OSError(tr("Брандмауэр не ответил.", "The firewall did not respond."))
+    raise OSError(tr("Брандмауэр Windows не ответил. Попробуй ещё раз.", "Windows Firewall didn't answer. Try again."))
 
 
 def remove_all():
@@ -590,7 +631,7 @@ def remove_all():
     elevated(restore + f"Get-NetFirewallRule -Group {integration.literal(KILL_GROUP)} -ErrorAction SilentlyContinue | Remove-NetFirewallRule; "
              f"Get-NetFirewallRule -Group {integration.literal(GROUP)} -ErrorAction SilentlyContinue | Remove-NetFirewallRule; "
              f"Unregister-ScheduledTask -TaskName {integration.literal(HELPER)} -TaskPath '\\' -Confirm:$false -ErrorAction SilentlyContinue",
-             tr("Удаление правил брандмауэра", "Removing firewall rules"))
+             tr("Убираю правила из брандмауэра Windows", "Removing the rules from Windows Firewall"))
     WANTED.unlink(missing_ok=True)
     KILL.unlink(missing_ok=True)
 
@@ -601,10 +642,87 @@ STATE = gate.ENV / "firewall-state.json"
 
 
 def kill_requested():
-    """The user asked for the system-wide kill switch (strict mode on, "No VPN, no internet" on, for all programs)."""
+    """The user asked for the kill switch for all programs."""
     import strict_gate
-    data = strict_gate.settings()
-    return bool(data.get("enabled") and data.get("kill_all") and data.get("kill_firewall"))
+    return strict_gate.kill_mode() == "all"
+
+
+PROBES = (("http://www.gstatic.com/generate_204", (204, b"")),
+          ("http://www.msftconnecttest.com/connecttest.txt", (200, b"Microsoft Connect Test")))
+
+
+def online():
+    """Does anything open through the VPN right now? Its proxy first, then the TUN adapter. Only a real answer of a
+    site counts: TUN accepts every connection itself, even when nothing behind it works. Plain http on purpose:
+    nothing private is sent, and a computer with its own certificates answers the same."""
+    from http.client import HTTPException
+    from urllib.request import ProxyHandler, build_opener
+    import updates
+    port = updates.vpn_port()
+    ways = [{"http": f"http://127.0.0.1:{port}"}] if port else []
+    if tun_up():
+        ways.append({})
+    for way in ways:
+        for address, wanted_answer in PROBES:
+            try:
+                with build_opener(ProxyHandler(way)).open(address, timeout=5) as answer:
+                    if answer.status == wanted_answer[0] and answer.read(200).strip() == wanted_answer[1]:
+                        return True
+            except (OSError, ValueError, HTTPException):
+                continue
+    return False
+
+
+def set_kill(mode, apps=None):
+    """Turn the kill switch "off", on for "all" programs or only for the chosen "apps". When the VPN worked before
+    and nothing opens through it afterwards, everything is put back: the switch never costs a working internet.
+    Returns kill_status(); raises OSError with a plain reason, then the choice is what it was."""
+    import strict_gate
+    before = strict_gate.settings()
+    keep = {name: before.get(name) for name in ("kill_firewall", "kill_mode", "kill_apps", "kill_all")}
+    if mode == "all" and not vpn_programs():
+        raise OSError(tr("Программа VPN не найдена. Без неё интернет закроется совсем. Запусти VPN и включи ещё раз.",
+                         "No VPN app found. Without it the internet would close completely. Start the VPN and try again."))
+    worked = mode == "all" and online()
+    changes = {"kill_firewall": mode != "off", "kill_all": False}
+    if mode != "off":
+        changes["kill_mode"] = mode
+    elif "kill_mode" not in before:
+        changes["kill_mode"] = "all"
+    if apps is not None:
+        changes["kill_apps"] = apps
+    strict_gate.update(**changes)
+
+    def put_back():
+        data = strict_gate.settings()
+        for name, value in keep.items():
+            data.pop(name, None) if value is None else data.update({name: value})
+        automatic.write_json(strict_gate.STATE, data)
+        automatic.write_json(KILL, kill_wanted())
+        automatic.write_json(WANTED, wanted())
+    try:
+        sync(allow_prompt=True)
+    except OSError:
+        put_back()
+        try:
+            if helper_state() == "ok":
+                sync(allow_prompt=False)
+        except OSError:
+            pass
+        raise
+    if worked:
+        for _try in range(4):
+            if online():
+                break
+            time.sleep(2)
+        else:
+            put_back()
+            sync(allow_prompt=False)
+            raise OSError(tr("С блокировкой перестал работать и сам VPN. Яйцегейт вернул всё как было. Отправь отчёт: "
+                             "«Помощь» → «Диагностика».",
+                             "With the block on, the VPN stopped working too. Yaytsegate put everything back. Send the "
+                             "report: Help → Diagnostics."))
+    return kill_status()
 
 
 def vpn_programs():
@@ -614,10 +732,15 @@ def vpn_programs():
     import clients
     found = set()
     try:
-        for item in clients.scan().values():
-            exe = getattr(item, "exe", None)
-            if not exe:
-                continue
+        detected = clients.scan()
+    except (OSError, ValueError, RuntimeError) as error:    # what was allowed before stays below
+        import diagnostics
+        diagnostics.log("firewall", f"VPN apps were not read: {error!r}")
+        detected = []
+    for exe in (getattr(item, "exe", None) for item in detected):
+        if not exe:
+            continue
+        try:
             root = Path(exe).parent
             found.add(str(Path(exe)))
             for index, path in enumerate(root.rglob("*.exe")):
@@ -625,8 +748,8 @@ def vpn_programs():
                     break
                 if len(path.relative_to(root).parts) <= 4:
                     found.add(str(path))
-    except Exception:  # detection is best effort; what was allowed before stays below
-        pass
+        except OSError:     # a folder that can't be read: the app itself is on the list already
+            continue
     try:
         before = automatic.read_json(KILL).get("allow", [])
     except (OSError, ValueError, AttributeError):
@@ -724,8 +847,12 @@ def kill_active():
 def lift_kill(allow_prompt=True):
     """Give the internet back: the system-wide block is removed and the firewall's own default restored. Used by
     every way of turning protection off, so turning Yaytsegate off never leaves the computer offline."""
-    if not kill_active():
+    import strict_gate
+    asked = strict_gate.kill_mode() != "off"
+    if not asked and not kill_active():
         return False
+    if asked:
+        strict_gate.update(kill_firewall=False)
     automatic.write_json(KILL, {"on": False, "allow": [], "lan": True})
     sync(allow_prompt=allow_prompt)
     return True

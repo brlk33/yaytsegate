@@ -149,7 +149,7 @@ SHARE_TAGS = {"youtube.com": {"si", "pp", "feature"}, "youtu.be": {"si", "featur
 DEFAULTS = {"browser_guard": False, "browser_strict": False, "windows_privacy": False,
             "block_trackers": False, "clean_links": True, "private_browser": "", "daily_browser": "", "stealth_browser": "",
             "private_options": {}, "guide_done": False, "light": False, "local_ai": False,
-            "warn_risks": True, "guide_step": 0}
+            "warn_risks": True, "guide_step": 0, "brave_new_tab": False, "place": {}, "place_salt": ""}
 
 
 def settings():
@@ -241,6 +241,19 @@ def _targets(only):
         only is None or "Firefox" in only
 
 
+def firefox_values(level):
+    """Firefox's values of a level. A made-up place needs Firefox's location service on: the place layer rules it."""
+    values = FIREFOX_LEVELS[level]
+    if level == "guard" and _place():
+        values = {name: value for name, value in values.items() if name != "geo.enabled"}
+    return values
+
+
+def _place():
+    import geo_spoof
+    return geo_spoof.firefox_prefs()
+
+
 def level_status(level, root=POLICIES, only=None):
     """{browser: True when all of this level's settings are in place}."""
     status = {}
@@ -251,7 +264,7 @@ def level_status(level, root=POLICIES, only=None):
                                             for value, (_kind, data) in values.items())
     prefs = firefox_prefs(root)
     status["Firefox"] = bool(FIREFOX_LEVELS[level] or FIREFOX_VALUES[level]) and all(isinstance(prefs.get(name), dict) and prefs[name].get("Value") == value
-                            for name, value in FIREFOX_LEVELS[level].items()) and \
+                            for name, value in firefox_values(level).items()) and \
         all(_read(root + "\\" + FIREFOX, value) == data for value, (_kind, data) in FIREFOX_VALUES[level].items())
     if not firefox:
         status.pop("Firefox")
@@ -269,7 +282,7 @@ def apply_level(level, root=POLICIES, only=None):
     if not firefox or not (FIREFOX_LEVELS[level] or FIREFOX_VALUES[level]):
         return
     prefs = firefox_prefs(root)
-    for name, value in FIREFOX_LEVELS[level].items():
+    for name, value in firefox_values(level).items():
         prefs[name] = {"Value": value, "Status": "locked"}
     with _key(root + "\\" + FIREFOX, write=True) as key:
         if prefs:
@@ -331,6 +344,50 @@ def remove_guard(root=POLICIES):
     remove_level("guard", root)
 
 
+def sync_place(root):
+    """The place sites get (geo_spoof.py): the real one is closed while a made-up one is on."""
+    import geo_spoof
+    place, guard = _place(), settings()["browser_guard"]
+    name = "DefaultGeolocationSetting"
+    for path in (root + "\\" + item for item in CHROMIUM.values()):
+        if place or guard:
+            with _key(path, write=True) as key:
+                reg.SetValueEx(key, name, 0, DWORD, 2)
+        elif _read(path, name) == 2:
+            with _key(path, write=True) as key:
+                reg.DeleteValue(key, name)
+            _drop_if_empty(path)
+    before = firefox_prefs(root)
+    prefs = dict(before)
+    closed = {"Value": False, "Status": "locked"}
+    ours = isinstance(prefs.get(geo_spoof.NETWORK), dict) and \
+        str(prefs[geo_spoof.NETWORK].get("Value", "")).startswith("data:application/json,")
+    if place:
+        # the service is not forced on: Tor Browser reads the same policies and keeps its own "off"
+        if prefs.get("geo.enabled") == closed:
+            del prefs["geo.enabled"]
+        prefs |= {key: {"Value": value, "Status": "locked"} for key, value in place.items()}
+    else:
+        if ours:
+            for key in (geo_spoof.NETWORK, geo_spoof.WINDOWS):
+                prefs.pop(key, None)
+        if guard:
+            prefs["geo.enabled"] = closed
+    if prefs != before:
+        with _key(root + "\\" + FIREFOX, write=True) as key:
+            if prefs:
+                reg.SetValueEx(key, "Preferences", 0, reg.REG_MULTI_SZ, [json.dumps(prefs, indent=1)])
+            else:
+                reg.DeleteValue(key, "Preferences")
+        _drop_if_empty(root + "\\" + FIREFOX)
+
+
+def set_place(root=POLICIES, allow_prompt=True):
+    if root == POLICIES:
+        return _routed(lambda mirror: sync_place(mirror), allow_prompt)
+    sync_place(root)
+
+
 def _routed(change, allow_prompt=True):
     """Policies are read-only without administrator rights: changes go through the helper (see policy_sync)."""
     import policy_sync
@@ -338,11 +395,17 @@ def _routed(change, allow_prompt=True):
 
 
 def set_guard(on, root=POLICIES):
-    if root == POLICIES:
-        _routed(lambda mirror: apply_level("guard", mirror) if on else remove_level("guard", mirror))
-    else:
-        apply_level("guard", root) if on else remove_level("guard", root)
+    before = settings()["browser_guard"]
     update(browser_guard=bool(on))
+
+    def change(where):
+        apply_level("guard", where) if on else remove_level("guard", where)
+        sync_place(where)
+    try:
+        _routed(change) if root == POLICIES else change(root)
+    except OSError:
+        update(browser_guard=before)
+        raise
 
 
 def set_strict(on, root=POLICIES):
@@ -373,22 +436,16 @@ def brave_startup(root=POLICIES):
     return _read(path, "RestoreOnStartup")
 
 
-def sync_brave_startup(root, data):
-    """Use the Chromium new-tab policy only while Brave has a role. Never remove a pre-existing policy."""
+def drop_brave_startup(root, data):
+    """1.18.x wrote a startup policy for Brave that a home PC ignores: take ours back (brave_start does the job)."""
+    if data.get("brave_new_tab_owned") is not True:
+        return
     path = root + "\\" + CHROMIUM["Brave"]
-    selected = "Brave" in (data["daily_browser"], data["private_browser"])
-    previous = _read(path, "RestoreOnStartup")
-    owned = data.get("brave_new_tab_owned") is True
-    if selected and previous is None:
+    if _read(path, "RestoreOnStartup") == 5:
         with _key(path, write=True) as key:
-            reg.SetValueEx(key, "RestoreOnStartup", 0, DWORD, 5)
-        update(brave_new_tab_owned=True)
-    elif owned and (not selected or previous != 5):
-        if previous == 5:
-            with _key(path, write=True) as key:
-                reg.DeleteValue(key, "RestoreOnStartup")
-            _drop_if_empty(path)
-        update(brave_new_tab_owned=False)
+            reg.DeleteValue(key, "RestoreOnStartup")
+        _drop_if_empty(path)
+    update(brave_new_tab_owned=False)
 
 
 def sync_private(root=POLICIES):
@@ -398,7 +455,7 @@ def sync_private(root=POLICIES):
         return _routed(lambda mirror: sync_private(mirror))
     import browser_roles
     data = settings()
-    sync_brave_startup(root, data)
+    drop_brave_startup(root, data)
     had_any = any(any(level_status(level, root).values()) for level in private_levels()
                   if CHROMIUM_LEVELS[level] or FIREFOX_LEVELS[level])
     name = data["private_browser"]
@@ -437,6 +494,7 @@ def reconcile(root=POLICIES, allow_prompt=False):
         return _routed(lambda mirror: reconcile(mirror), allow_prompt)
     data = settings()
     apply_level("guard", root) if data["browser_guard"] else remove_level("guard", root)
+    sync_place(root)
     apply_level("strict", root) if data["browser_strict"] else remove_level("strict", root)
     sync_private(root)
 

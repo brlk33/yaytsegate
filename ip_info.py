@@ -41,14 +41,12 @@ KINDS = {
 }
 
 KIND_EXPLAINED = {
-    "datacenter": ("Адреса дата-центров принадлежат хостингу: так выглядят VPN-серверы, облака и сайты. Сайты "
-                   "легко понимают, что пользователь пришёл не из дома.",
-                   "Data-centre addresses belong to hosting: VPN servers, clouds and sites look like this. Sites "
-                   "easily see the user is not coming from a home connection."),
-    "isp": ("Адрес домашнего или офисного провайдера. Провайдер знает, какому договору он выдан.",
-            "A home or office provider's address. The provider knows which contract it was given to."),
-    "mobile": ("Адрес мобильного оператора. Обычно им одновременно пользуется много абонентов.",
-               "A mobile operator's address. Usually many subscribers share it at once."),
+    "datacenter": ("Адрес дата-центра. Такие у серверов VPN, поэтому сайты понимают, что ты пришёл не из дома.",
+                   "A data centre address. VPN servers have these, so sites can tell you didn't come from home."),
+    "isp": ("Домашний или офисный интернет. Провайдер знает, кому выдал этот адрес.",
+            "Home or office internet. The provider knows whom it gave this address to."),
+    "mobile": ("Мобильный интернет. Обычно такой адрес один на много абонентов.",
+               "Mobile internet. Usually many subscribers share such an address."),
     "business": ("Адрес сети компании или организации.", "An address of a company or organisation network."),
     "education": ("Адрес сети учебного заведения.", "An address of an education network."),
     "government": ("Адрес государственной сети.", "An address of a government network."),
@@ -60,29 +58,23 @@ def explain_types():
     """Plain words about address types, for the help block next to the result."""
     return [
         (tr("Общий адрес", "Shared address"),
-         tr("Одним адресом пользуются многие сразу (мобильный интернет, CGNAT провайдера, VPN). Сайт видит толпу, "
-            "а не одного человека.", "Many people use one address at once (mobile internet, provider CGNAT, VPN). "
-            "A site sees a crowd, not one person.")),
+         tr("Этим адресом сразу пользуются многие. Сайт не отличит тебя от них по адресу.", "Many people use this address at once. A site can't tell you from them by the "
+                                     "address.")),
         (tr("Выделенный адрес", "Dedicated address"),
-         tr("Адрес только у тебя. Удобно для доступа к своим сервисам, но всё, что с него делается, связывается "
-            "между собой.", "The address is yours alone. Handy for reaching your own services, but everything done "
-            "from it links together.")),
+         tr("Этот адрес только у тебя. Сайты понимают, что на них заходит один и тот же человек.", "Only you have this address. Sites can tell the same person is visiting.")),
         (tr("Статический адрес", "Static address"),
-         tr("Не меняется месяцами. Сайты могут узнавать тебя по нему между визитами.",
-            "Does not change for months. Sites can recognise you by it between visits.")),
+         tr("Не меняется месяцами. По нему сайты узнают тебя, когда ты возвращаешься.",
+            "Doesn't change for months. Sites recognise you by it when you come back.")),
         (tr("Динамический адрес", "Dynamic address"),
-         tr("Провайдер меняет его время от времени. Это не анонимность: провайдер помнит, кому и когда его выдал.",
-            "The provider changes it from time to time. That is not anonymity: the provider remembers who had it "
-            "and when.")),
+         tr("Провайдер иногда меняет его, но помнит, кому и когда выдал.",
+            "The provider changes it now and then but remembers whom it gave it to and when.")),
         (tr("Адрес дата-центра", "Data-centre address"),
-         tr("Принадлежит хостингу. Типичен для VPN и серверов; некоторые сайты чаще просят такие адреса пройти "
-            "проверку.", "Belongs to hosting. Typical for VPNs and servers; some sites more often ask such "
-                         "addresses to pass a check.")),
+         tr("Адрес сервера. С такими сайты чаще просят доказать, что ты не робот.", "A server's address. Sites more often ask these to prove you aren't a robot.")),
         (tr("Важно", "Note"),
-         tr("Постоянный адрес не делает тебя анонимным, а смена адреса не прячет от сайтов, где ты вошёл в "
-            "аккаунт. По одному адресу нельзя установить личность — но провайдер по запросу может.",
-            "A fixed address does not make you anonymous, and changing it does not hide you from sites you are "
-            "signed in to. One address does not identify a person — but the provider can on request.")),
+         tr("Если ты вошёл в аккаунт, сайт узнает тебя с любого адреса. Сам адрес имени не раскрывает, но провайдер "
+            "знает, чей он.",
+            "If you're signed in, a site knows you from any address. The address itself doesn't give your name, but "
+            "the provider knows whose it is.")),
     ]
 
 
@@ -116,10 +108,8 @@ class IpReport:
     @property
     def freshness(self):
         when = time.strftime("%d.%m.%Y %H:%M", time.localtime(self.checked_at)) if self.checked_at else "?"
-        return tr(f"Сведения {self.source} на {when}. Базы адресов обновляются раз в несколько дней и могут "
-                  "ошибаться, особенно в городе.",
-                  f"Data from {self.source} as of {when}. Address databases update every few days and can be "
-                  "wrong, especially about the city.")
+        return tr(f"Источник: {self.source}, {when}. Город бывает указан неверно.",
+                  f"Source: {self.source}, {when}. The city may be wrong.")
 
 
 def local_facts(address):
@@ -131,9 +121,8 @@ def local_facts(address):
     if parsed.is_loopback:
         scope, text = "loopback", tr("Адрес этого же компьютера.", "This computer's own address.")
     elif parsed.version == 4 and parsed in ipaddress.ip_network("100.64.0.0/10"):
-        scope, text = "cgnat", tr("Общий адрес провайдера (CGNAT): за ним много абонентов, наружу виден другой "
-                                  "адрес.", "A provider's shared address (CGNAT): many subscribers behind it, "
-                                            "another address is seen outside.")
+        scope, text = "cgnat", tr("Внутренний адрес провайдера. Сайты видят другой, общий для многих абонентов.", "The provider's internal address. Sites see another one, shared by many "
+                                            "subscribers.")
     elif parsed.is_private or parsed.is_link_local:
         scope, text = "private", tr("Адрес внутри локальной сети, в интернете не виден.",
                                     "An address inside the local network, not seen on the internet.")
@@ -197,14 +186,14 @@ def _opener(port):
 
 def what_is_sent(port=None, address=None):
     """Plain words for the window, shown before the request."""
-    via = tr("через VPN — сервис увидит адрес VPN-сервера, твой останется скрыт",
-             "through the VPN — the service sees the VPN server's address, yours stays hidden") if port else \
-        tr("напрямую — сервис увидит твой настоящий адрес", "directly — the service sees your real address")
+    via = tr("через VPN, поэтому твоего адреса он не увидит",
+             "through the VPN, so it won't see your address") if port else \
+        tr("без VPN, поэтому он увидит твой настоящий адрес", "without the VPN, so it sees your real address")
     asked = tr(f" и спрошенный адрес {address}", f" and the address asked about, {address}") if address else ""
-    return tr(f"Один запрос к {SOURCE_NAME} {via}. Он получит адрес, с которого пришёл запрос{asked}, и название "
-              "программы. Ответ хранится только в памяти.",
-              f"One request to {SOURCE_NAME} {via}. It gets the address the request came from{asked} and the app's "
-              "name. The answer is kept in memory only.")
+    return tr(f"Яйцегейт спросит у {SOURCE_NAME} {via}. Сервис узнает, с какого адреса пришёл запрос{asked} и что "
+              f"это Яйцегейт. Ответ на диск не записывается.",
+              f"Yaytsegate asks {SOURCE_NAME} {via}. The service learns which address the request came from{asked} "
+              f"and that it's Yaytsegate. The answer isn't written to the disk.")
 
 
 def lookup(port=None, address=None, *, opener=None, now=None):

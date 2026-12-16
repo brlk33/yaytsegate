@@ -66,7 +66,8 @@ def settings_file(root):
 def read_settings(root):
     data = json.loads(settings_file(root).read_bytes().decode("utf-8-sig"))
     if not isinstance(data, dict):
-        raise ValueError(tr("Неизвестный формат настроек v2rayN.", "Unknown v2rayN settings format."))
+        raise ValueError(tr("Яйцегейт не понял настройки этой версии v2rayN.", "Yaytsegate didn't understand this v2rayN "
+                                                                   "version's settings."))
     return data
 
 
@@ -86,7 +87,8 @@ def with_changes(data):
     for section, key, wanted in WANTED:
         part = data.setdefault(section, {})
         if not isinstance(part, dict):
-            raise ValueError(tr("Неизвестный формат настроек v2rayN.", "Unknown v2rayN settings format."))
+            raise ValueError(tr("Яйцегейт не понял настройки этой версии v2rayN.", "Yaytsegate didn't understand this v2rayN "
+                                                                       "version's settings."))
         part[key] = wanted
     return data
 
@@ -441,7 +443,7 @@ def _protect_code():
             "'*S-1-5-32-545:(OI)(CI)RX' | Out-Null; ")
 
 
-def setup_code(exe, digest, user, ready=None, removals=(), wait=TUN_WAIT, fault=""):
+def setup_code(exe, digest, user, ready=None, removals=(), wait=TUN_WAIT, fault="", tun=True):
     """The elevated part of «Настроить» for v2rayN. ready: the prepared settings file, or None when the settings
     are right already (then v2rayN is not stopped).
 
@@ -450,7 +452,8 @@ def setup_code(exe, digest, user, ready=None, removals=(), wait=TUN_WAIT, fault=
     Windows itself, goes to one `catch`, and the way back runs after it; a step cut off (killed, power loss) is
     finished by the firewall helper or the Start menu recovery from the same file.
     The outcome is a line in RESULT: ok | rolled-back|<stage>|<what was put back> (exit 3).
-    fault: a stage name that fails on purpose (tests on a test Windows only)."""
+    fault: a stage name that fails on purpose (tests on a test Windows only).
+    tun False: only the start with Windows; v2rayN and its settings are not touched."""
     import firewall
     import integration
     import v2rayn_tun
@@ -503,11 +506,11 @@ def setup_code(exe, digest, user, ready=None, removals=(), wait=TUN_WAIT, fault=
         # TUN off programs went direct anyway, and a TUN that doesn't come up would cut the internet for a minute
         ("YgStage 'stop'; if($wasTun){ $locked=$true; " + lock + "}; YgStop; "
          "YgStage 'write'; Move-Item -LiteralPath $ready -Destination $target -Force; " if restart else "") +
-        "YgStage 'start'; Start-ScheduledTask -TaskPath '\\' -TaskName $task; "
-        "YgStage 'adapter'; "
-        f"$deadline=(Get-Date).AddSeconds({int(wait)}); "
-        "while(-not $up -and (Get-Date) -lt $deadline){ Start-Sleep -Milliseconds 500; $up=[bool]((YgOwn) -and (YgTunUp)) }; "
-        "if(-not $up){ throw 'the TUN adapter did not come up' }; Start-Sleep -Seconds 2 "
+        ("YgStage 'start'; Start-ScheduledTask -TaskPath '\\' -TaskName $task; "
+         "YgStage 'adapter'; "
+         f"$deadline=(Get-Date).AddSeconds({int(wait)}); "
+         "while(-not $up -and (Get-Date) -lt $deadline){ Start-Sleep -Milliseconds 500; $up=[bool]((YgOwn) -and (YgTunUp)) }; "
+         "if(-not $up){ throw 'the TUN adapter did not come up' }; Start-Sleep -Seconds 2 " if tun else "") +
         "} catch { $failed=[string]$_.Exception.Message; if(-not $failed){ $failed='error' } } "
         "finally { $fw='none'; if($locked){ try { " + unlock + " } catch { $fw='failed'; $failed='firewall' } } }; "
         "if($failed){ YgResult ('rollback|'+$stage); $back=YgVpnRollback $rb $task $fw; "
@@ -542,9 +545,10 @@ def fault_stage():
     return ""
 
 
-def prepare(exe, user=None):
+def prepare(exe, user=None, tun=True):
     """Everything the elevated step needs: (code, info); code is None when v2rayN is set up already (then no
-    Windows prompt). Nothing is changed here; the prepared settings file is written next to the real one."""
+    Windows prompt). Nothing is changed here; the prepared settings file is written next to the real one.
+    tun False: set up only the start with Windows; v2rayN keeps running and its settings stay as they are."""
     import firewall
     exe = Path(exe)
     root = exe.parent
@@ -552,12 +556,12 @@ def prepare(exe, user=None):
         raise SetupError("rollback", tr("Сначала заверши восстановление сети.", "Finish network recovery first."))
     try:
         data = read_settings(root)
-        needed = changes(data)
+        needed = changes(data) if tun else {}
     except (OSError, ValueError) as error:
-        raise SetupError("settings", tr("Яйцегейт не смог прочитать настройки v2rayN (guiNConfig.json): файл "
-                                        "повреждён или занят. Ничего не изменено.",
-                                        "Yaytsegate couldn't read v2rayN's settings (guiNConfig.json): the file is "
-                                        "damaged or busy. Nothing was changed.")) from error
+        raise SetupError("settings", tr("Настройки v2rayN не прочитались: файл guiNConfig.json повреждён или занят. "
+                                        "Яйцегейт ничего не поменял.",
+                                        "v2rayN's settings couldn't be read: guiNConfig.json is damaged or busy. "
+                                        "Yaytsegate changed nothing.")) from error
     digest = sha256(exe)
     _program, action = task_action(exe, digest)
     info = inspect(exe)
@@ -565,19 +569,21 @@ def prepare(exe, user=None):
     removals = other_autostarts(exe)
     info.update(digest=digest, action=action, removals=removals, ready="",
                 previous={name: old for name, (old, _new) in needed.items()})
-    if not needed and info["running"] and info["tun_up"] and info["task"] == "ok" and not removals:
+    if not tun and info["task"] == "ok" and not removals:
+        return None, info
+    if tun and not needed and info["running"] and info["tun_up"] and info["task"] == "ok" and not removals:
         return None, info   # everything is in place: no prompt, no restart, the task stays as it is
     ready = None
-    if needed or not info["tun_up"]:
+    if tun and (needed or not info["tun_up"]):
         ready = settings_file(root).with_name("guiNConfig.json.yg-tun")
         try:
             ready.write_text(json.dumps(with_changes(data), ensure_ascii=False, indent=2), encoding="utf-8")
         except (OSError, ValueError) as error:
-            raise SetupError("settings", tr("Не удалось подготовить настройки v2rayN: папка недоступна для записи. "
-                                            "Ничего не изменено.", "Couldn't prepare v2rayN's settings: the folder "
-                                            "can't be written. Nothing was changed.")) from error
+            raise SetupError("settings", tr("Windows не дала записать настройки в папку v2rayN. Яйцегейт ничего не "
+                                            "поменял.", "Windows didn't let settings be written to "
+                                                                   "v2rayN's folder. Yaytsegate changed nothing.")) from error
     info["ready"] = str(ready) if ready else ""
-    code = setup_code(exe, digest, user or firewall.current_user(), ready, removals, fault=fault_stage())
+    code = setup_code(exe, digest, user or firewall.current_user(), ready, removals, fault=fault_stage(), tun=tun)
     return code, info
 
 
@@ -652,9 +658,10 @@ def finish(exe, info, error):
         error = OSError("exit 3" if parts[0] == "rolled-back" else f"the step did not finish ({parts[0] or 'no result'})")
     if error is not None:
         if denied(error):
-            raise SetupError("denied", tr("Windows не дала разрешение. Без него TUN и автозапуск VPN не включить. "
-                                          "Ничего не изменено.", "Windows didn't give permission. Without it TUN "
-                                          "and the VPN autostart can't be turned on. Nothing was changed.")) from error
+            raise SetupError("denied", tr("Без разрешения Windows нельзя включить TUN и запуск VPN вместе с "
+                                          "компьютером. Яйцегейт ничего не поменял.", "Without Windows' permission TUN and starting the "
+                                                                 "VPN with the computer can't be turned on. "
+                                                                 "Yaytsegate changed nothing.")) from error
         stage = parts[1] if parts[0] in ("rolled-back", "rollback") and len(parts) > 1 else ""
         back = verify_back(exe, info)
         if parts[0] in ("pending", "rollback") or (parts[0] == "rolled-back" and
@@ -667,13 +674,14 @@ def finish(exe, info, error):
                              tr(", и вернуть всё как было не удалось полностью: ", ", and putting everything back "
                                 "didn't fully work: ") + ", ".join(back["differs"]) + ".", stage, back) from error
         if parts[0] == "rolled-back" and stage == "adapter":
-            raise SetupError("no-tun", tr("v2rayN запустился с TUN, но адаптер TUN не поднялся. Всё возвращено как "
-                                          "было и проверено: v2rayN работает в прежнем режиме.",
-                                          "v2rayN started with TUN, but the TUN adapter didn't come up. Everything "
-                                          "was put back and checked: v2rayN works as before."), stage, back) from error
+            raise SetupError("no-tun", tr("TUN не запустился. Яйцегейт вернул прежние настройки и проверил: v2rayN "
+                                          "работает как раньше.",
+                                          "TUN didn't start. Yaytsegate brought the old settings back and checked: "
+                                          "v2rayN works as before."), stage, back) from error
         raise SetupError("failed", tr("Настройка прервалась", "Setup stopped") +
                          (" " + stage_text(stage) if stage else "") +
-                         tr(". Всё возвращено как было и проверено.", ". Everything was put back and checked."),
+                         tr(". Яйцегейт вернул всё как было и проверил.", ". Yaytsegate put everything back and checked "
+                                                                      "it."),
                          stage, back) from error
     remember(exe, info)
 
@@ -869,17 +877,16 @@ def server_problem(root, remembered=None):
     except (OSError, ValueError, KeyError):
         return None
     if digest is None:
-        return ("gone", tr("Сервер, выбранный в v2rayN, удалён из списка. Выбери другой сервер в v2rayN.",
-                           "The server selected in v2rayN was removed from its list. Pick another server in v2rayN."))
+        return ("gone", tr("Сервера, который был выбран в v2rayN, больше нет в списке. Выбери другой.",
+                           "The server chosen in v2rayN is no longer on the list. Choose another one."))
     if selected == remembered[0] and digest != remembered[1]:
-        return ("changed", tr("Настройки последнего сервера изменились (например, после обновления подписки). "
-                              "Проверь, что выбран нужный сервер.",
-                              "The last server's settings changed (e.g. after a subscription update). Check that the "
-                              "right server is selected."))
+        return ("changed", tr("У выбранного сервера поменялись настройки. Так бывает после обновления подписки. "
+                              "Проверь, тот ли это сервер.",
+                              "The chosen server's settings changed. This happens after a subscription update. Check "
+                              "that it's the right server."))
     if selected != remembered[0]:
-        return ("other", tr("После перезапуска v2rayN выбран не тот сервер, что был до выключения. Выбери нужный "
-                            "сервер в v2rayN.", "After the restart v2rayN uses another server than before shutdown. "
-                            "Pick the right server in v2rayN."))
+        return ("other", tr("До перезапуска в v2rayN был выбран другой сервер. Выбери нужный.", "Another server was chosen in v2rayN before the restart. Choose the "
+                                                "one you need."))
     return None
 
 
@@ -967,27 +974,27 @@ def route_check(port, direct=None, through=None, probe=None, addresses=None):
     try:
         vpn = ip_address((through or (lambda: leak_check.exit_info(port).get("ip")))())
     except (OSError, ValueError, TypeError):
-        return unknown(tr("контрольный сервис не ответил через VPN.", "The service didn't answer via VPN."))
+        return unknown(tr("сайт для проверки не открылся через VPN.", "the test site didn't open through the VPN."))
 
     found = addresses if addresses is not None else service_addresses()
     ips = found["v4"] + found["v6"]
     if not ips:
-        return unknown(tr("не найден адрес для проверки.", "No test address was found."))
+        return unknown(tr("не нашёлся адрес для проверки.", "no address to check was found."))
     check = probe or route_probe
     try:
         before = check(ips)
     except (OSError, ValueError):
         before = {}
     if not before or "tun" not in before:
-        return unknown(tr("Windows не показала маршруты.", "Windows didn't show the routes."))
+        return unknown(tr("Windows не сказала, какой дорогой идёт трафик.", "Windows didn't say which way traffic goes."))
     if before["tun"] is None:
         if probe is None and tun_up():
-            return unknown(tr("адаптер активен, но Windows не подтвердила маршрут.",
-                              "an adapter is active but Windows did not confirm the route."))
+            return unknown(tr("TUN включён, но Windows не подтвердила, что трафик идёт через него.",
+                              "TUN is on, but Windows didn't confirm that traffic goes through it."))
         return "off", tr("TUN выключен.", "TUN is off."), details
     alias = before["tun"].get("alias")
     routes = before.get("routes") or {}
-    incomplete = tr("маршрут не подтверждён.", "The route isn't confirmed.")
+    incomplete = tr("непонятно, идёт ли трафик через VPN.", "it's unclear whether traffic goes through the VPN.")
     if not alias:
         return unknown(incomplete)
     targets = {}
@@ -1002,7 +1009,7 @@ def route_check(port, direct=None, through=None, probe=None, addresses=None):
         if any(routes.get(ip) and routes[ip] != alias for ip in family_ips):
             details[family] = "bypass"
             which = family.replace("v", "IPv")
-            return "bad", tr(f"Маршрут {which} проходит мимо TUN.", f"The {which} route bypasses TUN."), details
+            return "bad", tr(f"Трафик {which} идёт мимо TUN.", f"{which} traffic goes around TUN."), details
         if all(routes.get(ip) == alias for ip in family_ips):
             targets[family] = family_ips[0]
     if not targets or any(details[f] == "unchecked" and f not in targets for f in ("v4", "v6")):
@@ -1025,13 +1032,13 @@ def route_check(port, direct=None, through=None, probe=None, addresses=None):
         if current["rx"] - tun["rx"] <= 1000 or own.version != vpn.version:
             return unknown(incomplete)
         if own != vpn:
-            return "bad", tr("Адрес выхода отличается от адреса VPN.", "The exit address differs from the VPN."), details
+            return "bad", tr("Сайт увидел не тот адрес, который даёт VPN.", "The site saw an address other than the VPN's."), details
         details[family] = "tun"
         before = after
 
     tested = ", ".join(f.replace("v", "IPv") for f in targets)
-    return "ok", tr(f"Проверочный запрос прошёл через TUN ({tested}). DNS не проверялся.",
-                    f"Test traffic used TUN ({tested}). DNS was not tested."), details
+    return "ok", tr(f"Трафик идёт через TUN, проверено: {tested}. DNS не проверялся.",
+                    f"Traffic goes through TUN, checked: {tested}. DNS wasn't checked."), details
 
 
 def status(exe, now=None):
@@ -1048,8 +1055,10 @@ def status(exe, now=None):
     result = {"running": running, "tun": tun_up(), "mark": mark.get("state", ""), "server": None,
               "leftover": leftover(), "pending": PENDING.exists()}
     if mark.get("state") == "changed":
-        result["problem"] = ("changed", tr("v2rayN обновился или изменился. Подтверди его запуск с TUN ещё раз.",
-                                           "v2rayN was updated or changed. Confirm starting it with TUN once more."))
+        result["problem"] = ("changed", tr("Файл v2rayN поменялся, скорее всего после обновления. Разреши ещё раз "
+                                           "запускать его с TUN.",
+                                           "The v2rayN file changed, most likely after an update. Allow it to start "
+                                           "with TUN again."))
     try:   # TUN turned off in v2rayN on purpose is the person's choice, not a failure
         result["tun_wanted"] = bool(value(read_settings(Path(exe).parent), "TunModeItem", "EnableTun"))
     except (OSError, ValueError):
@@ -1057,9 +1066,9 @@ def status(exe, now=None):
     if mark.get("state") == "changed":
         pass
     elif running and result["tun_wanted"] and not result["tun"] and now - float(mark.get("at") or 0) > TUN_WAIT:
-        result["problem"] = ("no-tun", tr("v2rayN работает, но адаптер TUN не поднялся. Программы без прокси сейчас "
-                                          "без VPN.", "v2rayN runs, but the TUN adapter is down. Programs without the "
-                                          "proxy have no VPN now."))
+        result["problem"] = ("no-tun", tr("v2rayN работает, а TUN не запустился. Игры, консоль и другие программы "
+                                          "без прокси сейчас выходят мимо VPN.", "v2rayN runs, but TUN didn't start. Games, the console and "
+                                                      "other programs without a proxy now go around the VPN."))
     if running:
         result["server"] = server_problem(Path(exe).parent, saved.get("server"))
         if result["server"] and result["server"][0] in ("other", "changed"):
@@ -1072,8 +1081,8 @@ def status(exe, now=None):
     return result
 
 
-DOWN_TEXT = ("Последний выбранный сервер не отвечает. Выбери другой сервер в v2rayN.",
-             "The last selected server doesn't answer. Pick another server in v2rayN.")
+DOWN_TEXT = ("Сервер не отвечает. Выбери в v2rayN другой.",
+             "The server doesn't answer. Choose another one in v2rayN.")
 WATCH = {"told": set(), "down_checked": 0.0}
 DOWN_RECHECK = 60
 

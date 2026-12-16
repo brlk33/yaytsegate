@@ -117,11 +117,13 @@ def create(folder, passphrase, *, work=file_crypto.DEFAULT_WORK):
     """Make a new vault in an empty (or missing) folder and return it unlocked."""
     folder = Path(folder)
     if folder.exists() and any(folder.iterdir()):
-        raise file_crypto.CryptoError(tr("Для нового хранилища нужна пустая папка.", "A new vault needs an empty "
-                                         "folder."))
+        raise file_crypto.CryptoError(tr("Выбери для хранилища пустую папку.", "Choose an empty folder for the "
+                                                                                     "vault."))
     if not passphrase or len(passphrase) < 8:
-        raise file_crypto.CryptoError(tr("Пароль хранилища — не короче 8 символов. Лучше фраза из нескольких слов.",
-                                         "The vault passphrase must be at least 8 characters; a few words are better."))
+        raise file_crypto.CryptoError(tr("Пароль должен быть от 8 знаков. Фразу из нескольких слов запомнить проще, "
+                                         "а подобрать сложнее.",
+                                         "The password needs at least 8 characters. A phrase of several words is "
+                                         "easier to remember and harder to guess."))
     (folder / OBJECTS).mkdir(parents=True, exist_ok=True)
     identity = file_crypto.new_identity()
     _write_key(folder, identity, passphrase, work)
@@ -183,7 +185,7 @@ class Vault:
 
     def _need(self):
         if self.locked:
-            raise Locked(tr("Хранилище заблокировано — введи пароль.", "The vault is locked — enter the passphrase."))
+            raise Locked(tr("Хранилище закрыто. Введи пароль.", "The vault is closed. Enter the password."))
         self.touch()
 
     # ---------------------------------------------------------------- index
@@ -294,8 +296,8 @@ class Vault:
     def change_passphrase(self, new_passphrase, *, work=file_crypto.DEFAULT_WORK):
         self._need()
         if not new_passphrase or len(new_passphrase) < 8:
-            raise file_crypto.CryptoError(tr("Пароль хранилища — не короче 8 символов.",
-                                             "The vault passphrase must be at least 8 characters."))
+            raise file_crypto.CryptoError(tr("Пароль должен быть от 8 знаков.",
+                                             "The password needs at least 8 characters."))
         _write_key(self.folder, self._identity, new_passphrase, work)
 
     # ---------------------------------------------------------------- checks
@@ -336,17 +338,14 @@ class Vault:
 
 def limits_text():
     return tr(
-        "Пароль хранилища нигде не сохраняется: если его забыть, файлы не восстановить никак.\n"
-        "Пока хранилище открыто, и после того как файл извлечён, его может прочитать любая программа, "
-        "запущенная от твоего имени. Хранилище закрывается само при бездействии и при блокировке Windows.\n"
-        "Оригиналы после добавления остаются на месте. Удаляй их, только когда Яйцегейт проверил, что копия "
-        "открывается.\nЧтобы не потерять всё вместе с диском, копируй папку хранилища целиком на другой "
-        "носитель — она уже зашифрована.",
-        "The vault passphrase is stored nowhere: forget it and the files cannot be recovered.\n"
-        "While the vault is open, and once a file is extracted, any program running as you can read it. The vault "
-        "locks itself when idle and when Windows is locked.\n"
-        "Originals stay in place after adding. Delete them only after Yaytsegate has checked the copy opens.\n"
-        "To survive a disk failure copy the whole vault folder to another drive — it is already encrypted.")
+        "Запомни пароль: без него файлы не вернуть никому.\nПока хранилище открыто, файлы в нём может прочитать "
+        "любая твоя программа. Оно закроется само, когда ты отойдёшь от компьютера.\nОригиналы останутся на месте. "
+        "Удаляй их, когда проверишь, что файл из хранилища открывается.\nДелай копию папки хранилища на другом "
+        "диске. Она зашифрована, и прочитать её не смогут.",
+        "Remember the password: no one can bring the files back without it.\nWhile the vault is open, any program of "
+        "yours can read the files in it. It closes by itself when you step away.\nThe originals stay in place. "
+        "Delete them once you've checked that the file opens from the vault.\nKeep a copy of the vault's folder on "
+        "another disk. It's encrypted and can't be read.")
 
 
 __all__ = ["Entry", "Locked", "Vault", "create", "unlock", "is_vault", "safe_name", "limits_text", "DEFAULT_IDLE"]

@@ -16,10 +16,10 @@ from i18n import tr
 from privacy_audit import ATTENTION, CHECKED, PROBLEM
 
 HIGH, MEDIUM, LOW = "high", "medium", "low"
-NOTE = tr("Проверка идёт только по самой ссылке, без её открытия. Если признаков нет, это не гарантия: новые "
-          "поддельные сайты выглядят обычно. Вводи пароли только на сайтах, которые открыл сам.",
-          "Only the link itself is examined; it is not opened. No signs is not a guarantee: new fake sites look "
-          "ordinary. Enter passwords only on sites you opened yourself.")
+NOTE = tr("Яйцегейт смотрит на саму ссылку и не открывает её. Новую подделку он может не узнать. Пароли вводи только "
+          "на сайтах, которые открыл сам.",
+          "Yaytsegate looks at the link itself and doesn't open it. It may not recognise a new fake. Enter passwords "
+          "only on sites you opened yourself.")
 
 BRANDS = {
     "google": ("google.com", "google.ru", "googleapis.com", "googleusercontent.com", "googlevideo.com"),
@@ -221,8 +221,8 @@ def check_url(text):
     scheme = scheme_match.group(1).lower() if scheme_match else ""
     if scheme in CODE_SCHEMES:
         return LinkReport(scheme + ":•••", signals=[Signal("scheme", HIGH, tr(
-            f"Ссылка «{scheme}:» не открывает сайт, а запускает код или открывает файл на компьютере.",
-            f"A “{scheme}:” link does not open a site; it runs code or opens a file on the computer."))])
+            f"Это не сайт. Ссылка «{scheme}:» запустит код или откроет файл на компьютере.",
+            f"This isn't a site. A “{scheme}:” link runs code or opens a file on the computer."))])
     if not raw.lower().startswith(("http://", "https://")) and "://" not in raw:
         raw = "http://" + raw if not scheme or "." in scheme else raw
         implied = True
@@ -233,8 +233,10 @@ def check_url(text):
         host = (parts.hostname or "").rstrip(".")
         port = parts.port
     except ValueError:
-        return LinkReport("•••", signals=[Signal("broken", MEDIUM, tr("Ссылка составлена неправильно.",
-                                                                    "The link is malformed."))])
+        return LinkReport("•••", signals=[Signal("broken", MEDIUM, tr("Это не похоже на ссылку. Проверь, всё ли "
+                                                                      "скопировалось.",
+                                                                    "This doesn't look like a link. Check that you "
+                                                                    "copied all of it."))])
     if parts.scheme not in ("http", "https"):
         return LinkReport(masked(raw), host, signals=[Signal("scheme", LOW, tr(
             f"Ссылка открывает не сайт, а программу ({parts.scheme}:).",
@@ -287,10 +289,8 @@ def check_url(text):
                 break
         brand_signals(readable, report.site, signals)
         if host in SHORTENERS or report.site in SHORTENERS:
-            signals.append(Signal("shortener", LOW, tr("Короткая ссылка скрывает, куда она ведёт. Яйцегейт не "
-                                                       "открывает её, чтобы узнать.",
-                                                       "A short link hides where it goes. Yaytsegate does not open "
-                                                       "it to find out.")))
+            signals.append(Signal("shortener", LOW, tr("Короткая ссылка: куда она ведёт, не видно.",
+                                                       "A short link: you can't see where it leads.")))
         tld = labels[-1].lower()
         if tld in FILE_TLDS:
             signals.append(Signal("file_tld", MEDIUM, tr(f"Окончание «.{tld}» выглядит как имя файла, но это сайт.",
@@ -300,14 +300,14 @@ def check_url(text):
             signals.append(Signal("tld", LOW, tr(f"Окончание «.{tld}» часто используют однодневные сайты.",
                                                  f"The “.{tld}” ending is often used by throwaway sites.")))
         if len(labels) >= 5:
-            signals.append(Signal("deep", LOW, tr("Очень длинное имя из многих частей — настоящий сайт в нём только в "
-                                                  f"конце: {report.site}.", "A very long name of many parts — the real "
-                                                                            f"site is only at the end: {report.site}.")))
+            signals.append(Signal("deep", LOW, tr(f"Адрес очень длинный. Настоящий сайт указан в самом конце: "
+                                                  f"{report.site}.", f"The address is very long. The real "
+                                                                            f"site is at the very end: {report.site}.")))
     if port and port not in (80, 443, 8080, 8443):
         signals.append(Signal("port", LOW, tr(f"Необычный порт {port}.", f"An unusual port {port}.")))
     if parts.scheme == "http" and not implied and address is None:
-        signals.append(Signal("http", LOW, tr("Соединение без шифрования (http): данные можно подсмотреть по пути.",
-                                              "No encryption (http): data can be read on the way.")))
+        signals.append(Signal("http", LOW, tr("Сайт без HTTPS: всё, что введёшь, могут прочитать по дороге.",
+                                              "The site has no HTTPS: whatever you type can be read on the way.")))
     for key, value in parse_qsl(parts.query, keep_blank_values=True):
         value = unquote(value)
         if key.lower() in REDIRECT_KEYS and re.match(r"^(https?:)?//", value, re.I):
@@ -319,10 +319,10 @@ def check_url(text):
                 signals.append(Signal("redirect", MEDIUM, tr(f"Ссылка переадресует на другой сайт: {target}.",
                                                              f"The link redirects to another site: {target}.")))
         if SECRET_KEYS.match(key):
-            signals.append(Signal("secret", LOW, tr(f"В ссылке есть секретный параметр «{key}». Не пересылай её "
-                                                    "другим: по ней могут войти от твоего имени.",
-                                                    f"The link carries a secret parameter “{key}”. Do not forward it: "
-                                                    "it may let others act as you.")))
+            signals.append(Signal("secret", LOW, tr(f"Не пересылай эту ссылку: в ней ключ «{key}», по которому могут "
+                                                    f"войти от твоего имени.",
+                                                    f"Don't forward this link: it has the “{key}” key that lets "
+                                                    f"others sign in as you.")))
     unique = {}
     for signal in signals:
         unique.setdefault(signal.code, signal)

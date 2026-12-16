@@ -237,11 +237,10 @@ class Overview(QWidget):
         actions.addStretch()
         words.addLayout(actions)
         self.explain = wrapped(tr(
-            "Что видят сайты: страна VPN, часовой пояс, WebRTC, IPv6, DNS и консольные программы. Затем Windows и "
-            "программы: телеметрия, автозагрузка, разрешения, сеть. Всё на этом компьютере; ничего не меняется "
-            "без твоего нажатия.",
-            "What sites see: VPN country, time zone, WebRTC, IPv6, DNS and console programs. Then Windows and apps: "
-            "telemetry, autostart, permissions, network. All on this computer; nothing changes until you press."),
+            "Проверка покажет, какой адрес и страну видят сайты и что отправляют Windows и программы. Она ничего не "
+            "меняет и не отправляет.",
+            "The check shows which address and country sites see and what Windows and programs send. It changes and "
+            "sends nothing."),
             "desc")
         self.explain.hide()
         words.addWidget(self.explain)
@@ -369,18 +368,18 @@ class Overview(QWidget):
         self.show_stats({})
         if total and good == total:
             self.headline.setText(tr("Ты под защитой", "You're protected"))
-            self.sub.setText(tr("Всё важное включено. Можно спокойно пользоваться интернетом.",
-                                "Everything important is on. Enjoy the internet."))
+            self.sub.setText(tr("Всё важное включено.",
+                                "Everything important is on."))
             self.badge.set_state("on", tr("Защита работает", "Protection is on"))
         elif good >= total - 2:
             self.headline.setText(tr("Почти под защитой", "Almost protected"))
-            self.sub.setText(tr(f"Осталось включить: {total - good}. Кнопки — в списке «Защита» ниже.",
-                                f"Left to turn on: {total - good}. The buttons are in “Protection” below."))
+            self.sub.setText(tr(f"Осталось включить: {total - good}. Список ниже.",
+                                f"Left to turn on: {total - good}. See the list below."))
             self.badge.set_state("warn", tr("Можно лучше", "Could be better"))
         else:
             self.headline.setText(tr("Защиту стоит включить", "Protection is mostly off"))
-            self.sub.setText(tr(f"Включено {good} из {total}. Каждая защита включается одной кнопкой.",
-                                f"{good} of {total} on. Each protection turns on with one button."))
+            self.sub.setText(tr(f"Включено {good} из {total}. Остальное включается одной кнопкой.",
+                                f"{good} of {total} on. The rest turns on with one button."))
             self.badge.set_state("off", tr("Защита почти выключена", "Protection is mostly off"))
         self.update_egg()
 
@@ -412,7 +411,8 @@ class Overview(QWidget):
                                                                      f"checked · keeping data about you: {apps[1]}"))
         else:
             self.tiles["apps"].show_value(tr("Не проверены", "Not checked"),
-                                          caption=tr("поиск по кнопке, около минуты", "on request, about a minute"),
+                                          caption=tr("ещё не искали, займёт около минуты", "not looked for yet, takes "
+                                                                                      "about a minute"),
                                           tone="text2")
         improve = self.stats.get("improve")
         if improve is None:
@@ -428,8 +428,8 @@ class Overview(QWidget):
                                                           "known after checking apps"), tone="text2")
         else:
             self.tiles["space"].show_value(number=space, fmt=size_text,
-                                           caption=tr("кэш и временные файлы, без потери данных",
-                                                      "cache and temporary files, no data lost"))
+                                           caption=tr("кэш и временные файлы",
+                                                      "cache and temporary files"))
 
     def show_privacy(self, summary):
         """The last privacy audit: the Windows tile and one recommendation row when something matters."""
@@ -499,8 +499,8 @@ class Overview(QWidget):
                 text.addWidget(wrapped(note, "desc"))
             line.addLayout(text, 1)
             if rest and rest[0] == "dns" and v2rayn_dns.waiting():
-                text.addWidget(wrapped(tr(f"Выбран {v2rayn_dns.waiting()}: пропишется при следующем запуске Windows.",
-                                          f"{v2rayn_dns.waiting()} chosen: written at the next Windows start."), "desc"))
+                text.addWidget(wrapped(tr(f"{v2rayn_dns.waiting()} заработает после перезагрузки компьютера.",
+                                          f"{v2rayn_dns.waiting()} starts working after you restart the computer."), "desc"))
             elif rest and rest[0] == "dns":
                 button = QPushButton(tr("Поставить надёжный DNS", "Set a trusted DNS"))
                 button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -517,21 +517,22 @@ def offer_dialog(window, items, snoozed):
     from interface import Switch
     from widgets import set_row, show_dialog
     reasons = {
-        "vpn_start": tr("VPN сам включится после перезагрузки — не забудешь.",
-                        "The VPN starts by itself after a restart, so you won't forget."),
-        "setup": tr("Яйцегейт будет следить за защитой в фоне. Windows один раз спросит разрешение администратора: "
-                    "оно нужно для брандмауэра.",
-                    "Yaytsegate watches over protection in the background. Windows asks for administrator "
-                    "permission once: the firewall needs it."),
-        "strict": tr("Если VPN отключится, сайты из правил не откроются с настоящего адреса.",
-                     "If the VPN drops, rule sites won't open from your real address."),
-        "firewall": tr("Программы из правил не смогут обойти VPN.", "Rule apps can't bypass the VPN."),
-        "guard": tr("Браузеры не выдадут настоящий адрес и место.", "Browsers won't give away your real address and place."),
-        "private": tr("Отдельный браузер для того, что не должно связываться с тобой.",
-                      "A separate browser for what mustn't be tied to you."),
-        "trackers": tr("Реклама и счётчики не узнают, где ты бываешь.", "Ads and counters won't learn where you go."),
-        "windows": tr("Windows перестанет выдавать рекламный ID и список языков.",
-                      "Windows stops giving out its advertising ID and language list."),
+        "vpn_start": tr("Включишь компьютер — VPN уже работает.",
+                        "Turn on the computer and the VPN is already working."),
+        "setup": tr("Яйцегейт будет работать, когда окно закрыто. Windows один раз спросит разрешение настроить "
+                    "брандмауэр.",
+                    "Yaytsegate works while the window is closed. Windows asks once for permission to set up the "
+                    "firewall."),
+        "strict": tr("Если VPN отключится, сайты из списка не узнают твой настоящий адрес.",
+                     "If the VPN drops, sites on the list won't learn your real address."),
+        "firewall": tr("Программы из списка не пройдут мимо VPN.", "Programs on the list can't go around the VPN."),
+        "guard": tr("Браузер не скажет сайтам, где ты и какой у тебя адрес.", "The browser won't tell sites where you are or "
+                                                                    "your address."),
+        "private": tr("Отдельный браузер для того, что не хочешь связывать со своим именем.",
+                      "A separate browser for things you don't want linked to your name."),
+        "trackers": tr("Реклама не узнает, какие сайты ты открываешь.", "Ads won't learn which sites you open."),
+        "windows": tr("Windows перестанет отдавать программам рекламный номер, а сайтам список языков.",
+                      "Windows stops giving programs the advertising ID and sites the language list."),
     }
     wanted = [item for item in items if item.important and item.state != "on" and item.fix
               and item.key in reasons and item.key not in snoozed]
@@ -550,9 +551,10 @@ def offer_dialog(window, items, snoozed):
     from ui.components import EggArt
     picture = EggArt("worried", px(64))
     column.insertWidget(0, picture, 0, Qt.AlignmentFlag.AlignLeft)
-    choice = show_dialog(window, tr("Защита", "Protection"), tr("Давай защитим тебя лучше", "Let's protect you better"),
-                         tr("Отмеченное включится сразу. Всё можно выключить на странице «Интернет» → «Защита».",
-                            "Ticked items turn on now. Anything can be turned off on the Overview tab."),
+    choice = show_dialog(window, tr("Защита", "Protection"), tr("Что ещё можно включить", "What else you can turn "
+                                                                                            "on"),
+                         tr("Отмеченное включится сразу. Выключить можно в разделе «Защита».",
+                            "Ticked items turn on at once. You can turn them off in Protection."),
                          extra=holder, actions=(("cancel", tr("Позже", "Later")), ("yes", tr("Включить", "Turn on"))),
                          default="yes")
     if choice != "yes":

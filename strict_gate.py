@@ -80,6 +80,38 @@ def enabled():
     return settings().get("enabled") is True
 
 
+def kill_mode(data=None):
+    """The kill switch: "off", "all" (only the VPN app reaches the internet) or "apps" (only the chosen programs are
+    held). It is its own switch. Settings from before 1.19 have no kill_mode: there it took three switches."""
+    data = settings() if data is None else data
+    if not data.get("kill_firewall"):
+        return "off"
+    if "kill_mode" in data:
+        return "apps" if data["kill_mode"] == "apps" else "all"
+    return "all" if data.get("enabled") and data.get("kill_all") else "off"
+
+
+def kill_apps(data=None):
+    """[{"name", "exe"}] the person chose for the kill switch, whether it is on or not."""
+    items = (settings() if data is None else data).get("kill_apps")
+    return [item for item in items if isinstance(item, dict) and isinstance(item.get("exe"), str)
+            and isinstance(item.get("name"), str)] if isinstance(items, list) else []
+
+
+def no_direct(data=None):
+    """Nothing may go out around the VPN while it is down."""
+    data = settings() if data is None else data
+    return bool(data.get("kill_all")) or kill_mode(data) == "all"
+
+
+def held(exe, data=None):
+    """This program is on the kill switch's own list and the list is in force."""
+    import os
+    data = settings() if data is None else data
+    return bool(exe) and kill_mode(data) == "apps" and any(
+        os.path.normcase(item["exe"]) == os.path.normcase(str(exe)) for item in kill_apps(data))
+
+
 def upstream_hint():
     data = settings()
     if data.get("enabled") and data.get("claimed") and isinstance(data.get("upstream"), int):
@@ -236,8 +268,10 @@ class Policy:
         if not private or same_program(private, exe):
             return None
         # A proxy connection is not evidence that the user opened a tab.
-        return Decision("block", tr(f"Яйцегейт не пустил: «{rule.name}» открывается только в {Path(private).stem}.",
-                                    f"Yaytsegate stopped this: “{rule.name}” opens only in {Path(private).stem}."), rule)
+        return Decision("block", tr(f"«{rule.name}» открывается только в {Path(private).stem}. Так выбрано в "
+                                    f"карточке сайта.",
+                                    f"“{rule.name}” opens only in {Path(private).stem}. That's set in the site's "
+                                    f"card."), rule)
 
     def profile(self, rule):
         import global_mode
@@ -251,6 +285,13 @@ class Policy:
         return True
 
     def decide(self, host, exe=None):
+        decision = self.choose(host, exe)
+        if decision.action == "direct" and exe and held(exe) and not self.upstream():
+            return Decision("block", tr("VPN не работает, а этой программе без него выход закрыт.",
+                                        "The VPN is down and this program may not go online without it."))
+        return decision
+
+    def choose(self, host, exe=None):
         name = Path(exe).name.casefold() if exe else ""
         if name and name in self.cached("bypass", 5.0, lambda: set(self.bypass())):
             return Decision("direct")
@@ -262,20 +303,21 @@ class Policy:
         if rule is None and self.cached("trackers", 3.0, trackers_blocked):
             import privacy_guard
             if privacy_guard.is_tracker(host):
-                return Decision("block", tr("Трекер заблокирован.", "Tracker blocked."), tracker=True)
+                return Decision("block", tr("Это адрес рекламы или слежки. Яйцегейт его закрыл.", "This is an ad or tracking address. Yaytsegate closed it."), tracker=True)
         if rule is not None and getattr(rule, "route", "vpn") == "direct":
             return Decision("direct", rule=rule)
         upstream = self.upstream()
         if rule is None:
             if upstream:
                 return Decision("vpn")
-            if settings().get("kill_all"):
-                return Decision("block", tr("VPN выключен, а интернет без VPN запрещён.",
-                                            "The VPN is off and traffic without it is blocked."))
+            if no_direct():
+                return Decision("block", tr("VPN не работает, а kill switch закрывает интернет без него. Запусти VPN.",
+                                            "The VPN is down, and the kill switch closes the internet without it. "
+                                            "Start the VPN."))
             return Decision("direct")
         if not upstream:
-            return Decision("block", tr(f"«{rule.name}» открывается только через VPN, а он сейчас выключен.",
-                                        f"“{rule.name}” works only through the VPN, which is off."), rule)
+            return Decision("block", tr(f"«{rule.name}» открывается только через VPN, а он не работает. Запусти VPN.",
+                                        f"“{rule.name}” opens only through the VPN, and it's down. Start the VPN."), rule)
         refusal = self.risky(rule, host, name)
         if refusal:
             return refusal
@@ -287,14 +329,11 @@ class Policy:
         # v2rayN's shared server is never switched for a rule: that cut every other program's connections.
         # The rule stays, its traffic is held (never direct) and the limit is shown.
         return Decision("block", tr(
-            f"Для «{rule.name}» нужен другой сервер, а v2rayN сейчас на общем. Трафик правила задержан; "
-            "переключи v2rayN сам или выбери в правиле другой сервер.",
-            f"“{rule.name}” needs another server and v2rayN is on the shared one. Its traffic is held; "
-            "switch v2rayN yourself or choose another server in the rule."), rule)
+            f"Для «{rule.name}» выбран другой сервер. Переключи сервер в v2rayN или выбери в карточке сайта тот, "
+            f"который работает сейчас.",
+            f"“{rule.name}” is set to another server. Switch the server in v2rayN, or choose the current one in the "
+            f"site's card."), rule)
 
-NOTICES = []
-NOTICE_LOCK = threading.Lock()
-_LAST_NOTICE = {}
 
 
 def same_program(wanted, running):
@@ -307,24 +346,6 @@ def same_program(wanted, running):
     shared = {"program files", "program files (x86)", "programs", "local", "roaming", "appdata", "users", "windows"}
     return (folder.count(os.sep) >= 2 and os.path.basename(folder) not in shared
             and b.startswith(folder + os.sep))
-
-
-def notice(host, rule, browser):
-    """Remember a refused private-only site for the tray, at most once a minute per site."""
-    now = time.monotonic()
-    if now - _LAST_NOTICE.get(rule.id, -999) < 60:
-        return
-    _LAST_NOTICE[rule.id] = now
-    with NOTICE_LOCK:
-        NOTICES.append({"host": host, "name": rule.name, "browser": browser, "url": rule.target})
-        del NOTICES[:-5]
-
-
-def take_notices():
-    with NOTICE_LOCK:
-        items = list(NOTICES)
-        NOTICES.clear()
-    return items
 
 
 def warn_enabled():
@@ -578,8 +599,9 @@ class Keeper:
                 self.write(1, ours, override)
                 state = update(claimed=True)
         self.gate.drop_unsatisfied()
-        self.issue = tr(f"Системный прокси занят программой {self.yielded}. Усиленная защита ждёт.",
-                        f"{self.yielded} holds the system proxy. Enhanced protection is waiting.") if self.yielded else ""
+        self.issue = tr(f"Усиленная защита не работает: прокси Windows занял {self.yielded}. Закрой эту программу.",
+                        f"Enhanced protection isn't working: {self.yielded} took the Windows proxy. Close that "
+                        f"program.") if self.yielded else ""
 
     def holder(self, port):
         """Name of a neighbouring tool that owns the proxy port and should be left alone."""

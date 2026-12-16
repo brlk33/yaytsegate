@@ -154,35 +154,34 @@ def items(results, *, kill_on=False, tun_on=None):
     for result in results:
         if result.state == "vpn":
             rows.append(("ok", tr(f"{result.tool}: через VPN", f"{result.tool}: through the VPN"),
-                         tr(f"Адрес {result.address} — это VPN.", f"Address {result.address} is the VPN."), None))
+                         tr(f"Сайты видят адрес VPN: {result.address}.", f"Sites see the VPN's address: {result.address}."), None))
         elif result.state == "leak":
             rows.append(("bad", tr(f"{result.tool}: мимо VPN", f"{result.tool}: around the VPN"), tr(
-                f"Выходит в интернет со своим адресом {result.address}, не через VPN.",
-                f"Goes online with its own address {result.address}, not through the VPN."), "strict"))
+                f"Сайты видят твой настоящий адрес: {result.address}.",
+                f"Sites see your real address: {result.address}."), "strict"))
         elif result.state == "offline":
             rows.append(("ok" if kill_on else "warn", tr(f"{result.tool}: нет соединения", f"{result.tool}: no connection"),
-                         tr("Мимо VPN не выходит — это и делает блокировка «Для всех программ».",
-                            "It does not get out around the VPN: that is what “For all programs” does.") if kill_on else
-                         tr("Соединиться не удалось: нет сети или программа не умеет работать через прокси.",
-                            "Could not connect: no network, or the program cannot use a proxy."), None))
+                         tr("Так и должно быть: kill switch не пускает её мимо VPN.",
+                            "That's how it should be: the kill switch doesn't let it around the VPN.") if kill_on else
+                         tr("Программа не вышла в интернет. Либо нет сети, либо она не умеет работать с прокси.",
+                            "The program didn't go online. Either there's no network or it can't use a proxy."), None))
         elif result.state == "proxy-only" and not result.note and tun_on:
             rows.append(("ok", tr("Git: через VPN", "Git: through the VPN"),
-                         tr("Включён режим TUN: Git идёт через VPN вместе со всеми программами.",
-                            "TUN mode is on: Git goes through the VPN like every program."), None))
+                         tr("TUN включён, поэтому Git идёт через VPN, как и все программы.",
+                            "TUN is on, so Git goes through the VPN like every program."), None))
         elif result.state == "proxy-only":
             rows.append(("ok" if result.note or kill_on else "warn", tr("Git: настройки", "Git: settings"),
                          tr(f"Ходит через прокси {result.note}.", f"Goes through the proxy {result.note}.") if result.note else
-                         tr("Прокси не задан: Git ходит напрямую, мимо VPN.",
-                            "No proxy set: Git goes direct, around the VPN."), None if result.note or kill_on else "git"))
+                         tr("В настройках Git нет прокси, поэтому он идёт мимо VPN.",
+                            "Git has no proxy set, so it goes around the VPN."), None if result.note or kill_on else "git"))
         elif result.state == "error":
             rows.append(("warn", tr(f"{result.tool}: не проверено", f"{result.tool}: not checked"), result.note, None))
     return rows
 
 
 EXPLAIN = tr(
-    "Каждая консольная программа (curl, PowerShell, Python, Node.js, WSL) сама спросит у сервиса api.ipify.org свой "
-    "адрес — так, как она обычно выходит в интернет. Сервис увидит только адрес, с которого пришёл запрос (при утечке — "
-    "настоящий), и название программы. Адреса показываются частично и нигде не сохраняются.",
-    "Each console program (curl, PowerShell, Python, Node.js, WSL) asks api.ipify.org for its address the way it "
-    "normally goes online. The service sees only the address the request came from (the real one if it leaks) and "
-    "the program's name. Addresses are shown partly and are not stored anywhere.")
+    "curl, PowerShell, Python, Node.js и WSL по очереди спросят у сайта api.ipify.org, с какого адреса они пришли. "
+    "Если программа идёт мимо VPN, сайт увидит твой настоящий адрес. Яйцегейт покажет адрес не полностью и не "
+    "сохранит.",
+    "curl, PowerShell, Python, Node.js and WSL in turn ask api.ipify.org which address they came from. If a program "
+    "goes around the VPN, the site sees your real address. Yaytsegate shows the address in part and doesn't store it.")

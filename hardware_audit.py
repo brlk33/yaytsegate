@@ -28,11 +28,11 @@ from privacy_audit import HKCU, HKLM
 DEVICE, MODEL, INSTALL, APP, PROFILE, SYSTEM = "device", "model", "install", "app", "profile", "system"
 CATEGORIES = {
     DEVICE: ("Номер отдельного устройства", "Number of one physical device",
-             "Записан в саму деталь. Одинаковых почти нет, переустановка Windows его не меняет.",
-             "Written into the part itself. Almost never repeats; reinstalling Windows does not change it."),
+             "Записан в саму деталь. Не меняется, даже если переустановить Windows.",
+             "Written into the part itself. Doesn't change even if you reinstall Windows."),
     MODEL: ("Модель", "Model",
-            "Общая для всех компьютеров или деталей этой модели. Сужает круг, но не указывает на один компьютер.",
-            "Shared by every computer or part of this model. Narrows the circle but does not point to one PC."),
+            "Одинакова у всех компьютеров этой модели. По ней одной тебя не узнать.",
+            "The same on every computer of this model. It alone can't identify you."),
     INSTALL: ("Установка Windows", "Windows installation",
               "Создаётся при установке Windows. Меняется после переустановки.",
               "Created when Windows is installed. Changes after a reinstall."),
@@ -41,8 +41,8 @@ CATEGORIES = {
     PROFILE: ("Профиль пользователя", "User profile", "Относится к учётной записи на этом компьютере.",
               "Belongs to the account on this computer."),
     SYSTEM: ("Общая характеристика системы", "General system characteristic",
-             "Одинакова у множества людей (версия Windows, язык, пояс). Важна в сочетании с другими.",
-             "Shared by many people (Windows version, language, zone). Matters in combination with others."),
+             "Такая же у многих людей. Узнать тебя можно только вместе с другими сведениями.",
+             "Many people have the same. It identifies you only together with other details."),
 }
 
 # who reads it
@@ -56,9 +56,9 @@ LEVELS = {APP_LEVEL: ("Обычная программа (без прав адм
 YES, NO, KNOWN_YES, KNOWN_NO, UNKNOWN = "yes", "no", "known-yes", "known-no", "unknown"
 READABLE = {YES: ("Проверено: читается", "Checked: readable"),
             NO: ("Проверено: не читается", "Checked: not readable"),
-            KNOWN_YES: ("Читается (по устройству Windows, здесь не проверялось)",
-                        "Readable (how Windows works, not tried here)"),
-            KNOWN_NO: ("Не читается (по устройству Windows и браузеров)", "Not readable (how Windows and browsers work)"),
+            KNOWN_YES: ("Должна видеть, но Яйцегейт это не проверял",
+                        "Should see it, but Yaytsegate didn't check"),
+            KNOWN_NO: ("Не видит", "Doesn't see it"),
             UNKNOWN: ("Не проверено", "Not checked")}
 
 PLACEHOLDERS = re.compile(r"^(to be filled.*|default string|system serial number|none|n/?a|not specified|"
@@ -310,9 +310,8 @@ def wmi_identifier(key, label, values, elevated, probe_ok, note=""):
         present = bool(filled)
         state = YES if values else NO
     if probe_ok and values and not filled:
-        note = (note + " " if note else "") + tr("Производитель оставил заглушку вместо номера — уникальным он не "
-                                                 "является.", "The maker left a placeholder instead of a number — it "
-                                                              "is not unique.")
+        note = (note + " " if note else "") + tr("Производитель не вписал сюда номер. По этой строке тебя не узнать.", "The manufacturer didn't put a number here. This line "
+                                                              "can't identify you.")
     # a native program uses the same WMI / storage queries as the console tools
     return Identifier(key, label, DEVICE, [shown(value) for value in filled], present,
                       readable_map(state, state, KNOWN_NO), note.strip())
@@ -337,10 +336,10 @@ def identifiers(raw, elevated, probe_ok):
     items.append(Identifier("mac", ("Адрес сетевой карты (MAC)", "Network card address (MAC)"), DEVICE,
                             [mac[:8] + "-••-••-••" for mac in macs[:4]], bool(macs),
                             readable_map(state, state, KNOWN_NO),
-                            tr("В локальной сети его видят соседние устройства и роутер, сайтам он не передаётся. "
-                               "Для Wi-Fi Windows умеет выдавать случайный адрес.",
-                               "Devices and the router on the local network see it; sites do not get it. "
-                               "For Wi-Fi Windows can use a random address.")))
+                            tr("Его видят роутер и устройства в той же сети, а сайты нет. Для Wi-Fi можно включить "
+                               "случайный адрес в настройках Windows.",
+                               "The router and devices on the same network see it, sites don't. For Wi-Fi you can "
+                               "turn on a random address in Windows settings.")))
 
     monitors = edid_serials()
     wmi_monitors = [item.get("serial") for item in audit_common.as_list(raw.get("monitors"))]
@@ -370,10 +369,9 @@ def identifiers(raw, elevated, probe_ok):
     state = UNKNOWN if elevated else (YES if guid else NO)
     items.append(Identifier("machine_guid", ("Номер установки Windows (MachineGuid)", "Windows install id (MachineGuid)"),
                             INSTALL, [mask(guid, 4)] if guid else [], bool(guid), readable_map(state, state, KNOWN_NO),
-                            tr("Многие программы используют его как «номер компьютера», хотя он относится к установке "
-                               "Windows, а не к оборудованию.",
-                               "Many programs use it as a “computer number”, though it belongs to the Windows install, "
-                               "not the hardware.")))
+                            tr("По нему программы часто узнают компьютер. Если переустановить Windows, номер "
+                               "поменяется.",
+                               "Programs often recognise the computer by it. Reinstalling Windows changes the number.")))
     installed = privacy_audit.REG.read(HKLM, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "InstallDate")
     product_id = registry_text(HKLM, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "ProductId")
     state = UNKNOWN if elevated else (YES if installed or product_id else NO)

@@ -70,12 +70,12 @@ class Damaged(CryptoError):
 
 
 def _not_age():
-    return NotAge(tr("Это не зашифрованный файл формата age.", "This is not an age-encrypted file."))
+    return NotAge(tr("Этот файл не зашифрован или зашифрован не в Яйцегейте.", "This file isn't encrypted, or not by Yaytsegate."))
 
 
 def _damaged(detail=""):
-    return Damaged(tr("Файл повреждён или изменён после шифрования.", "The file is damaged or was changed after "
-                      "encryption.") + (f" ({detail})" if detail else ""))
+    return Damaged(tr("Файл повреждён. Попроси прислать его ещё раз.", "The file is damaged. Ask for it to be sent "
+                                                                      "again.") + (f" ({detail})" if detail else ""))
 
 
 # ------------------------------------------------------------------ Bech32 (BIP 173), used for age keys
@@ -277,7 +277,7 @@ def _unwrap(key, body):
 
 def _scrypt(passphrase, salt, work):
     if not passphrase:
-        raise CryptoError(tr("Пустая парольная фраза не защищает файл.", "An empty passphrase does not protect a file."))
+        raise CryptoError(tr("Введи пароль.", "Enter a password."))
     secret = passphrase.encode("utf-8") if isinstance(passphrase, str) else bytes(passphrase)
     return Scrypt(salt=SCRYPT_LABEL + salt, length=32, n=1 << work, r=8, p=1).derive(secret)
 
@@ -418,8 +418,8 @@ def encrypt_stream(source, sink, *, recipients=(), passphrase=None, work=DEFAULT
     """Read plaintext from `source`, write an age file to `sink`. Exactly one of recipients / passphrase."""
     recipients = [check_recipient(item) for item in recipients]
     if bool(recipients) == bool(passphrase):
-        raise CryptoError(tr("Нужна либо парольная фраза, либо ключи получателей.",
-                             "Give either a passphrase or recipients' keys."))
+        raise CryptoError(tr("Выбери пароль или ключ получателя.",
+                             "Choose a password or the recipient's key."))
     file_key = secrets.token_bytes(16)
     stanzas = []
     if passphrase:
@@ -429,8 +429,10 @@ def encrypt_stream(source, sink, *, recipients=(), passphrase=None, work=DEFAULT
         stanzas.append(_stanza(b"scrypt", [_b64(salt), str(work).encode()], _wrap(_scrypt(passphrase, salt, work),
                                                                                        file_key)))
     if len({r.startswith("age1pq1") for r in recipients}) > 1:
-        raise CryptoError(tr("Используй ключи одного типа. Старый ключ ослабит защиту.",
-                             "Use one key type. A legacy key would weaken protection."))
+        raise CryptoError(tr("Среди ключей есть старый, с ним файл проще взломать. Попроси у всех новые ключи, они "
+                             "начинаются с age1pq1.",
+                             "One of the keys is old and makes the file easier to break. Ask everyone for new keys, "
+                             "they start with age1pq1."))
     for recipient in dict.fromkeys(recipients):
         hrp, public = bech32_decode(recipient)
         if hrp == PQ_RECIPIENT:
@@ -467,11 +469,10 @@ def _file_key(stanzas, identities, passphrase, max_work):
         if len(salt) != 16:
             raise _damaged("scrypt")
         if not passphrase:
-            raise WrongKey(tr("Файл закрыт парольной фразой — введи её.", "The file is locked with a passphrase — "
-                              "enter it."))
+            raise WrongKey(tr("Файл закрыт паролем. Введи его.", "The file has a password. Enter it."))
         if work > max_work:
-            raise CryptoError(tr("Параметры пароля в файле слишком тяжёлые — такой файл не открываем.",
-                                 "The file asks for too much work to check the passphrase — not opening it."))
+            raise CryptoError(tr("Чтобы открыть этот файл, нужно слишком много памяти. Возможно, он повреждён.",
+                                 "Opening this file needs too much memory. It may be damaged."))
         file_key = _unwrap(_scrypt(passphrase, salt, work), body)
         if file_key is None:
             raise WrongKey(tr("Парольная фраза не подходит.", "Wrong passphrase."))
@@ -520,7 +521,9 @@ def _file_key(stanzas, identities, passphrase, max_work):
                 return file_key
     if passphrase and not keys:
         raise WrongKey(tr("Файл закрыт ключом, а не паролем.", "The file is locked with a key, not a passphrase."))
-    raise WrongKey(tr("Ни один из твоих ключей не подходит к этому файлу.", "None of your keys opens this file."))
+    raise WrongKey(tr("Файл зашифрован для другого ключа. Если у тебя есть копия старого ключа, восстанови его.", "The file is encrypted for another key. "
+                                                                            "If you have a copy of an old key, "
+                                                                            "restore it."))
 
 
 def decrypt_stream(source, sink, *, identities=(), passphrase=None, max_work=MAX_WORK):
@@ -663,26 +666,15 @@ def instructions(passphrase):
     """Plain words for the person who sends the file: how the recipient opens it and how to share the secret."""
     if passphrase:
         return tr(
-            "Файл зашифрован в формате age паролем. Получателю нужна программа age (age-encryption.org) или "
-            "Яйцегейт: «age -d файл.age > файл» и ввести пароль.\n"
-            "Пароль не отправляй тем же путём, что и файл: если письмо или чат прочитают, прочитают и пароль. "
-            "Скажи его голосом, при встрече или через другой мессенджер.\n"
-            "Обычный сайт или облако не сможет показать или обработать зашифрованный файл — шифруй только то, что "
-            "будет открывать человек.",
-            "The file is encrypted in the age format with a passphrase. The recipient needs the age tool "
-            "(age-encryption.org) or Yaytsegate: “age -d file.age > file” and enter the passphrase.\n"
-            "Do not send the passphrase the same way as the file: whoever reads that email or chat reads it too. "
-            "Say it by voice, in person or over a different messenger.\n"
-            "An ordinary website or cloud cannot show or process an encrypted file — encrypt only what a person will "
-            "open.")
+            "Готово. Открыть файл можно в Яйцегейте или в программе age (age-encryption.org): «age -d файл.age > "
+            "файл».\nПароль скажи голосом или отправь в другом мессенджере: если прочитают переписку, узнают и его.",
+            "Done. The file opens in Yaytsegate or in the age program (age-encryption.org): “age -d file.age > "
+            "file”.\nTell the password by voice or send it in another messenger: whoever reads this chat would learn "
+            "it too.")
     return tr(
-        "Файл зашифрован в формате age для ключа получателя (age1…). Открыть его сможет только владелец "
-        "закрытого ключа: «age -d -i ключ.txt файл.age > файл».\n"
-        "Пароль передавать не нужно. Сверь публичный ключ с получателем по другому каналу, чтобы не зашифровать "
-        "для чужого ключа.\n"
-        "Обычный сайт или облако не сможет показать или обработать зашифрованный файл.",
-        "The file is encrypted in the age format for the recipient's key (age1…). Only the holder of the private key "
-        "can open it: “age -d -i key.txt file.age > file”.\n"
-        "No password needs to be shared. Check the public key with the recipient over another channel so you do not "
-        "encrypt for someone else's key.\n"
-        "An ordinary website or cloud cannot show or process an encrypted file.")
+        "Готово. Файл откроет только получатель, пароль ему не нужен. Подойдёт Яйцегейт или программа age: «age -d "
+        "-i ключ.txt файл.age > файл».\nСверь с ним открытый ключ голосом или в другом мессенджере. Если ключ "
+        "подменили, файл прочитает чужой.",
+        "Done. Only the recipient can open the file and needs no password. Yaytsegate or the age program will do: "
+        "“age -d -i key.txt file.age > file”.\nCompare the public key with them by voice or in another messenger. If "
+        "the key was swapped, a stranger reads the file.")

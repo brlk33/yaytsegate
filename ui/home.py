@@ -5,7 +5,7 @@ The widgets only show what the window tells them; the window decides the state (
 """
 import time
 
-from PySide6.QtCore import QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout,
                                QWidget)
@@ -19,6 +19,9 @@ from ui.egg import Egg
 def soft(widget, rise=4):
     """Text under the egg appears from 4 px below (240 ms)."""
     motion.fade_in(widget, duration=240)
+
+
+EGG = (116, 145)         # the egg on Home; smaller while the steps are listed
 
 
 class LinkRow(QFrame):
@@ -241,7 +244,7 @@ class Hero(QFrame):
         column = QVBoxLayout(self)
         column.setContentsMargins(px(32), px(28), px(32), px(26))
         column.setSpacing(px(6))
-        self.egg = Egg("plain", px(176), px(220))
+        self.egg = Egg("plain", px(EGG[0]), px(EGG[1]))
         column.addWidget(self.egg, 0, Qt.AlignmentFlag.AlignHCenter)
         column.addSpacing(px(8))
         self.title = QLabel(objectName="heroTitle")
@@ -286,6 +289,10 @@ class Hero(QFrame):
         self.shown = None
         self.progress_value = 0.0
 
+    def minimumSizeHint(self):
+        """The measured widths of the texts follow the card, they don't hold it open in a narrow window."""
+        return QSize(px(264), super().minimumSizeHint().height())
+
     def show_state(self, state, title, text, actions=(), when="", busy_text=""):
         """actions: [(key, caption, kind)] — one main action; kind big / secondary."""
         key = (state, title, text, tuple(actions), busy_text)
@@ -305,6 +312,7 @@ class Hero(QFrame):
         while self.buttons.count() > 2:
             item = self.buttons.takeAt(1)
             if item.widget():
+                item.widget().hide()         # gone now, not when the event loop gets to deleting it
                 item.widget().deleteLater()
         for index, (action_key, caption, kind) in enumerate(actions):
             button = QPushButton(busy_text or caption, objectName="big" if kind == "big" else "")
@@ -338,7 +346,7 @@ class Hero(QFrame):
 
     def show_steps(self, steps, progress=None):
         # Leave room for all eight checks above the scroll edge on a standard window.
-        self.egg.setFixedSize(px(72 if steps else 176), px(90 if steps else 220))
+        self.egg.setFixedSize(px(72 if steps else EGG[0]), px(90 if steps else EGG[1]))
         self.steps.setVisible(bool(steps))
         if steps:
             self.steps.show_steps(steps)

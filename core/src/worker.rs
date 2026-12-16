@@ -79,7 +79,7 @@ impl Worker {
 
     /// One pass. `front` is the pid of the window that just came to the front, if any.
     pub fn step(&mut self, front: Option<u32>) {
-        let strict_prefix = if self.english() { "Strict mode: " } else { "Строгий режим: " };
+        let strict_prefix = if self.english() { "Enhanced protection isn't working: " } else { "Усиленная защита не работает: " };
         if let Some(keeper) = &mut self.keeper {
             if let Err(error) = keeper.tick() {
                 self.issue = format!("{strict_prefix}{error}");
@@ -171,9 +171,9 @@ impl Worker {
             return Ok(());
         }
         Err(if crate::policy::english(&self.data) {
-            "its server can't run on its own here (needs strict mode and a supported server); v2rayN is not switched".into()
+            "another server is needed. The server in v2rayN is unchanged".into()
         } else {
-            "его сервер нельзя запустить отдельно (нужен строгий режим и поддерживаемый сервер); v2rayN не переключается".into()
+            "нужен другой сервер. Сервер в v2rayN остался прежним".into()
         })
     }
 

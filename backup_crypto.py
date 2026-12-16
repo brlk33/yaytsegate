@@ -102,10 +102,10 @@ def recovery_identities(key_file, passphrase):
 
 def kind_text(portable):
     if portable:
-        return tr("Переносимая копия: откроется и на другом компьютере — с файлом ключа восстановления и его паролем.",
-                  "Portable copy: opens on another computer too — with the recovery key file and its passphrase.")
-    return tr("Копия привязана к этой учётной записи Windows. После переустановки Windows она не откроется.",
-              "This copy is tied to this Windows account. It will not open after Windows is reinstalled.")
+        return tr("Эта копия откроется и на другом компьютере. Понадобятся файл ключа и пароль от него.",
+                  "This copy opens on another computer too. You need the key file and its password.")
+    return tr("Эта копия открывается только здесь. Переустановишь Windows — она пропадёт.",
+              "This copy opens only here. Reinstall Windows and it's lost.")
 
 
 # ------------------------------------------------------------------ files
@@ -132,10 +132,10 @@ def _identities(keyring, extra):
     except file_crypto.CryptoError:
         pass
     if not found:
-        raise file_crypto.WrongKey(tr("Нет ключа для этой копии: она сделана для другой учётной записи Windows. "
-                                      "Нужен файл ключа восстановления.",
-                                      "No key for this backup: it was made for another Windows account. The recovery "
-                                      "key file is needed."))
+        raise file_crypto.WrongKey(tr("Эту копию сделали на другом компьютере или под другим именем в Windows. Чтобы "
+                                      "открыть её, нужен файл ключа.",
+                                      "This copy was made on another computer or under another Windows name. You "
+                                      "need the key file to open it."))
     return found
 
 
@@ -175,8 +175,9 @@ def protect(archive, *, keyring=None, settings_path=None):
         with open(encrypted, "rb") as stream:
             file_crypto.decrypt_stream(stream, check, identities=keyring.identities(PURPOSE))
         if check.hasher.hexdigest() != _sha256(archive):
-            raise file_crypto.Damaged(tr("Зашифрованная копия не совпала с исходной.",
-                                         "The encrypted copy does not match the original."))
+            raise file_crypto.Damaged(tr("Копия получилась с ошибкой, поэтому Яйцегейт остановился. Твои данные на "
+                                         "месте.",
+                                         "The copy had an error, so Yaytsegate stopped. Your data is in place."))
     except BaseException:
         encrypted.unlink(missing_ok=True)
         meta.unlink(missing_ok=True)

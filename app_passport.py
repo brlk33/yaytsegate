@@ -50,7 +50,7 @@ class Fact:
 
 
 def mask(text, keep=2):
-    """guest -> gu***; short values are hidden completely."""
+    """webja -> we***; short values are hidden completely."""
     text = str(text)
     if len(text) <= keep + 1:
         return "•" * len(text)
@@ -213,13 +213,13 @@ def scan(folders, facts=None, cancel=None, progress=None):
 def summary(facts):
     found = [fact for fact in facts if fact.state == FOUND]
     if not found:
-        return tr("Конкретных данных об этом компьютере в файлах программы не найдено.",
-                  "No concrete facts about this computer were found in the app's files.")
+        return tr("Сведений об этом компьютере в файлах программы не нашлось.",
+                  "Nothing about this computer was found in the program's files.")
     names = ", ".join(fact.title[:1].lower() + fact.title[1:] for fact in found)
     return tr(f"В файлах программы записано: {names}.", f"The app's files contain: {names}.")
 
 
-NOTE = tr("Найденное значит «записано на диске», а не «отправлено». Содержимое трафика Яйцегейт не читает, поэтому "
-          "передачу он никогда не утверждает. Значения показаны частично и нигде не сохраняются.",
-          "Found means “written on disk”, not “sent”. Yaytsegate does not read traffic contents, so it never claims "
-          "a transfer. Values are shown partly and not stored anywhere.")
+NOTE = tr("Эти сведения записаны на диске. Отправляла ли их программа, Яйцегейт не знает: он не читает, что она "
+          "передаёт. Значения здесь показаны не полностью.",
+          "These details are written on the disk. Yaytsegate doesn't know whether the program sent them: it doesn't "
+          "read what the program transmits. The values are shown in part.")

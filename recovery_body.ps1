@@ -104,7 +104,8 @@ function WriteIntent($killOn) {
 function Protected {
     $vpn = VpnProcesses
     $s = YgRead $P.strict
-    $wantKill = [bool]($s -and $s.enabled -eq $true -and $s.kill_all -eq $true -and $s.kill_firewall -eq $true)
+    # its own switch since 1.19; settings saved before that needed three of them
+    $wantKill = [bool]($s -and $s.kill_firewall -eq $true -and (($s.kill_mode -eq 'all') -or ((-not $s.kill_mode) -and $s.enabled -eq $true -and $s.kill_all -eq $true)))
     if ($vpn.Count) {
         # let the VPN that runs now out (its path may have changed since the block was set)
         $paths = @($vpn | ForEach-Object { $_.Path } | Where-Object { $_ })

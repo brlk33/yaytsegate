@@ -71,7 +71,7 @@ class HardwareAudit(unittest.TestCase):
         items = self.by_key(hw.run())
         self.assertFalse(items["board"].present)
         self.assertFalse(items["bios"].present)
-        self.assertIn("заглушк", items["board"].note.lower() + items["board"].note)
+        self.assertIn("не вписал", items["board"].note.lower() + items["board"].note)
         self.assertTrue(items["uuid"].present)
 
     def test_categories_and_readability(self):

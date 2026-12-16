@@ -116,7 +116,7 @@ def security(auth, cipher=""):
 SECURITY_TEXT = {
     "open": ("открытая сеть без пароля", "an open network without a password"),
     "owe": ("открытая сеть с шифрованием (Enhanced Open)", "an open network with encryption (Enhanced Open)"),
-    "wep": ("устаревшая защита WEP — взламывается за минуты", "outdated WEP — broken in minutes"),
+    "wep": ("старая защита WEP, её взламывают за минуты", "old WEP protection, broken in minutes"),
     "wpa": ("устаревшая защита WPA", "outdated WPA protection"),
     "wpa2": ("защита WPA2", "WPA2 protection"),
     "wpa3": ("защита WPA3", "WPA3 protection"),
@@ -134,17 +134,17 @@ def check_wifi(runner=subprocess.run):
     lowered = text.casefold()
     if "location" in lowered or "расположени" in lowered or "местоположени" in lowered:
         return Check("lan.wifi", "wifi", UNCHECKED, tr("Wi-Fi не проверен", "Wi-Fi not checked"),
-                     tr("Windows показывает сведения о Wi-Fi только программам с доступом к местоположению. "
-                        "Включать его ради этой проверки не обязательно: тип защиты виден и в «Параметры» → "
-                        "«Сеть и Интернет» → «Wi-Fi» → свойства сети.",
-                        "Windows shows Wi-Fi details only to apps with location access. You do not need to turn it "
-                        "on for this: the security type is also in Settings → Network & internet → Wi-Fi → network "
+                     tr("Windows показывает сведения о Wi-Fi только программам, которым доступно твоё место. "
+                        "Включать его ради этого не нужно. Посмотри сам: «Параметры» → «Сеть и Интернет» → «Wi-Fi» → "
+                        "свойства сети.",
+                        "Windows shows Wi-Fi details only to programs that can see your location. You don't need to "
+                        "turn it on for this. Look yourself: Settings → Network & internet → Wi-Fi → network "
                         "properties."), method)
     networks = parse_wlan(text)
     if not networks:
         if "wlansvc" in lowered or "служба" in lowered:
-            detail = tr("Служба беспроводной сети не запущена: Wi-Fi не используется.",
-                        "The wireless service is not running: Wi-Fi is not used.")
+            detail = tr("Wi-Fi на компьютере выключен.",
+                        "Wi-Fi is off on this computer.")
         else:
             detail = tr("Компьютер сейчас не подключён к Wi-Fi.", "The computer is not on Wi-Fi now.")
         return Check("lan.wifi", "wifi", CLEAR, tr("Подключения к Wi-Fi нет", "No Wi-Fi connection"), detail, method,
@@ -157,22 +157,21 @@ def check_wifi(runner=subprocess.run):
                 "cipher": network["cipher"]}
         if kind in ("open", "wep", "wpa"):
             state = FOUND
-            detail = tr("Соседи по сети могут видеть незашифрованный трафик и пытаться подключиться к компьютеру. "
-                        "Держи VPN включённым, профиль сети — «Общедоступная», общий доступ — выключенным.",
-                        "Others on the network can see unencrypted traffic and try to reach the computer. Keep the "
-                        "VPN on, the network profile Public and sharing off.") if kind == "open" else \
-                tr("Пароль от такой сети подбирается быстро. Если это твой роутер — включи в нём WPA2 или WPA3.",
-                   "The password of such a network is quickly cracked. If it is your router, switch it to WPA2 or "
-                   "WPA3.")
+            detail = tr("Кто угодно рядом может подсматривать за сайтами без HTTPS и пробовать подключиться к "
+                        "компьютеру. Не выключай VPN, а в настройках сети выбери «Общедоступная».",
+                        "Anyone nearby can watch sites without HTTPS and try to connect to the computer. Keep the "
+                        "VPN on and choose “Public” in the network's settings.") if kind == "open" else \
+                tr("Пароль от такой сети быстро подберут. Если роутер твой, включи в нём WPA2 или WPA3.",
+                   "The password of such a network is guessed quickly. If the router is yours, turn on WPA2 or WPA3 "
+                   "in it.")
         elif kind == "unknown":
             state = UNCHECKED
-            detail = tr(f"netsh ответил «{network['auth']}» — такой тип не известен этой проверке.",
-                        f"netsh said “{network['auth']}” — this check does not know the type.")
+            detail = tr(f"Windows назвала защиту «{network['auth']}». Яйцегейт такой не знает.",
+                        f"Windows calls the protection “{network['auth']}”. Yaytsegate doesn't know it.")
         else:
             state = CLEAR
-            detail = tr("Трафик до роутера зашифрован. Владелец сети и роутер по-прежнему видят, куда ты ходишь "
-                        "без VPN.", "Traffic to the router is encrypted. The network owner and the router still "
-                                    "see where you go without the VPN.")
+            detail = tr("Соседи не увидят, что ты делаешь. Владелец сети увидит сайты, которые ты открываешь без VPN.", "Neighbours won't see what you do. The network's owner sees sites you open "
+                                    "without the VPN.")
             if kind == "owe":
                 detail += tr(" Пароля нет: подключиться может любой.", " There is no password: anyone can join.")
         checks.append(Check("lan.wifi", "wifi", state, title, detail, method, data=data))
@@ -204,10 +203,10 @@ def check_saved(runner=subprocess.run):
                      ", ".join(names), method, data={"count": len(names)})
     return Check("lan.saved_wifi", "wifi", POSSIBLE,
                  tr(f"Сохранённых Wi-Fi сетей: {len(names)}", f"Saved Wi-Fi networks: {len(names)}"),
-                 tr("Windows сама подключается к знакомым сетям — сеть с таким же именем в кафе или аэропорту "
-                    "может этим воспользоваться. Старые сети лучше забыть.",
-                    "Windows joins known networks by itself — a network with the same name in a café or airport "
-                    "can use that. Forget old networks."), method,
+                 tr("Windows сама подключается к знакомым сетям. Мошенник может назвать свою сеть так же и дождаться "
+                    "тебя. Забудь сети, которыми не пользуешься.",
+                    "Windows connects to known networks itself. A fraudster can give their network the same name and "
+                    "wait for you. Forget the networks you don't use."), method,
                  advice=tr("«Параметры» → «Сеть и Интернет» → «Wi-Fi» → «Управление известными сетями» → «Забыть».",
                            "Settings → Network & internet → Wi-Fi → Manage known networks → Forget."),
                  data={"count": len(names), "names": names})
@@ -244,22 +243,22 @@ def check_profiles(profiles=None, wifi=None, runner=subprocess.run):
         if category == "private" and name in open_wifi:
             checks.append(Check("lan.profile", "lan", FOUND,
                                 tr(f"Открытая сеть {where} отмечена как частная", f"Open network {where} is marked private"),
-                                tr("В частной сети компьютер виден другим, доступны общие папки. Для открытой сети "
-                                   "нужна «Общедоступная».", "On a private network the computer is visible to others "
-                                   "and shares are reachable. An open network should be Public."), method,
+                                tr("Сейчас все в этой сети видят твой компьютер и общие папки. Выбери "
+                                   "«Общедоступная».", "Everyone on this network now sees your computer and "
+                                                             "shared folders. Choose “Public”."), method,
                                 advice=advice, data=dict(item, profile=category)))
         elif category == "private":
             checks.append(Check("lan.profile", "lan", POSSIBLE, tr(f"Сеть {where}: частная", f"Network {where}: private"),
-                                tr("Компьютер виден другим устройствам этой сети. Это нормально дома; в чужой сети "
-                                   "(кафе, гостиница, работа) выбери «Общедоступная».",
-                                   "The computer is visible to other devices here. Fine at home; on someone else's "
-                                   "network (café, hotel, work) choose Public."), method, advice=advice,
+                                tr("Другие устройства в сети видят компьютер. Дома это нормально. В кафе, гостинице "
+                                   "и на работе выбери «Общедоступная».",
+                                   "Other devices on the network see the computer. That's fine at home. In a café, "
+                                   "hotel or at work choose “Public”."), method, advice=advice,
                                 data=dict(item, profile=category)))
         elif category in ("public", "domain"):
             text = tr("общедоступная", "public") if category == "public" else tr("сеть организации", "domain network")
             checks.append(Check("lan.profile", "lan", CLEAR, tr(f"Сеть {where}: {text}", f"Network {where}: {text}"),
-                                tr("Компьютер скрыт от других устройств сети, брандмауэр строже.",
-                                   "The computer is hidden from other devices, the firewall is stricter.")
+                                tr("Другие устройства в сети не видят компьютер.",
+                                   "Other devices on the network don't see the computer.")
                                 if category == "public" else
                                 tr("Правила сети задаёт администратор организации.",
                                    "The organisation's administrator sets the rules."), method,
@@ -280,8 +279,8 @@ def _registry():
 
 def check_rdp(registry=None, listening=None):
     reg, hklm = registry or _registry()
-    method = tr("Прочитаны параметры удалённого рабочего стола в реестре и список слушающих портов.",
-                "Read the remote desktop registry settings and the listening ports.")
+    method = tr("Яйцегейт посмотрел настройки удалённого рабочего стола в Windows.",
+                "Yaytsegate looked at Windows' remote desktop settings.")
     deny = reg.read(hklm, RDP_KEY, "fDenyTSConnections")
     if deny is None:
         return Check("lan.rdp", "lan", UNCHECKED, tr("Удалённый рабочий стол не проверен", "Remote desktop not checked"),
@@ -346,10 +345,10 @@ def sockets():
 
 
 def check_ports(found=...):
-    method = tr("Прочитана таблица соединений Windows: какие порты открыты для других устройств и кто к ним "
-                "подключён. Снаружи ничего не сканировалось; дойдёт ли подключение, решает брандмауэр.",
-                "Read Windows' connection table: which ports are open to other devices and who is connected. "
-                "Nothing was scanned from outside; the firewall decides whether a connection gets in.")
+    method = tr("Яйцегейт спросил у Windows, какие порты открыты и кто к ним подключён. Попасть внутрь через них "
+                "может помешать брандмауэр, это не проверялось.",
+                "Yaytsegate asked Windows which ports are open and who is connected to them. The firewall may keep "
+                "others out; that wasn't checked.")
     found = sockets() if found is ... else found
     if found is None:
         return Check("lan.ports", "lan", UNCHECKED, tr("Открытые порты не проверены", "Open ports not checked"),
@@ -368,9 +367,8 @@ def check_ports(found=...):
                      tr(f"Открыто для сети портов: {len({p for p, _a, _n in listening})}",
                         f"Ports open to the network: {len({p for p, _a, _n in listening})}"),
                      "; ".join(lines) + ".", method,
-                     advice=tr("В профиле «Общедоступная» брандмауэр Windows закрывает их для входящих. Ненужные "
-                               "службы лучше выключить.", "With the Public profile Windows Firewall closes them for "
-                               "incoming traffic. Turn off services you do not need."), data=data)
+                     advice=tr("Если выбрать для сети «Общедоступная», брандмауэр закроет их для чужих.", "If you choose “Public” for the network, the firewall "
+                                                          "closes them to others."), data=data)
     return Check("lan.ports", "lan", CLEAR,
                  tr("Опасных открытых портов нет", "No risky open ports") if listening else
                  tr("Порты для сети не открыты", "No ports open to the network"),
@@ -386,8 +384,9 @@ def ports_listening(found):
 
 def check_shares(registry=None):
     reg, hklm = registry or _registry()
-    method = tr("Прочитан список общих папок Windows (без скрытых административных).",
-                "Read Windows' shared folders (without the hidden admin shares).")
+    method = tr("Яйцегейт посмотрел, какие папки открыты для сети. Служебные папки Windows он не показывает.",
+                "Yaytsegate looked at which folders are open to the network. It doesn't show Windows' own service "
+                "folders.")
     values = reg.values(hklm, SHARES)
     shares = []
     for name, (_kind, value) in sorted(values.items()):

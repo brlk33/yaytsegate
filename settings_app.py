@@ -24,10 +24,10 @@ if __name__ == "__main__" and sys.argv[1:] == ["--background"]:
 import shiboken6
 
 from PySide6.QtCore import QEasingCurve, QEvent, QFileInfo, QPoint, QLockFile, QPropertyAnimation, QSize, QThread, QTimer, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QKeySequence, QPalette, QShortcut
+from PySide6.QtGui import QColor, QCursor, QFont, QFontDatabase, QIcon, QKeySequence, QPalette, QShortcut
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QFileDialog, QPlainTextEdit, QFileIconProvider, QFrame, QGridLayout, QHBoxLayout,
+    QApplication, QBoxLayout, QCheckBox, QFileDialog, QPlainTextEdit, QFileIconProvider, QFrame, QGridLayout, QHBoxLayout,
     QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QProgressBar, QPushButton, QScrollArea, QSizePolicy,
     QSystemTrayIcon, QVBoxLayout, QWidget,
@@ -124,8 +124,8 @@ class PrivacyWorker(QThread):
         except ValueError as error:
             finished.emit([], str(error))
         except (OSError, RuntimeError, subprocess.SubprocessError):
-            finished.emit([], tr("Очистка прервалась. Запустите её повторно после закрытия приложений.",
-                                 "Cleanup stopped. Close the apps and try again."))
+            finished.emit([], tr("Очистка прервалась. Закрой приложения и запусти её снова.",
+                                 "The cleanup was interrupted. Close the apps and run it again."))
         else:
             finished.emit(report, "")
         finally:
@@ -353,18 +353,62 @@ class Picker(QPushButton):
         search.setFocus()
 
 
-# Яйцегейт 2 (docs/design/v2/HANDOFF.md): three places. Settings has nine groups; a place inside it is "group" or
-# "group/page". The older names stay for the code that opens a place (guide, privacy center, fixes).
-NAV = (("home", "Главная", "Home", "home"), ("sites", "Сайты и приложения", "Sites and apps", "tab"),
-       ("settings", "Настройки", "Settings", "sliders"))
-HOME_PAGE, SITES_PAGE, SETTINGS_PAGE = range(3)
+# One sidebar holds every section, as in macOS settings. Home, Sites and Servers are pages of their own (numbers);
+# the rest are settings sections (ui.settings_area.GROUPS): "group" or "group/page". The older names stay for the
+# code that opens a place (guide, privacy center, fixes).
+HOME_PAGE, SITES_PAGE, SETTINGS_PAGE, SERVERS_PAGE = range(4)      # SETTINGS_PAGE holds all the settings sections
+NAV = (((HOME_PAGE, "Главная", "Home", "home", "home"), (SITES_PAGE, "Сайты и приложения", "Sites and apps", "tab", "sites"),
+        (SERVERS_PAGE, "Серверы", "Servers", "server", "servers")),
+       ("conn", "protect", "check", "browsers"), ("mydata", "windows"), ("history", "app", "help"))
+
+
+def sections():
+    """The sidebar's groups: [[(place, title, symbol, tile colour)]]."""
+    from ui.settings_area import GROUPS
+    from ui.tokens import NAV_TILES
+    groups = {key: (key, tr(*words), symbol, color) for key, words, symbol, color in GROUPS}
+    return [[groups[item] if isinstance(item, str) else (item[0], tr(item[1], item[2]), item[3], NAV_TILES[item[4]])
+             for item in part] for part in NAV]
+
+
 SUMMARY_PAGE, RULES_PAGE = HOME_PAGE, SITES_PAGE
-INTERNET_PAGE, SERVERS_PAGE, PROTECTION_PAGE = "conn", "conn/servers", "protect"
+INTERNET_PAGE, PROTECTION_PAGE = "conn", "protect"
 PROGRAMS_PAGE, SENDING_PAGE, WINDOWS_PAGE, HISTORY_PAGE = "mydata/apps", "mydata/sending", "windows/audit", "history"
 PRIVACY_PAGE = WINDOWS_PAGE
 LEGACY_TABS = {0: SERVERS_PAGE, 1: SITES_PAGE, 2: PROTECTION_PAGE}   # the old Internet page's tabs
 # Privacy center tabs and the place each one lives in now
 PRIVACY_PLACES = {0: WINDOWS_PAGE, 1: PROGRAMS_PAGE, 2: PROGRAMS_PAGE, 3: HISTORY_PAGE}
+
+
+def warm_up():
+    """Load the program's own modules off the interface thread: reading them takes longer than building a page."""
+    import importlib
+
+    def load():
+        try:
+            find_browsers()
+        except Exception as error:
+            diagnostics.log("warm-up", f"browsers: {type(error).__name__}")
+        for name in ("guide", "privacy_tools", "privacy_center", "privacy_audit", "ui.catalog", "ui.records",
+                     "browser_ui", "ui.sending", "ui.tools", "ui.blocks", "firewall", "v2rayn_setup", "brave_start",
+                     "ui.setup_sheet", "leak_check"):
+            try:
+                importlib.import_module(name)
+            except Exception as error:      # the page that needs it will say so
+                diagnostics.log("warm-up", f"{name}: {type(error).__name__}")
+    if not WARM_UP:
+        WARM_UP.append(threading.Thread(target=load, daemon=True, name="warm-up"))
+        WARM_UP[0].start()
+
+
+WARM_UP = []
+
+
+def BRAVE_NOTE():
+    return tr("Закроешь Brave — закроются и вкладки. В следующий раз он откроется с одной новой. На некоторые сайты "
+              "придётся войти заново: они забывают тебя вместе с вкладкой.",
+              "Close Brave and its tabs close too. Next time it opens with one new tab. Some sites will ask you to "
+              "sign in again: they forget you with the tab.")
 
 
 def with_help(control, text, title=""):
@@ -382,15 +426,15 @@ def with_help(control, text, title=""):
 def leak_help(title, strict_on=False):
     """A plain word for a check line that has no button."""
     if strict_on:
-        return tr("Это закроет усиленная защита: она уже включается. Проверь ещё раз через минуту.",
-                  "Enhanced protection closes this; it is being turned on. Check again in a minute.")
+        return tr("Усиленная защита уже включается и закроет это. Проверь ещё раз через минуту.",
+                  "Enhanced protection is turning on and will close this. Check again in a minute.")
     if "IPv6" in title:
-        return tr("Часть сетей даёт второй, новый адрес (IPv6). Приложения из списка могут выйти по нему мимо VPN. "
-                  "Это закрывает усиленная защита.",
-                  "Some networks give a second, newer address (IPv6). Apps on the list could leave through it "
-                  "around the VPN. Enhanced protection closes this.")
-    return tr("Это сведения, а не поломка: здесь нечего нажимать. Если всё работает, можно оставить как есть.",
-              "This is information, not a fault: nothing to press here. If everything works, leave it as it is.")
+        return tr("Провайдер может дать компьютеру второй адрес, IPv6. Приложения из списка могут выйти через него "
+                  "мимо VPN. Усиленная защита закрывает этот путь.",
+                  "Your provider may give the computer a second address, IPv6. Apps on the list can use it to go "
+                  "around the VPN. Enhanced protection closes that way.")
+    return tr("Ничего не сломано, это просто сведения. Делать ничего не нужно.",
+              "Nothing is broken, this is just information. You don't need to do anything.")
 
 
 def steel_reachable(wait=True):
@@ -428,8 +472,8 @@ def steel_reachable(wait=True):
         except OSError:
             pass
         time.sleep(1)
-    return tr("С ней пропадал интернет, поэтому всё возвращено как было",
-              "The internet went away with it, so everything is back as it was")
+    return tr("С ней пропал интернет. Яйцегейт вернул всё как было",
+              "The internet went away with it. Yaytsegate put everything back")
 
 
 def checked_at_text(stamp):
@@ -449,14 +493,26 @@ def normal_address(text):
     return lowered.strip().casefold() if "." in lowered else text
 
 
+QWIDGETSIZE_MAX = 16777215
 BROWSERS = [0.0, []]
+LOOKING = threading.Lock()
+PICTURES = {}        # (program, its time, size): the icon, drawn once
 
 
 def known_browsers(max_age=30.0):
-    """Installed browsers, looked up at most every half minute: the lookup touches the registry and disk."""
-    if time.monotonic() - BROWSERS[0] > max_age:
-        BROWSERS[:] = [time.monotonic(), link_router.browsers(max_age)]
+    """Installed browsers. The search reads the registry and the Start menu (over 100 ms), so the window gets the
+    last list at once and the search runs beside it; only the very first call waits."""
+    if not BROWSERS[0] and not BROWSERS[1]:
+        find_browsers(max_age)
+    elif time.monotonic() - BROWSERS[0] > max_age and not LOOKING.locked():
+        threading.Thread(target=find_browsers, args=(max_age,), daemon=True, name="browsers").start()
     return list(BROWSERS[1])
+
+
+def find_browsers(max_age=30.0):
+    with LOOKING:
+        if time.monotonic() - BROWSERS[0] > max_age or not BROWSERS[0]:
+            BROWSERS[:] = [time.monotonic(), link_router.browsers(max_age)]
 
 
 def forget_site(rule, rules):
@@ -596,11 +652,14 @@ class Window(Frameless, QWidget):
         root.setSpacing(0)
 
         from ui import shell
-        from ui.tokens import NAV_TILES
         self.pill = Dot()            # the old header state; the mini status shows it now
-        self.sidebar = shell.Sidebar([(tr(ru, en), symbol, NAV_TILES[key]) for key, ru, en, symbol in NAV],
-                                     tr(f"Версия {product.VERSION}", f"Version {product.VERSION}"))
+        self.sidebar = shell.Sidebar(sections(), tr(f"Версия {product.VERSION}", f"Version {product.VERSION}"),
+                                     tr("Поиск настроек", "Search settings"))
         self.sidebar.chosen.connect(self.select_page)
+        self.search_wait_settings = QTimer(self.sidebar, singleShot=True, interval=140)
+        self.search_wait_settings.timeout.connect(self.search_settings)
+        self.sidebar.searched.connect(lambda _text: self.search_wait_settings.start())
+        self.sidebar.unfold.connect(self.focus_settings_search)
         self.sidebar.language.clicked.connect(self.switch_language)
         self.sidebar.theme.clicked.connect(lambda _checked=False: self.switch_theme())
         self.sidebar.status.clicked.connect(lambda: self.select_page(HOME_PAGE))
@@ -656,7 +715,7 @@ class Window(Frameless, QWidget):
         self.pages = FadeStack()
         self.toast = None
         self.footer = wrapped("", "small")
-        for builder in (self.home_page, self.sites_page, self.settings_page):
+        for builder in (self.home_page, self.sites_page, self.settings_page, self.servers_page):
             page = QWidget(objectName="page")
             builder(page)
             self.pages.addWidget(page)
@@ -693,13 +752,26 @@ class Window(Frameless, QWidget):
         self.setFocus()
         QShortcut(QKeySequence("Ctrl+K"), self.content, activated=self.focus_settings_search)
         QShortcut(QKeySequence("Ctrl+F"), self.content, activated=self.focus_settings_search)
+        if self.isVisible():
+            self.prepare()
 
     def focus_settings_search(self):
         if self.pages.currentIndex() == SITES_PAGE:
             self.catalog.search.setFocus()
             return
-        self.select_page(SETTINGS_PAGE)
-        self.settings_area.search.setFocus()
+        self.sidebar.set_compact(False)      # folded: it opens for the search and folds again afterwards
+        self.sidebar.search.setFocus()
+
+    def search_settings(self):
+        """The sidebar's search: results take the place of the page; an empty field brings the page back."""
+        text = self.sidebar.search.text().strip()
+        if not text:
+            self.select_page(self.page_index)
+            return
+        self.ensure_settings()
+        self.sidebar.set_current(None)
+        self.settings_area.find(text, [(place, title) for part in sections() for place, title, *_rest in part])
+        self.pages.show_page(SETTINGS_PAGE)
 
     def paint_switch_icons(self, animate=True):
         """The icons show what they switch TO: «EN» in Russian, «RU» in English; a moon in light, a sun in dark."""
@@ -739,21 +811,23 @@ class Window(Frameless, QWidget):
         words = QVBoxLayout()
         words.setSpacing(px(2))
         words.addWidget(label(title, "pageTitle"))
-        words.addWidget(wrapped(subtitle, "pageSub"))
+        note = wrapped(subtitle, "pageSub")
+        words.addWidget(note)
         head.addLayout(words, 1)
         if action is not None:
             head.addWidget(action, 0, Qt.AlignmentFlag.AlignBottom)
         box.addLayout(head)
         box.addSpacing(px(14))
+        return note
 
     def adapt(self):
-        """Fit the layout to the window: below 820 px the sidebar folds to icons; margins get tighter."""
+        """Fit the layout to the window: below 720 px the sidebar folds to icons; margins get tighter."""
         if self.content is None:
             return
         from ui.tokens import COMPACT_BELOW
         width = self.width()
         compact, narrow = width < px(COMPACT_BELOW), width < px(700)
-        self.sidebar.set_compact(compact)
+        self.sidebar.set_compact(compact and not self.sidebar.search.hasFocus())
         margin = px(18) if narrow else px(28) if compact else px(40)
         for box in self.lanes:
             box.setContentsMargins(margin, px(4), margin, px(24))
@@ -768,22 +842,24 @@ class Window(Frameless, QWidget):
                 pass
         if getattr(self, "search", None) is not None:
             self.search.setMinimumWidth(px(110))
-            self.search.setMaximumWidth(px(150) if narrow else px(210))
+            tight = width - self.sidebar.width() - 2 * margin < px(660)
+            self.servers_line.setDirection(QBoxLayout.Direction.TopToBottom if tight else
+                                           QBoxLayout.Direction.LeftToRight)
+            self.search.setMaximumWidth(QWIDGETSIZE_MAX if tight else px(210))
             self.count.setVisible(not narrow)
-        self.settings_area.nav.setFixedWidth(px(150) if narrow else px(190))
 
     def select_page(self, index):
-        """Open a place: 0 Главная, 1 Сайты и приложения, 2 Настройки; "group" or "group/page" inside Settings;
+        """Open a place: HOME_PAGE, SITES_PAGE, SERVERS_PAGE, or "group" / "group/page" of the settings;
         (1, tab) of the old Internet page."""
-        place = index
-        if place == SERVERS_PAGE:   # the server ticks live next to the list of sites and apps
-            self.select_page(SITES_PAGE)
-            self.show_sites_tab(1)
-            return
+        place = "app" if index == SETTINGS_PAGE else SERVERS_PAGE if index == "conn/servers" else index
         if isinstance(place, tuple):
             page, tab = place
             place = LEGACY_TABS.get(tab, PROTECTION_PAGE) if page == 1 else page
-        if isinstance(place, str) or place == SETTINGS_PAGE:
+        if self.sidebar.search.text():
+            self.sidebar.search.blockSignals(True)
+            self.sidebar.search.clear()
+            self.sidebar.search.blockSignals(False)
+        if isinstance(place, str):
             self.ensure_settings()
         if place == SITES_PAGE and not getattr(self, "sites_loaded", False):
             self.sites_loaded = True
@@ -795,19 +871,13 @@ class Window(Frameless, QWidget):
         if isinstance(place, str):
             group, _, sub = place.partition("/")
             self.page_index = place
-            self.sidebar.set_current(SETTINGS_PAGE)
-            self.pages.show_page(SETTINGS_PAGE)
-            self.settings_area.search.blockSignals(True)
-            self.settings_area.search.clear()
-            self.settings_area.search.blockSignals(False)
-            self.settings_area.nav.set_searching(False)
+            self.sidebar.set_current(group)
             self.settings_area.show_group(group, sub or None)
+            self.pages.show_page(SETTINGS_PAGE)
             return
         self.page_index = place
         self.sidebar.set_current(place)
         self.pages.show_page(place)
-        if place == SETTINGS_PAGE:
-            self.host_privacy(self.settings_area.current)
 
     def settings_opened(self, place):
         """A group or one of its pages was opened in Settings."""
@@ -849,8 +919,8 @@ class Window(Frameless, QWidget):
     def home_page(self, page):
         from ui.home import Hero, LinkRow
         box = self.lane(page)
-        self.page_head(box, tr("Главная", "Home"), tr("Здесь видно, защищён ли ты сейчас.",
-                                                     "Here you see whether you are protected right now."))
+        self.page_head(box, tr("Главная", "Home"), tr("Что с твоей защитой сейчас.",
+                                                     "How your protection is doing now."))
         self.hero = Hero()
         self.hero.action.connect(self.home_action)
         box.addWidget(self.hero)
@@ -868,13 +938,13 @@ class Window(Frameless, QWidget):
         self.home_steel = Switch(tone="steel")
         self.home_steel.clicked.connect(self.set_steel)
         self.home_steel_row = set_row(tr("Усиленная защита", "Enhanced protection"),
-                                      tr("Блокировка для приложений и сайтов через системный прокси.",
-                                         "App blocking and site protection via the system proxy."),
+                                      tr("Сайты и приложения из списка без VPN не откроются.",
+                                         "Sites and apps on the list won't open without the VPN."),
                                       self.home_steel)
         box.addWidget(self.home_steel_row)
         box.addWidget(label(tr("Быстро", "Quick"), "section"))
         leaks = LinkRow(tr("Проверить утечки", "Check for leaks"),
-                        tr("Что видят сайты: страна, часы, адрес", "What sites see: country, clock, address"))
+                        tr("Какую страну, время и адрес видят сайты", "Which country, time and address sites see"))
         leaks.clicked.connect(lambda: self.select_page("check"))
         box.addWidget(leaks)
         lost = LinkRow(tr("Пропал интернет", "Internet is gone"), tr("Вернуть всё как было", "Put everything back"))
@@ -904,11 +974,13 @@ class Window(Frameless, QWidget):
         kill = data.get("kill") or {}
         if kill.get("requested") and kill.get("status") in ("conflict", "overridden", "firewall-off"):
             self.home_live = True
-            return ("fail", tr("Общая блокировка не работает", "Global blocking is not working"),
-                    tr("Другое правило разрешает выход без VPN.", "Another rule permits access without VPN.")
+            return ("fail", tr("Kill switch не работает", "The kill switch isn't working"),
+                    tr("Правило другой программы пускает в интернет без VPN.", "Another program's rule lets traffic out without "
+                                                                  "the VPN.")
                     if kill["status"] == "conflict" else
-                    tr("Проверь брандмауэр Windows.", "Check Windows Firewall."),
-                    [("review_firewall", tr("Открыть защиту", "Review protection"), "big")],
+                    tr("Брандмауэр Windows выключен, или его настройки меняет другая программа.", "Windows Firewall is off, or another program controls its "
+                                                      "settings."),
+                    [("review_firewall", tr("Открыть настройки", "Open settings"), "big")],
                     "", tr("Проверь защиту", "Check protection"), tr("Брандмауэр", "Firewall"))
         fresh = check is not None and now - check.get("at", 0) < 7 * 86400
         # a problem seen now (not by the last check): the last check's list would contradict the header
@@ -917,29 +989,29 @@ class Window(Frameless, QWidget):
             # a v2rayN setup cut off in the middle (sleep, a killed process): its saved state is waiting. This
             # window runs no setup now (setup_busy is checked above), so even a fresh pending file is left over
             return ("fail", tr("Настройка v2rayN прервалась", "The v2rayN setup was cut off"),
-                    tr("Настройка TUN не дошла до конца. Сохранённые настройки v2rayN и его автозапуск можно вернуть: "
-                       "это делает и «Восстановление сети» в меню «Пуск».", "The TUN setup didn't reach its end. "
-                       "v2rayN's saved settings and its autostart can be put back; «Network recovery» in the Start "
-                       "menu does it too."),
+                    tr("TUN включился не до конца. Яйцегейт сохранил прежние настройки v2rayN и может их вернуть.", "TUN didn't finish turning on. "
+                                                                            "Yaytsegate saved v2rayN's old settings "
+                                                                            "and can bring them back."),
                     [("recover_vpn", tr("Вернуть как было", "Put it back"), "big")], when,
                     tr("Сбой настройки", "Setup failure"), tr("Настройка прервалась", "Setup cut off"))
         if check is None and not data.get("installed"):
             self.home_live = False
             return ("plain", tr("Яйцегейт ещё не настроен", "Yaytsegate isn't set up yet"),
-                    tr("Он найдёт VPN-программу, подготовит защиту и проверит, что всё работает.",
-                       "It finds your VPN app, prepares protection and checks that everything works."),
+                    tr("Сначала покажет, что собирается сделать. Ненужное можно отключить.",
+                       "It first shows what it's going to do. You can untick what you don't need."),
                     [("setup", tr("Настроить", "Set up"), "big")], "",
                     tr("Не настроено", "Not set up"), tr("Нажми «Настроить»", "Press “Set up”"))
         if data and client is None:
             return ("fail", tr("VPN-программа не найдена", "No VPN app found"),
-                    tr("Яйцегейт работает вместе с программой VPN, например v2rayN. Укажи, где она.",
-                       "Yaytsegate works together with a VPN app such as v2rayN. Show where it is."),
+                    tr("Яйцегейт не заменяет VPN, а работает вместе с ним, например с v2rayN. Покажи, где стоит твоя "
+                       "программа.",
+                       "Yaytsegate doesn't replace a VPN, it works with one, such as v2rayN. Show where your app is."),
                     [("find_vpn", tr("Указать программу", "Point to the app"), "big")], when,
                     tr("Сбой VPN", "VPN failure"), tr("Программа не найдена", "App not found"))
         if client is not None and not display_running(data):
             return ("fail", tr("VPN не запущен", "The VPN isn't running"),
-                    tr(f"{client.name} не запущен. Сайты из списка сейчас не откроются.",
-                       f"{client.name} isn't running. Sites on the list won't open now."),
+                    tr(f"Пока {client.name} не запущен, сайты из списка не откроются.",
+                       f"While {client.name} isn't running, sites on the list won't open."),
                     [("launch_vpn", tr("Запустить VPN", "Start the VPN"), "big")], when,
                     tr("Сбой VPN", "VPN failure"), tr(f"{client.name} не запущен", f"{client.name} isn't running"))
         vpn_start = data.get("vpn_start") or {}
@@ -968,8 +1040,8 @@ class Window(Frameless, QWidget):
         if not fresh:
             return ("plain", tr("Защита давно не проверялась", "Protection hasn't been checked lately")
                     if check else tr("Яйцегейт ещё не проверен", "Yaytsegate isn't checked yet"),
-                    tr("Он проверит VPN-программу, защиту и то, что видят сайты.",
-                       "It checks your VPN app, protection and what sites see."),
+                    tr("Проверка покажет, отвечает ли VPN и какой адрес видят сайты.",
+                       "The check shows whether the VPN answers and which address sites see."),
                     [("check", tr("Проверить", "Check"), "big")], when,
                     tr("Не проверено", "Not checked"), tr("Нажми «Проверить»", "Press “Check”"))
         outcome = check.get("outcome", "ok")
@@ -988,14 +1060,14 @@ class Window(Frameless, QWidget):
                     when, tr("Нужен шаг", "A step is needed"), when)
         if data.get("unresolved_apps"):
             return ("attention", tr("Проверь приложение", "Check an app"),
-                    tr("Не удалось подтвердить путь к программе. Открой её карточку.",
-                       "The path to an app could not be verified. Open its record."),
+                    tr("Файл программы не нашёлся. Открой её карточку и выбери файл заново.",
+                       "The program's file wasn't found. Open its card and choose the file again."),
                     [("review_apps", tr("Сайты и приложения", "Sites and apps"), "big")], when,
                     tr("Проверь приложение", "Check an app"), tr("Не подтверждено", "Not confirmed"))
         if strict and firewall_info and firewall_info[0] and not firewall_info[1]:
             return ("attention", tr("Остался один шаг", "One step left"),
-                    tr("Windows должна разрешить Яйцегейту настроить брандмауэр. Это спросят один раз.",
-                       "Windows must let Yaytsegate set up the firewall. It's asked once."),
+                    tr("Чтобы настроить брандмауэр, нужно разрешение Windows. Она спросит один раз.",
+                       "Setting up the firewall needs Windows' permission. It asks once."),
                     [("firewall", tr("Разрешить", "Allow"), "big")], when,
                     tr("Нужен шаг", "A step is needed"), tr("Разрешить брандмауэр", "Allow the firewall"))
         if strict:
@@ -1004,21 +1076,24 @@ class Window(Frameless, QWidget):
             if site_access.verified(data, steel):
                 steel_when = checked_at_text(steel.get("at", 0))
                 return ("steel", tr("Усиленная защита работает", "Enhanced protection works"),
-                        tr("Проверены шлюз и правила Windows. Для сайтов нужен системный прокси.",
-                           "Gateway and Windows rules checked. Sites need the system proxy."),
+                        tr("Сайты и приложения из списка без VPN не откроются. Это касается браузеров, которые "
+                           "используют прокси Windows.",
+                           "Sites and apps on the list won't open without the VPN. This covers browsers that use the "
+                           "Windows proxy."),
                         [("check", tr("Проверить снова", "Check again"), "secondary")], steel_when,
                         tr("Усиленная защита", "Enhanced protection"), steel_when)
             return ("attention", tr("Усиленная защита не подтверждена", "Enhanced protection isn't confirmed"),
-                    (steel or {}).get("why") or tr("Проверка «без VPN не выйти» ещё не проходила.",
-                                                   "The “no way out without the VPN” check hasn't passed yet."),
+                    (steel or {}).get("why") or tr("Яйцегейт ещё не проверял, закрыт ли выход без VPN.",
+                                                   "Yaytsegate hasn't checked yet that the way out without the VPN "
+                                                   "is closed."),
                     [("steel", tr("Проверить", "Check"), "big")], when,
                     tr("Нужен шаг", "A step is needed"), tr("Не подтверждено", "Not confirmed"))
         return ("ok", tr("Базовая защита проверена", "Basic protection checked"),
-                tr("Проверочный запрос прошёл через VPN без настройки прокси.",
-                   "The test request went through the VPN without a proxy.")
+                tr("Весь компьютер выходит в интернет через VPN: Яйцегейт это проверил.",
+                   "The whole computer goes online through the VPN: Yaytsegate checked it.")
                 if check.get("mode") == "tun" else
-                tr("Проверочный запрос прошёл через прокси VPN.",
-                   "The test request went through the VPN proxy."),
+                tr("VPN отвечает, сайты видят его адрес.",
+                   "The VPN answers and sites see its address."),
                 [("check", tr("Проверить снова", "Check again"), "secondary")], when,
                 tr("Защищено", "Protected"), when)
 
@@ -1037,17 +1112,18 @@ class Window(Frameless, QWidget):
                                 for item in check.get("items") or []) else None
         if mode == "tun" and tun_now is False:
             return ("attention", tr("TUN выключен", "TUN is off"),
-                    tr("После проверки TUN выключили: программы без прокси теперь выходят напрямую, прежний результат "
-                       "больше не действует.", "TUN was turned off after the check: programs without the proxy now go "
-                       "direct, the earlier result no longer holds."),
+                    tr("TUN выключили после проверки. Игры, консоль и другие программы без прокси теперь выходят "
+                       "мимо VPN.", "TUN was turned off after the check. Games, the console and other "
+                                               "programs without a proxy now go around the VPN."),
                     [("setup", tr("Включить TUN", "Turn on TUN"), "big")], when,
                     tr("Нужен шаг", "A step is needed"), tr("TUN выключен", "TUN is off"))
         port = data.get("vpn_port")
         success = check.get("outcome", "ok") == "ok"
         if success and (not port or tun_now is None):
             return ("attention", tr("Защита не подтверждена", "Protection isn't confirmed"),
-                    tr("VPN не отвечает. Проверь подключение.", "The VPN isn't responding. Check the connection.")
-                    if not port else tr("Не удалось проверить TUN.", "Couldn't check TUN."),
+                    tr("VPN не отвечает. Проверь, запущен ли он и работает ли сервер.", "The VPN isn't answering. Check that it's running "
+                                                                "and the server works.")
+                    if not port else tr("Яйцегейт не смог узнать, включён ли TUN.", "Yaytsegate couldn't tell whether TUN is on."),
                     [("check", tr("Проверить снова", "Check again"), "big")], when,
                     tr("Не проверено", "Not checked"), tr("Проверь VPN", "Check the VPN"))
         changed = ((check.get("client") and check["client"] != client.name) or (mode == "proxy" and tun_now) or
@@ -1056,9 +1132,7 @@ class Window(Frameless, QWidget):
                                  (mode == "tun" and check.get("route_version") != 2))))
         if changed:
             return ("plain", tr("Статус устарел", "The status is out of date"),
-                    tr("После проверки изменились VPN-программа, её порт или режим TUN. Прежний результат больше не "
-                       "действует.", "The VPN app, its port or the TUN mode changed after the check. The earlier result "
-                       "no longer holds."),
+                    tr("После проверки поменялись настройки VPN. Проверь ещё раз.", "The VPN's settings changed after the check. Check again."),
                     [("check", tr("Проверить снова", "Check again"), "big")], when,
                     tr("Не проверено", "Not checked"), tr("Статус устарел", "Out of date"))
         return None
@@ -1094,12 +1168,12 @@ class Window(Frameless, QWidget):
         _check, steel = self.home_memory()
         note = (tr("Проверено в ", "Checked at ") + time.strftime("%H:%M", time.localtime(steel["at"]))
                 if strict and site_access.verified(data, steel) else tr("Не подтверждено", "Not confirmed") if strict else
-                tr("Блокировка для приложений и сайтов через системный прокси.",
-                   "App blocking and site protection via the system proxy."))
+                tr("Сайты и приложения из списка без VPN не откроются.",
+                   "Sites and apps on the list won't open without the VPN."))
         describe(self.home_steel_row, note)
         if hasattr(self, "strict_row"):
-            describe(self.strict_row, tr("Для защиты сайтов браузер должен использовать прокси Windows.",
-                                         "Site protection requires the Windows proxy.") + (" " + note if strict else ""))
+            describe(self.strict_row, tr("Работает в браузерах, которые используют прокси Windows.",
+                                         "Works in browsers that use the Windows proxy.") + (" " + note if strict else ""))
         if not getattr(self, "sites_loaded", True):
             rows = getattr(self, "rules", ())
             parents = {r.id for r in rows if r.kind == "site"}
@@ -1107,16 +1181,19 @@ class Window(Frameless, QWidget):
         else:
             sites = [entry.rule for entry in getattr(getattr(self, "catalog", None), "entries", [])]
         through = sum(rule.route != "direct" for rule in sites)
-        self.home_sites.set_text(value=tr(f"{len(sites)} записей · {through} через VPN",
+        self.home_sites.set_text(value=tr(f"Записей: {len(sites)} · через VPN: {through}",
                                           f"{len(sites)} records · {through} through VPN") if sites else
                                  tr("Пока пусто", "Empty for now"))
-        self.sidebar.items[SITES_PAGE].set_count(str(len(sites)) if sites else "")
+        self.sidebar.item(SITES_PAGE).set_count(str(len(sites)) if sites else "")
         text, tone = getattr(self, "connection_summary", (tr("Ещё не проверено", "Not checked yet"), None))
         self.home_connection.set_text(note=text, tone=tone)
 
     def home_action(self, key):
-        if key in ("setup", "allow"):
-            self.run_setup()   # «Разрешить» after a refusal: the same one prompt that setup needs, not two
+        if key == "setup":
+            self.open_setup()
+        elif key == "allow":   # after a refusal: the same choice again, with the one prompt it needs
+            self.run_setup(chosen={"autostart", "firewall", "vpnstart", "tun", "check"} -
+                           set(appearance().get("setup_declined") or ()))
         elif key == "check":
             self.run_setup(check_only=True)
         elif key == "update_helper":
@@ -1124,7 +1201,7 @@ class Window(Frameless, QWidget):
         elif key == "recover_vpn":
             self.recover_vpn()
         elif key == "review_firewall":
-            self.select_page(PROTECTION_PAGE)
+            self.select_page(INTERNET_PAGE)
         elif key == "review_apps":
             self.select_page(SITES_PAGE)
         elif key == "servers":
@@ -1143,14 +1220,60 @@ class Window(Frameless, QWidget):
                                     "action": action, "action_text": action_text,
                                     "items": [[state, item_title] for state, item_title in items], **context})
 
-    def run_setup(self, check_only=False):
+    def open_setup(self):
+        """«Настроить»: a list of what will be done, every item ticked; then only the ticked ones are done."""
+        if getattr(self, "setup_busy", False) or getattr(self, "steel_busy", False):
+            return
+        if "client" not in self.data:      # opened by the installer before the first look around has returned
+            self.waiting_for_snapshot, self.waiting_sheet = True, True
+            self.hero.show_state("working", tr("Ищем VPN-программу…", "Looking for the VPN app…"),
+                                 tr("Пара секунд.", "A couple of seconds."))
+            self.snapshot.refresh()
+            return
+        import brave_start
+        from ui import setup_sheet
+        client = self.data.get("client")
+        exe = getattr(getattr(client, "info", None), "exe", None) if getattr(client, "family", "") == "v2rayn" else None
+
+        def look(sheet):
+            def facts():
+                import firewall
+                ready = set()
+                if integration.state() and self.data.get("installed"):
+                    ready.add("autostart")
+                if firewall.helper_state() == "ok":
+                    ready.add("firewall")
+                if exe is not None:
+                    import v2rayn_setup
+                    there = v2rayn_setup.facts(exe, v2rayn_setup.load().get("action"))
+                    if there["task"] == "ok" and not there["others"]:
+                        ready.add("vpnstart")
+                    if there["settings"] and there["tun"]:
+                        ready.add("tun")
+                if brave_start.status() == "ready":
+                    ready.add("brave")
+                return ready
+            run_task(self, facts, lambda ready, error: sheet.show_ready(ready)
+                     if not error and shiboken6.isValid(sheet) else None)
+        entries = setup_sheet.items(exe is not None, brave_start.installed())
+        chosen = setup_sheet.ask(self, entries, appearance().get("setup_declined") or (), look)
+        if chosen is None:
+            self.show_home()
+            return
+        save_appearance(setup_declined=sorted({key for key, *_words in entries} - chosen))
+        self.select_page(HOME_PAGE)
+        self.run_setup(chosen=chosen)
+
+    def run_setup(self, check_only=False, chosen=None):
         """«Настроить» (section 6): real steps; a step that fails is marked, the rest go on; the one problem with
         the highest priority is shown afterwards. For v2rayN the same one Windows prompt also turns on TUN and the
         quiet start with Windows (v2rayn_setup) — and no prompt at all when everything is in place already. Every
         row is a fact read after the step (done, a concrete problem, or «не проверено» with the reason), never the
         mere absence of an error.
         check_only («Проверить снова»): the same checks with no Windows prompt, no restart of v2rayN and no new
-        task: only what is there now."""
+        task: only what is there now.
+        chosen: the ticked items of ui.setup_sheet (None: all of them). What is unticked is neither done nor
+        reported as a problem later."""
         if getattr(self, "setup_busy", False) or getattr(self, "steel_busy", False):
             return
         if "client" not in self.data:
@@ -1160,33 +1283,45 @@ class Window(Frameless, QWidget):
             self.snapshot.refresh()
             return
         self.setup_busy = True
+        everything = {"autostart", "firewall", "vpnstart", "tun", "brave", "check"}
+        declined = set(appearance().get("setup_declined") or ()) if check_only or chosen is None else set()
+        if chosen is None:
+            chosen = everything - (declined if check_only else {"brave"})
+        declined |= everything - chosen if not check_only else set()
         client = self.data.get("client")
         v2rayn = client is not None and getattr(client, "family", "") == "v2rayn" and \
             getattr(getattr(client, "info", None), "exe", None) is not None
-        names = [("autostart", tr("Проверяем автозапуск", "Checking startup") if check_only else
-                  tr("Включаем автозапуск", "Enabling startup")),
-                 ("client", tr("Ищем VPN-программу", "Looking for the VPN app")),
-                 ("firewall", tr("Проверяем брандмауэр", "Checking the firewall") if check_only else
-                  tr("Готовим брандмауэр", "Preparing the firewall"))]
-        if v2rayn:
+        def want(key):
+            return check_only or key in chosen
+        names = []
+        if want("autostart"):
+            names.append(("autostart", tr("Проверяем запуск с Windows", "Checking the start with Windows")
+                          if check_only else tr("Включаем запуск с Windows", "Turning on the start with Windows")))
+        if not check_only and "brave" in chosen:
+            names.append(("brave", tr("Настраиваем Brave", "Setting up Brave")))
+        names.append(("client", tr("Ищем VPN-программу", "Looking for the VPN app")))
+        if want("firewall"):
+            names.append(("firewall", tr("Проверяем брандмауэр", "Checking the firewall") if check_only else
+                          tr("Готовим брандмауэр", "Preparing the firewall")))
+        if v2rayn and want("tun"):
             names.append(("tun", tr("Включаем TUN", "Turning on TUN") if not check_only else
                           tr("Проверяем TUN", "Checking TUN")))
+        if v2rayn and want("vpnstart"):
             names.append(("vpnstart", tr("Настраиваем запуск v2rayN с Windows", "Setting up v2rayN with Windows")
                           if not check_only else tr("Проверяем запуск v2rayN с Windows",
                                                     "Checking v2rayN with Windows")))
-        names.append(("servers", tr("Проверяем серверы", "Checking the servers")))
-        if v2rayn:
-            names.append(("route", tr("Проверяем программы без прокси", "Checking programs without the proxy")))
-        names.append(("sites", tr("Проверяем, что видят сайты", "Checking what sites see")))
+        if want("check"):
+            names.append(("servers", tr("Проверяем серверы", "Checking the servers")))
+            if v2rayn:
+                names.append(("route", tr("Проверяем программы без прокси", "Checking programs without the proxy")))
+            names.append(("sites", tr("Проверяем, что видят сайты", "Checking what sites see")))
         keys = [key for key, _text in names]
         steps = [[text, "run" if index == 0 else "wait"] for index, (_key, text) in enumerate(names)]
         found = {"problems": [], "items": [], "tun": None, "mode": None}
         self.setup_caption = ("working", tr("Проверяем…", "Checking…") if check_only else
                              tr("Настраиваем…", "Setting up…"),
-                             tr("Это займёт меньше минуты.", "It takes less than a minute.") if check_only else
-                             tr("Это займёт меньше минуты. Если что-то нужно изменить, Windows один раз спросит "
-                                "разрешение.", "It takes less than a minute. If something needs changing, Windows "
-                                "asks for permission once."))
+                             tr("Меньше минуты.", "Less than a minute.") if check_only else
+                             tr("Меньше минуты. Windows может один раз спросить разрешение.", "Less than a minute. Windows may ask for permission once."))
         self.setup_mini = ("working", tr("Проверяем…", "Checking…") if check_only else
                                        tr("Настраиваем…", "Setting up…"), tr("Меньше минуты", "Under a minute"))
         self.hero.show_state(*self.setup_caption)
@@ -1198,6 +1333,8 @@ class Window(Frameless, QWidget):
             self.hero.show_steps(*self.setup_display)
 
         def mark(key, state, title=None):
+            if key not in keys:      # its tick was taken off
+                return
             index = keys.index(key)
             steps[index][1] = state
             if title:
@@ -1215,9 +1352,26 @@ class Window(Frameless, QWidget):
         exe = Path(sys.executable).resolve()
 
         def step_autostart():
-            if not check_only:
-                integration.prepare_global(exe)
-                DISABLED.unlink(missing_ok=True)
+            if check_only or "autostart" not in chosen:
+                return
+            integration.prepare_global(exe)
+            DISABLED.unlink(missing_ok=True)
+
+        def step_brave():
+            import brave_start
+            privacy_guard.update(brave_new_tab=True)
+            return brave_start.apply()
+
+        def after_brave(ready, error):
+            if error:
+                diagnostics.log_error("setup brave", error)
+                mark("brave", "warn", tr("Brave: настройка не записалась. Включи её в разделе «Браузеры»",
+                                         "Brave: the setting wasn't saved. Turn it on in “Browsers”"))
+            else:
+                mark("brave", "done", tr("Brave откроется с новой вкладкой", "Brave opens with a new tab") if ready else
+                     tr("Brave откроется с новой вкладкой, когда ты его закроешь и запустишь снова",
+                        "Brave opens with a new tab once you close it and start it again"))
+            find_client()
 
         import incident
         import updates
@@ -1229,11 +1383,17 @@ class Window(Frameless, QWidget):
                         tr("Не получилось включить запуск вместе с Windows: ", "Couldn't start with Windows: ") +
                         str(error), "setup", tr("Попробовать снова", "Try again"))
             mark("autostart", "warn" if error else "done")
+            if "brave" in keys:
+                run_task(self, step_brave, after_brave)
+            else:
+                find_client()
+
+        def find_client():
             if client is None:
                 problem(1, "fail", tr("VPN-программа не найдена", "No VPN app found"),
-                        tr("Яйцегейт работает вместе с программой VPN, например v2rayN. Укажи, где она, и "
-                           "настройка продолжится.", "Yaytsegate works with a VPN app such as v2rayN. Show where it "
-                           "is and setup goes on."), "find_vpn", tr("Указать программу", "Point to the app"))
+                        tr("Яйцегейт работает вместе с VPN, например с v2rayN. Покажи, где стоит твоя программа, и "
+                           "настройка продолжится.", "Yaytsegate works with a VPN, such as v2rayN. Show where your "
+                                                     "app is and the setup goes on."), "find_vpn", tr("Указать программу", "Point to the app"))
                 mark("client", "fail")
             else:
                 mark("client", "done", tr(f"VPN-программа: {client.name}", f"VPN app: {client.name}"))
@@ -1249,11 +1409,11 @@ class Window(Frameless, QWidget):
             helper = firewall.helper_state()
             parts, code = [], None
             if not check_only:
-                if helper != "ok":
+                if helper != "ok" and "firewall" in chosen:
                     parts.append(firewall.helper_install_code())
-                if v2rayn:
+                if v2rayn and "vpnstart" in chosen:
                     try:
-                        code, result["info"] = v2rayn_setup.prepare(client.info.exe)
+                        code, result["info"] = v2rayn_setup.prepare(client.info.exe, tun="tun" in chosen)
                     except v2rayn_setup.SetupError as caught:
                         result["prep_error"] = caught
                     if code:
@@ -1286,13 +1446,14 @@ class Window(Frameless, QWidget):
             if crash is not None or not result:
                 diagnostics.log("setup", "admin step crashed: " + incident.code_for(crash))
                 problem(2, "attention", tr("Настройка не завершилась", "Setup didn't finish"),
-                        tr("Внутренняя ошибка Яйцегейта. Ничего не подтверждено.",
-                           "An internal Yaytsegate error. Nothing is confirmed."), "check",
+                        tr("Ошибка в самом Яйцегейте. Попробуй ещё раз. Если повторится, отправь отчёт: «Помощь» → "
+                           "«Диагностика».",
+                           "An error in Yaytsegate itself. Try again. If it repeats, send a report: Help → "
+                           "Diagnostics."), "check",
                         tr("Проверить снова", "Check again"))
                 for key in ("firewall", "tun", "vpnstart"):
-                    if key in keys:
-                        mark(key, "unknown", tr("Не удалось проверить", "Couldn't check"))
-                run_task(self, step_servers, after_servers)
+                    mark(key, "unknown", tr("Не удалось проверить", "Couldn't check"))
+                check_now()
                 return
             error = result["error"]
             denied = error is not None and v2rayn_setup.denied(error)
@@ -1301,23 +1462,29 @@ class Window(Frameless, QWidget):
             if denied:
                 # without the permission nothing can change: that one action comes before any other finding
                 problem(1.5, "attention", tr("Нужно разрешение Windows", "Windows permission is needed"),
-                        tr("Windows не дала разрешение, поэтому ничего не изменено. Нажми «Разрешить» — Windows "
-                           "спросит один раз.", "Windows didn't give permission, so nothing was changed. Press "
-                           "“Allow” — Windows asks once."), "allow", tr("Разрешить", "Allow"))
+                        tr("Без разрешения Яйцегейт ничего не поменял. Нажми «Разрешить», и Windows спросит ещё раз.", "Without permission Yaytsegate changed nothing. Press Allow and "
+                                                "Windows asks again."), "allow", tr("Разрешить", "Allow"))
             helper = result.get("helper")
-            if helper == "ok":
+            if "firewall" in declined and helper != "ok":
+                mark("firewall", "done", tr("Брандмауэр не настроен: ты снял галочку",
+                                            "The firewall isn't set up: you unticked it"))
+            elif helper == "ok":
                 mark("firewall", "done", tr("Брандмауэр готов", "The firewall is ready"))
             elif check_only and helper == "old":
                 mark("firewall", "warn", tr("Доступно обновление помощника", "Helper update available"))
                 problem(2.95, "attention", tr("Обнови помощник брандмауэра", "Update the firewall helper"),
-                        tr("VPN работает по прежним правилам. Windows попросит разрешение на обновление помощника.",
-                           "Your VPN rules are unchanged. Windows will ask to update the helper."),
+                        tr("Через помощника Яйцегейт меняет настройки брандмауэра. Пока он старый, действуют прежние "
+                           "правила. Windows один раз спросит разрешение.",
+                           "Yaytsegate changes firewall settings through the helper. While it's old, the old rules "
+                           "apply. Windows asks for permission once."),
                         "update_helper", tr("Обновить помощник", "Update helper"))
             elif check_only:
                 mark("firewall", "unknown", tr("Помощник не найден", "Helper not found"))
                 problem(2.95, "attention", tr("Проверь помощник брандмауэра", "Check the firewall helper"),
-                        tr("Windows не показала задачу помощника. Можно установить её отдельно от VPN.",
-                           "Windows did not list the helper task. It can be installed separately from the VPN."),
+                        tr("Помощник меняет настройки брандмауэра. Сейчас его нет в Windows. Установить можно "
+                           "отсюда, VPN не прервётся.",
+                           "The helper changes firewall settings. It's missing from Windows now. You can install it "
+                           "here; the VPN won't be interrupted."),
                         "update_helper", tr("Установить помощник", "Install helper"))
             elif denied:
                 mark("firewall", "warn", tr("Брандмауэр: нет разрешения Windows", "Firewall: no Windows permission"))
@@ -1331,7 +1498,13 @@ class Window(Frameless, QWidget):
                              "“Set up”"))
             if v2rayn:
                 after_v2rayn(result, denied)
-            run_task(self, step_servers, after_servers)
+            check_now()
+
+        def check_now():
+            if "servers" in keys:
+                run_task(self, step_servers, after_servers)
+            else:
+                finish()
 
         def after_v2rayn(result, denied):
             import v2rayn_setup
@@ -1354,8 +1527,8 @@ class Window(Frameless, QWidget):
                         tr("Открыть v2rayN", "Open v2rayN"))
             elif tun_error is not None and tun_error.code == "rollback":
                 problem(1, "fail", tr("Не удалось вернуть всё как было", "Couldn't put everything back"),
-                        str(tun_error) + tr(" Нажми «Вернуть как было» — окно Windows не понадобится.",
-                                            " Press “Put back” — no Windows prompt is needed."), "recover_vpn",
+                        str(tun_error) + tr("Нажми «Вернуть как было». Разрешение Windows не понадобится.",
+                                            "Press “Put it back”. No Windows permission is needed."), "recover_vpn",
                         tr("Вернуть как было", "Put back"))
             elif tun_error is not None and tun_error.code == "no-tun":
                 problem(2, "attention", tr("TUN не включился", "TUN didn't turn on"), str(tun_error), "setup",
@@ -1371,64 +1544,74 @@ class Window(Frameless, QWidget):
                 return
             found["tun"] = bool(facts["tun"])
             if facts["tun"] and facts["settings"] is False:
-                mark("tun", "warn", tr("Адаптер активен. В файле v2rayN TUN выключен.",
-                                      "Adapter active. TUN is off in the v2rayN file."))
+                mark("tun", "warn", tr("TUN работает, но в настройках v2rayN он выключен",
+                                      "TUN is working, but it's off in v2rayN's settings"))
                 problem(2.9, "attention", tr("Проверь TUN в v2rayN", "Check TUN in v2rayN"),
-                        tr("Адаптер работает, но настройки отличаются. Проверь TUN в окне v2rayN.",
-                           "The adapter is active, but saved settings differ. Check TUN in v2rayN."),
+                        tr("TUN сейчас работает, но в настройках v2rayN выключен. После перезапуска он может "
+                           "пропасть. Включи его в окне v2rayN.",
+                           "TUN works now but is off in v2rayN's settings. It may disappear after a restart. Turn it "
+                           "on in v2rayN's window."),
                         "open_vpn", tr("Открыть v2rayN", "Open v2rayN"))
             elif facts["settings"] and facts["tun"]:
-                mark("tun", "done", tr("Адаптер TUN включён", "The TUN adapter is on"))
+                mark("tun", "done", tr("TUN включён", "TUN is on"))
             elif facts["settings"]:
-                mark("tun", "fail", tr("TUN включён в v2rayN, но адаптер не поднят",
-                                       "TUN is on in v2rayN, but the adapter is down"))
+                mark("tun", "fail", tr("TUN включён в v2rayN, но не запустился",
+                                       "TUN is on in v2rayN but didn't start"))
                 if not tun_error and not prep and not denied:
                     problem(2, "fail", tr("TUN не поднялся", "TUN is down"),
-                            tr("v2rayN работает, но адаптер TUN не поднят. Программы без прокси сейчас без VPN.",
-                               "v2rayN runs, but the TUN adapter is down. Programs without the proxy have no VPN "
-                               "now."), "restart_vpn", tr("Перезапустить v2rayN", "Restart v2rayN"))
+                            tr("v2rayN работает, а TUN не запустился. Игры, консоль и другие программы без прокси "
+                               "сейчас выходят мимо VPN.",
+                               "v2rayN runs, but TUN didn't start. Games, the console and other programs without a "
+                               "proxy now go around the VPN."), "restart_vpn", tr("Перезапустить v2rayN", "Restart v2rayN"))
             elif facts["settings"] is None:
                 mark("tun", "unknown", tr("Не удалось прочитать настройки TUN", "Couldn't read the TUN setting"))
+            elif "tun" in declined:
+                mark("tun", "done", tr("TUN выключен: ты снял галочку", "TUN is off: you unticked it"))
             else:
                 mark("tun", "warn", tr("TUN выключен", "TUN is off"))
             others = facts.get("others")
             if facts["task"] == "missing" and facts.get("external") == "direct":
                 mark("vpnstart", "done", tr("Автозапуск v2rayN включён в Windows", "Windows starts v2rayN"))
             elif facts["task"] == "missing" and facts.get("external") == "script":
-                mark("vpnstart", "unknown", tr("Есть отдельный сценарий запуска v2rayN. Его запуск не проверен.",
-                                               "An external v2rayN startup script is present but unverified."))
+                mark("vpnstart", "unknown", tr("v2rayN запускает твой собственный сценарий. Сработает ли он, "
+                                               "Яйцегейт не проверял",
+                                               "Your own script starts v2rayN. Yaytsegate didn't check whether it "
+                                               "works"))
             elif facts["task"] == "unknown" or facts.get("external") == "unknown":
                 mark("vpnstart", "unknown", tr("Не удалось проверить автозапуск", "Couldn't check autostart"))
             elif facts["task"] == "ok" and not others:
-                mark("vpnstart", "done", tr("Автозапуск v2rayN настроен в Яйцегейте",
-                                            "Yaytsegate starts v2rayN with Windows"))
+                mark("vpnstart", "done", tr("v2rayN запускается вместе с Windows",
+                                            "v2rayN starts with Windows"))
             elif facts["task"] == "ok":
-                mark("vpnstart", "warn", tr("Есть ещё один автозапуск v2rayN — будет две копии",
-                                            "There is another v2rayN autostart — two copies would start"))
+                mark("vpnstart", "warn", tr("v2rayN запускается с Windows дважды",
+                                            "v2rayN starts with Windows twice"))
                 problem(3, "attention", tr("Лишний автозапуск v2rayN", "An extra v2rayN autostart"),
-                        tr("Кроме задачи Яйцегейта v2rayN запускается ещё одним способом. Нажми «Настроить», чтобы "
-                           "оставить одну копию.", "Besides Yaytsegate's task v2rayN starts another way. Press "
-                           "“Set up” to keep one copy."), "setup", tr("Настроить", "Set up"))
+                        tr("v2rayN запустится два раза и может не подключиться. Нажми «Настроить»: Яйцегейт оставит "
+                           "один запуск.", "v2rayN will start twice and may not connect. Press Set up: "
+                                                   "Yaytsegate keeps one start."), "setup", tr("Настроить", "Set up"))
             elif facts["task"] == "other":
                 mark("vpnstart", "warn", tr("Задача запуска v2rayN устарела", "The v2rayN start task is outdated"))
                 problem(3, "attention", tr("Обнови запуск v2rayN", "Update the v2rayN start"),
-                        tr("Задача запуска v2rayN осталась от прежней версии. Нажми «Настроить» — Windows спросит "
-                           "один раз.", "The v2rayN start task is from an earlier version. Press “Set up” — Windows "
-                           "asks once."), "setup", tr("Настроить", "Set up"))
+                        tr("Запуск v2rayN настроила прежняя версия Яйцегейта. Нажми «Настроить». Windows один раз "
+                           "спросит разрешение.", "An earlier Yaytsegate set up v2rayN's start. Press Set up. Windows asks for "
+                                        "permission once."), "setup", tr("Настроить", "Set up"))
+            elif "vpnstart" in declined:
+                mark("vpnstart", "done", tr("v2rayN не запускается с Windows: ты снял галочку",
+                                            "v2rayN doesn't start with Windows: you unticked it"))
             else:
                 mark("vpnstart", "fail" if not check_only else "warn",
                      tr("v2rayN не запускается с Windows", "v2rayN doesn't start with Windows"))
                 if check_only:
                     problem(3, "attention", tr("Автозапуск v2rayN не настроен", "v2rayN autostart isn't set up"),
-                            tr("v2rayN не запустится сам после входа в Windows. Нажми «Настроить» — Windows спросит "
-                               "один раз.", "v2rayN won't start by itself after you sign in to Windows. Press “Set "
-                               "up” — Windows asks once."), "setup", tr("Настроить", "Set up"))
-            if not check_only and not (tun_error or prep or denied) and not (
-                    facts["settings"] and facts["tun"] and facts["task"] == "ok"):
+                            tr("После включения компьютера VPN придётся запускать самому. Нажми «Настроить», чтобы "
+                               "v2rayN запускался сам. Windows один раз спросит разрешение.", "After the computer starts you have to start the VPN yourself. Press Set "
+                                            "up to have v2rayN start on its own. Windows asks for permission once."), "setup", tr("Настроить", "Set up"))
+            reached = ("tun" in declined or facts["settings"] and facts["tun"]) and \
+                ("vpnstart" in declined or facts["task"] == "ok")
+            if not check_only and not (tun_error or prep or denied) and not reached:
                 problem(2, "attention", tr("Настройка не подтвердилась", "Setup isn't confirmed"),
-                        tr("Windows выполнила шаг, но TUN или автозапуск сейчас не в том состоянии. Нажми "
-                           "«Проверить снова».", "Windows ran the step, but TUN or the autostart isn't in place now. "
-                           "Press “Check again”."), "check", tr("Проверить снова", "Check again"))
+                        tr("Windows всё выполнила, но TUN или автозапуск так и не заработал. Нажми «Проверить снова».", "Windows did its part, but TUN or the autostart still doesn't work. "
+                                                 "Press Check again."), "check", tr("Проверить снова", "Check again"))
 
         def step_servers():
             import leak_check
@@ -1445,11 +1628,10 @@ class Window(Frameless, QWidget):
             if live is not None and (error or not info):
                 problem(1, "fail", tr("VPN не отвечает", "The VPN doesn't answer") if live.running
                         else tr("VPN не запущен", "The VPN isn't running"),
-                        tr(f"{live.name} запущен, но выбранный сервер не отвечает. Выбери другой сервер в "
-                           f"{live.name}.", f"{live.name} is running but the selected server doesn't answer. Pick "
-                           f"another server in {live.name}.") if live.running else
-                        tr(f"{live.name} не запущен. Сайты из списка сейчас не откроются.",
-                           f"{live.name} isn't running. Sites on the list won't open now."),
+                        tr(f"{live.name} запущен, но сервер не отвечает. Выбери в {live.name} другой сервер.", f"{live.name} is running, but the server doesn't answer. Choose another "
+                                            f"server in {live.name}.") if live.running else
+                        tr(f"Пока {live.name} не запущен, сайты из списка не откроются.",
+                           f"While {live.name} isn't running, sites on the list won't open."),
                         "open_vpn" if live.running else "launch_vpn",
                         tr("Выбрать сервер", "Pick a server") if live.running else tr("Запустить VPN", "Start the VPN"))
                 mark("servers", "fail")
@@ -1494,8 +1676,10 @@ class Window(Frameless, QWidget):
                         text, "restart_vpn", tr("Перезапустить v2rayN", "Restart v2rayN"))
                 mark("route", "fail", text)
             elif state == "off" and found.get("tun"):
-                mark("route", "unknown", tr("Адаптер был активен. Маршрут не подтверждён.",
-                                            "The adapter was active. Route not verified."))
+                mark("route", "unknown", tr("TUN включён, но проверка не увидела, что трафик идёт через VPN. Проверь "
+                                            "сервер в v2rayN.",
+                                            "TUN is on, but the check didn't see traffic going through the VPN. "
+                                            "Check the server in v2rayN."))
             elif state == "off":
                 found["mode"] = "proxy"
                 mark("route", "warn", text)
@@ -1537,13 +1721,14 @@ class Window(Frameless, QWidget):
             context = {"vpn_items": found.get("vpn_items", len(found["items"])),
                        "mode": found["mode"], "client": getattr(live, "name", None), "port": found.get("port"),
                        "route_version": 2, "proxy": bool(found.get("proxy"))}
-            if found["mode"] == "proxy" and found.get("proxy"):
+            if found["mode"] == "proxy" and found.get("proxy") and "tun" not in declined:
                 # verified: the proxy works, TUN is off. Said plainly, with the one step that turns TUN on
                 problem(2.5, "attention", tr("VPN работает только для настроенных приложений",
                                              "The VPN works only for configured apps"),
-                        tr("Проверено: сайты и приложения, которые используют прокси, идут через VPN. TUN выключен, "
-                           "поэтому остальные программы выходят напрямую.", "Checked: sites and apps that use the "
-                           "proxy go through the VPN. TUN is off, so other programs go direct."), "setup",
+                        tr("Браузеры и программы с прокси идут через VPN. Игры, консоль и остальные выходят мимо "
+                           "него, потому что TUN выключен.", "Browsers and programs with a proxy use "
+                                                                            "the VPN. Games, the console and the "
+                                                                            "rest go around it because TUN is off."), "setup",
                         tr("Включить TUN", "Turn on TUN"))
             if found["problems"]:
                 _rank, outcome, title, text, action, action_text = sorted(found["problems"], key=lambda p: p[0])[0]
@@ -1552,6 +1737,12 @@ class Window(Frameless, QWidget):
                 self.remember_check("attention", tr("Проверено не всё", "Not everything was checked"),
                                     next(title for state, title in found["items"] if state == "unknown"), "check",
                                     tr("Проверить снова", "Check again"), found["items"], **context)
+            elif "servers" not in keys:
+                self.remember_check("attention", tr("Настроено, но не проверено", "Set up, but not checked"),
+                                    tr("Яйцегейт узнает, отвечает ли сервер и какой адрес видят сайты. Меньше минуты.",
+                                       "Yaytsegate finds out whether the server answers and which address sites see. "
+                                       "Less than a minute."), "check", tr("Проверить", "Check"), found["items"],
+                                    **context)
             else:
                 self.remember_check("ok", items=found["items"], **context)
             QTimer.singleShot(400, lambda: (self.snapshot.refresh(), self.show_home()))
@@ -1622,8 +1813,10 @@ class Window(Frameless, QWidget):
                 self.strict_toggle.setChecked(True)
             if not confirm(self, tr("Усиленная защита", "Enhanced protection"),
                            tr("Выключить усиленную защиту?", "Turn enhanced protection off?"),
-                           tr("Сайты и приложения из списка снова смогут выйти в интернет без VPN.",
-                              "Sites and apps on the list will be able to go online without the VPN again."),
+                           tr("Когда VPN отключится, сайты и приложения из списка откроются напрямую, с твоим "
+                              "настоящим адресом.",
+                              "When the VPN is off, sites and apps on the list will open directly, with your real "
+                              "address."),
                            action=tr("Выключить", "Turn off"), danger=True, hold=5):
                 return
             self.store_strict(enabled=False)
@@ -1652,8 +1845,8 @@ class Window(Frameless, QWidget):
             toggle.setChecked(True)
             toggle.setEnabled(False)
         self.hero.show_state("working", tr("Включаем усиленную защиту…", "Turning on enhanced protection…"),
-                             tr("Перекрываем выход в интернет без VPN и проверяем, что он закрыт.",
-                                "Closing the way out without the VPN and checking that it's closed."))
+                             tr("Закрываем выход без VPN и пробуем через него пройти.",
+                                "Closing the way out without the VPN and trying to get through it."))
         self.hero.egg.set_state(self.hero.egg.state if self.hero.egg.state in ("ok", "attention") else "ok")
         self.hero.egg.steel_check()
         self.sidebar.status.show_state("working", tr("Проверяем…", "Checking…"), "")
@@ -1679,7 +1872,8 @@ class Window(Frameless, QWidget):
             note = ""
             import package_watch
             if package_watch.missing(routing_rules.load()):
-                return False, tr("Приложение не найдено. Проверь привязку.", "App missing. Check the linked app.")
+                return False, tr("Файл приложения не нашёлся. Выбери его заново.", "The app's file wasn't found. Choose it "
+                                                                             "again.")
             programs = firewall.wanted()
             if programs:
                 try:   # never a hidden administrator prompt here: «Настроить» installs the helper
@@ -1696,8 +1890,8 @@ class Window(Frameless, QWidget):
             items = leak_check.run(updates.vpn_port(), selected, strict=True, firewall=synced)
             after = site_access.configuration(site_access.current())
             if not signature or signature != after or before["selected"] != selected:
-                return False, tr("Настройки изменились или шлюз не готов. Повтори проверку.",
-                                 "Settings changed or the gateway is not ready. Check again.")
+                return False, tr("Настройки поменялись во время проверки. Проверь ещё раз.",
+                                 "The settings changed during the check. Check again.")
             evidence["configuration"] = signature
             # steel means «no way out without the VPN»: the VPN answers and nothing the gate or the firewall should
             # close is open. Browser settings (WebRTC, location) and Windows are their own switches, not this one.
@@ -1759,30 +1953,20 @@ class Window(Frameless, QWidget):
     # ------------------------------------------------------------ Сайты и приложения
 
     def sites_page(self, page):
-        """Two tabs: the list of sites and apps, and the VPN servers they may use (the ticks of the first
-        Yaytsegate, now next to what they serve)."""
+        """The list of sites and apps."""
         from ui.records import Catalog
-        from ui.shell import Segmented
         box = self.lane(page, scroll=False)
         add = QPushButton("+ " + tr("Добавить", "Add"), objectName="primary")
         add.setCursor(Qt.CursorShape.PointingHandCursor)
         add.setMinimumHeight(px(34))
         self.page_head(box, tr("Сайты и приложения", "Sites and apps"),
-                       tr("Каждому сайту — свой путь, браузер и приложения.",
-                          "Each site gets its own route, browser and apps."), add)
-        self.sites_tabs = Segmented([tr("Список", "List"), tr("Серверы VPN", "VPN servers")])
-        tabs_line = QHBoxLayout()
-        tabs_line.setContentsMargins(0, 0, 0, 0)
-        tabs_line.addWidget(self.sites_tabs)
-        tabs_line.addStretch()
-        box.addLayout(tabs_line)
-        box.addSpacing(px(10))
-        self.sites_stack = FadeStack()
+                       tr("Что открывать через VPN, а что напрямую.",
+                          "What opens through the VPN and what opens directly."), add)
         listing = QWidget(objectName="list")
         listing_box = QVBoxLayout(listing)
         listing_box.setContentsMargins(0, 0, 0, 0)
         self.catalog = Catalog()
-        add.clicked.connect(lambda: (self.show_sites_tab(0), self.catalog.show_add(True)))
+        add.clicked.connect(lambda: self.catalog.show_add(True))
         self.catalog.changed.connect(self.change_record)
         self.catalog.remove.connect(self.remove_record)
         self.catalog.bind.connect(self.bind_app)
@@ -1800,20 +1984,8 @@ class Window(Frameless, QWidget):
         area.setFrameShape(QFrame.Shape.NoFrame)
         area.setWidget(listing)
         self.sites_area = area
-        self.sites_stack.addWidget(area)
-        servers = QWidget(objectName="page")
-        self.embedded = True
-        self.servers_page(servers)
-        self.embedded = False
-        self.sites_stack.addWidget(servers)
-        box.addWidget(self.sites_stack, 1)
-        self.sites_tabs.changed.connect(self.show_sites_tab)
+        box.addWidget(area, 1)
         self.rule_rows = None
-
-    def show_sites_tab(self, index):
-        if self.sites_tabs.current != index:
-            self.sites_tabs.set_current(index)
-        self.sites_stack.show_page(index)
 
     def programs_ready(self, _found, error):
         self.loading_programs = False
@@ -1875,22 +2047,27 @@ class Window(Frameless, QWidget):
                 first = next((r for r in sites if strict_gate.matches(site_icons.host_of(rule.target),
                                                                       strict_gate.site_domains(r))), None)
                 if first and first != rule and not routing_rules.same_route(first, rule):
-                    problem = tr(f"Есть другое правило для {first.name}. Сверь подключения.",
-                                 f"Another rule applies to {first.name}. Check both connections.")
+                    problem = tr(f"У {first.name} есть своя запись с другим подключением. Сделай их одинаковыми.",
+                                 f"{first.name} has its own record with another connection. Make them the same.")
             text = [problem] if problem else []
             unresolved = self.data.get("unresolved_apps", ())
             if any(r.id in unresolved for r in [rule, *apps]):
-                text.append(tr("Приложение не найдено или обновляется. Проверь привязку.",
-                               "App missing or updating. Check the linked app."))
+                text.append(tr("Файл приложения не нашёлся. Если оно сейчас обновляется, подожди. Если нет, выбери "
+                               "файл заново.",
+                               "The app's file wasn't found. If the app is updating, wait. If not, choose the file "
+                               "again."))
                 if not is_site:
                     problem = text[-1]
             if is_site:
                 if not (self.data.get("strict") or {}).get("enabled"):
-                    text.append(tr("Для правил сайтов нужны усиленная защита и браузер с прокси Windows.",
-                                   "Site rules need enhanced protection and a browser using the Windows proxy."))
+                    text.append(tr("Пока усиленная защита выключена, без VPN сайт может открыться напрямую.",
+                                   "While enhanced protection is off, the site may open directly when the VPN is "
+                                   "down."))
                 else:
-                    text.append(tr("Только для браузеров с прокси Windows. Свой прокси и QUIC не покрываются.",
-                                   "Requires a browser using the Windows proxy. Custom proxies and QUIC aren't covered."))
+                    text.append(tr("Работает в браузерах, которые используют прокси Windows. Если в браузере указан "
+                                   "свой прокси, запись на него не действует.",
+                                   "Works in browsers that use the Windows proxy. If a browser has its own proxy, "
+                                   "the record doesn't apply to it."))
             supported = site_access.SUPPORTED.get(Path(browser or "").name.casefold())
             checked = steel and is_site and guards.get(supported, False) and not problem and rule.route == "vpn"
             entries.append(Entry(rule, self.record_picture(rule), [(app, self.record_picture(app)) for app in apps],
@@ -1910,9 +2087,15 @@ class Window(Frameless, QWidget):
             self.show_home()
 
     def program_picture(self, exe):
-        if not exe or not Path(exe).exists():
+        try:
+            key = (str(exe), Path(exe).stat().st_mtime, px(44)) if exe else None
+        except OSError:
+            key = None
+        if key is None:
             return None
-        return tile(site_icons.package_logo(exe) or QFileIconProvider().icon(QFileInfo(exe)), px(44))
+        if key not in PICTURES:
+            PICTURES[key] = tile(site_icons.package_logo(exe) or QFileIconProvider().icon(QFileInfo(exe)), px(44))
+        return PICTURES[key]
 
     def record_picture(self, rule):
         """The real icon of a site (cached PNG, fetched once in the background) or app; None: the letter tile."""
@@ -1978,8 +2161,9 @@ class Window(Frameless, QWidget):
             return
         if rule.isolated and not confirm(
                 self, tr("Удалить запись", "Delete record"), tr(f"Удалить «{rule.name}»?", f"Delete “{rule.name}”?"),
-                tr("Его отдельный профиль браузера тоже удалится: вход и cookies этого сайта пропадут, их не вернуть.",
-                   "Its own browser profile is deleted too: the site's sign-ins and cookies go and can't come back."),
+                tr("Вместе с записью удалится отдельный профиль браузера. На сайт придётся войти заново.",
+                   "The separate browser profile is deleted with the record. You'll have to sign in to the site "
+                   "again."),
                 action=tr("Удалить", "Delete"), danger=True):
             return
         from dataclasses import asdict
@@ -2003,8 +2187,8 @@ class Window(Frameless, QWidget):
             if rule.isolated:
                 site_profiles.remove(rule.id)
             global_mode.forget_rules({item.id for item in self.rules})
-            self.notify(tr(f"«{rule.name}» удалён · Вернуть можно в «Настройки → История»",
-                           f"“{rule.name}” deleted · Bring it back in Settings → History"))
+            self.notify(tr(f"«{rule.name}» удалён. Вернуть можно в «Истории»",
+                           f"“{rule.name}” deleted. Bring it back in History"))
         self.catalog.leave(rule.id, gone)
 
     def unbind_app(self, app_id):
@@ -2107,10 +2291,10 @@ class Window(Frameless, QWidget):
                                                    tr("автоматически", "automatic")))
                 if not confirm(self, tr("Приложение", "App"),
                                tr(f"Привязать {name} к {site.name}?", f"Link {name} to {site.name}?"),
-                               tr(f"Сейчас у приложения своё правило ({route(current)}). Заменить его правилом сайта "
-                                  f"({route(site)}) и убрать прежнюю привязку?",
-                                  f"The app has its own rule ({route(current)}). Replace it with the site rule "
-                                  f"({route(site)}) and remove its previous link?"),
+                               tr(f"У приложения уже есть своя запись: {route(current)}. Теперь оно будет "
+                                  f"открываться как сайт: {route(site)}.",
+                                  f"The app already has its own record: {route(current)}. Now it will open like the "
+                                  f"site: {route(site)}."),
                                action=tr("Заменить", "Replace"), danger=site.route == "direct"):
                     return
                 updated = routing_rules.bind_program(self.rules, site, name, exe, confirmed=True)
@@ -2145,7 +2329,8 @@ class Window(Frameless, QWidget):
         try:
             if routing_rules.load() != self.rules:
                 self.refresh_rules()
-                raise ValueError(tr("Список обновился. Повтори изменение.", "List updated. Retry the change."))
+                raise ValueError(tr("Пока ты менял запись, список обновился. Повтори изменение.", "The list was updated while you were "
+                                                                            "editing. Make the change again."))
             routing_rules.save(candidate, expected=self.rules)
         except (ValueError, OSError, KeyError, TypeError) as error:
             diagnostics.log_error("rules", error)
@@ -2165,12 +2350,13 @@ class Window(Frameless, QWidget):
     # ------------------------------------------------------------ Настройки
 
     def settings_page(self, page):
-        """Nine groups (section 8 of the handoff). Every older place keeps working: its rows moved here."""
+        """The settings sections; the sidebar chooses. Every older place keeps working: its rows live here."""
         from ui.home import LinkRow
         from ui.settings_area import SettingsArea, GROUPS
         box = self.lane(page, scroll=False)
         self.settings_area = SettingsArea()
         self.settings_area.opened.connect(self.settings_opened)
+        self.settings_area.jumped.connect(self.select_page)
         box.addWidget(self.settings_area, 1)
         g = self.settings_area.group
         self.group_boxes = {key: g(key).box for key, *_rest in GROUPS}
@@ -2181,6 +2367,7 @@ class Window(Frameless, QWidget):
             self.privacy.deleteLater()
         self.privacy = None
         self.settings_ready = False
+        self.filling = None
         self.vpn_row = None
         self.router_state = None
         for attribute in ("strict_row", "strict_toggle", "browser_panel"):
@@ -2188,10 +2375,13 @@ class Window(Frameless, QWidget):
                 delattr(self, attribute)
 
     def ensure_settings(self):
+        """Finish building the settings sections now (usually they are ready: see `prepare`)."""
         if self.settings_ready:
             return
         from ui.settings_area import GROUPS
-        self.fill_groups()
+        self.filling = self.filling or self.fill_groups()
+        for _section in self.filling:
+            pass
         self.settings_ready = True
         for key, *_rest in GROUPS:
             if key != "history":
@@ -2201,6 +2391,50 @@ class Window(Frameless, QWidget):
         if self.data:
             self.apply_snapshot(self.data)
         self.adapt()
+
+    def prepare(self):
+        """Build what isn't shown yet in small pieces while nothing happens, so that the first click on a section
+        opens it at once instead of waiting for its rows."""
+        content = self.content
+        if content is None or getattr(self, "preparing", None) is content:
+            return
+        self.preparing = content
+
+        def piece():
+            if self.content is not content or not self.isVisible():
+                self.preparing = None
+                return
+            if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+                timer.start(250)
+                return
+            if not BROWSERS[0] and time.monotonic() < deadline:      # still being looked for beside the window
+                timer.start(60)
+                return
+            if not self.sites_loaded:
+                self.sites_loaded = True
+                self.refresh_rules()
+            elif not self.settings_ready:
+                self.filling = self.filling or self.fill_groups()
+                if next(self.filling, None) is None:
+                    self.ensure_settings()
+            elif self.privacy is None:
+                spot = QCursor.pos()         # the biggest piece waits until the mouse rests
+                if spot != self.mouse_was:
+                    self.mouse_was = spot
+                    timer.start(500)
+                    return
+                import privacy_center
+                self.privacy = privacy_center.PrivacyCenter(self)
+                self.privacy.hide()
+            else:
+                return
+            timer.start(40)
+        self.mouse_was = None
+        deadline = time.monotonic() + 8
+        timer = QTimer(content, singleShot=True)
+        timer.timeout.connect(piece)
+        warm_up()
+        timer.start(400)
 
     def subpage_host(self, group, name, title, subtitle=""):
         """A page inside a group that holds a full-height part (servers list, privacy center)."""
@@ -2219,6 +2453,7 @@ class Window(Frameless, QWidget):
         return row
 
     def fill_groups(self):
+        """Build the sections; yields after each one, so it can run in pieces."""
         boxes = self.group_boxes
         LinkRow = self.link_row
         # ---------------- Подключение
@@ -2232,128 +2467,106 @@ class Window(Frameless, QWidget):
         find.clicked.connect(self.find_vpn_folder)
         box.addWidget(set_row(tr("Найти программу заново", "Find the app again"),
                               tr("v2rayN, Hiddify, Clash и похожие", "v2rayN, Hiddify, Clash and the like"), find))
-        box.addWidget(label("Discord", "section"))
-        self.discord_toggle = Switch()
-        self.discord_toggle.clicked.connect(self.switch_discord_fix)
-        self.discord_row = set_row("Discord Fix", tr("Голос и Discord работают без VPN. Быстрее — в меню значка "
-                                                    "в трее.", "Voice and Discord work without a VPN. Quicker: the "
-                                                    "tray icon's menu."), with_help(self.discord_toggle, tr(
-            "Провайдер мешает Discord: не работают звонки, не грузится приложение. Discord Fix (на основе zapret) "
-            "слегка меняет только пакеты Discord, и провайдер их пропускает. Другие сайты, игры и VPN он не трогает. "
-            "Включается вместе с Discord. Пока открыт Minecraft, фикс сам встаёт на паузу: с ним лаунчер не "
-            "запускается. При первом включении Windows один раз попросит разрешение администратора.",
-            "Your provider gets in Discord's way: calls fail, the app won't load. Discord Fix (based on zapret) "
-            "slightly changes only Discord's packets so the provider lets them through. Other sites, games and the "
-            "VPN are untouched. It starts with Discord. While Minecraft is open it pauses itself: the launcher "
-            "doesn't start with it. The first time, Windows asks for administrator permission once."), "Discord Fix"))
-        box.addWidget(self.discord_row)
-        QTimer.singleShot(0, self.show_discord_fix)
-        box.addWidget(label(tr("Серверы", "Servers"), "section"))
-        box.addWidget(self.open_row(tr("Серверы VPN", "VPN servers"), tr(
-            "Теперь в «Сайтах и приложениях», вкладка «Серверы VPN».",
-            "Now in “Sites and apps”, the “VPN servers” tab."), SERVERS_PAGE))
-        box.addWidget(label(tr("Поиск сайтов по имени", "Finding sites by name"), "section"))
         dns = QPushButton(tr("Выбрать", "Choose"))
         dns.setCursor(Qt.CursorShape.PointingHandCursor)
         dns.clicked.connect(self.choose_dns)
-        box.addWidget(set_row(tr("Спрашивать адреса у", "Ask for addresses at"),
-                              tr("Cloudflare, Quad9 или Google вместо того, что стоит в v2rayN",
-                                 "Cloudflare, Quad9 or Google instead of what v2rayN uses"), dns))
+        box.addWidget(set_row(tr("DNS для v2rayN", "DNS for v2rayN"),
+                              tr("Кто подсказывает v2rayN адреса сайтов, которые открываются без VPN",
+                                 "Who tells v2rayN the addresses of sites that open without the VPN"), dns))
         protect = QPushButton(tr("Выбрать", "Choose"))
         protect.setCursor(Qt.CursorShape.PointingHandCursor)
         protect.clicked.connect(self.edit_protected_apps)
-        box.addWidget(label(tr("Сервер", "Server"), "section"))
         box.addWidget(set_row(tr("Не менять сервер во время загрузок", "Keep the server during downloads"),
-                              tr("Пока работают эти программы, сервер не переключается",
-                                 "While these apps run the server isn't switched"), protect))
+                              tr("Пока открыты выбранные программы, Яйцегейт не переключит сервер",
+                                 "While the chosen programs are open, Yaytsegate won't switch the server"), protect))
         self.client_start = Switch()
         self.client_start.clicked.connect(self.change_client_start)
         self.client_start_row = set_row(tr("Запускать VPN вместе с Windows", "Start the VPN with Windows"), "",
                                         self.client_start)
         self.client_start_row.hide()
         box.addWidget(self.client_start_row)
+        box.addWidget(label("Kill switch", "section"))
+        from ui.kill_card import KillCard
+        self.kill_card = KillCard(self)
+        box.addWidget(self.kill_card)
+        box.addWidget(label("Discord", "section"))
+        self.discord_toggle = Switch()
+        self.discord_toggle.clicked.connect(self.switch_discord_fix)
+        self.discord_row = set_row("Discord Fix", tr("Discord и звонки в нём работают без VPN. Включить можно и из "
+                                                     "меню значка возле часов.", "Discord and its calls work without a VPN. You can "
+                                                               "also turn it on from the icon by the clock."), with_help(self.discord_toggle, tr(
+            "Некоторые провайдеры мешают Discord: он не загружается, звонки не проходят. Discord Fix меняет пакеты "
+            "Discord так, что провайдер их пропускает. Сайты, игры и VPN он не трогает.\n\nВключается вместе с "
+            "Discord. Пока открыт Minecraft, стоит на паузе, иначе не запустится лаунчер. В первый раз Windows "
+            "спросит разрешение. Сделан на основе zapret.",
+            "Some providers get in Discord's way: it won't load and calls fail. Discord Fix changes Discord's "
+            "packets so the provider lets them through. Sites, games and the VPN are untouched.\n\nIt starts with "
+            "Discord. While Minecraft is open it pauses, or the launcher won't start. The first time, Windows asks "
+            "for permission. Based on zapret."), "Discord Fix"))
+        box.addWidget(self.discord_row)
+        QTimer.singleShot(0, self.show_discord_fix)
         box.addWidget(label(tr("Другие сетевые программы", "Other network apps"), "section"))
         self.scan_toggle = Switch()
         self.scan_toggle.clicked.connect(lambda checked: (neighbors.save(scan=bool(checked)), self.snapshot.refresh()))
         box.addWidget(set_row(tr("Находить автоматически", "Detect automatically"), tr(
-            "«Не мешать» — их трафик идёт без VPN. «Работать поверх» — записи Яйцегейта главнее.",
-            "“Leave alone” lets their traffic pass without the VPN. “Take priority” makes Yaytsegate's records "
-            "win."), self.scan_toggle))
+            "Яйцегейт найдёт другие VPN и обходы блокировок. «Не мешать»: такая программа работает мимо VPN. "
+            "«Работать поверх»: Яйцегейт важнее.",
+            "Yaytsegate finds other VPNs and unblockers. “Leave alone”: such a program works around the VPN. “Take "
+            "priority”: Yaytsegate wins."), self.scan_toggle))
         self.neighbor_rows = QVBoxLayout()
         self.neighbor_rows.setSpacing(0)
         box.addLayout(self.neighbor_rows)
 
+        yield True
         # ---------------- Защита
         box = boxes["protect"]
         self.strict_toggle = Switch(tone="steel")
         self.strict_toggle.clicked.connect(self.set_steel)
         self.strict_row = set_row(tr("Усиленная защита", "Enhanced protection"), tr(
-            "Сайты и приложения из списка — только через свой VPN.", "Sites and apps on the list go only through "
-            "their VPN."), with_help(self.strict_toggle, tr(
-                "Обычно сайт из списка идёт через VPN, но если VPN отвалится, он может открыться напрямую — с твоим "
-                "настоящим адресом. Усиленная защита этого не допустит: без VPN такой сайт или приложение просто не "
-                "загрузится. Остальные программы работают как раньше. Перед включением Яйцегейт проверяет, что "
-                "интернет не пропадает, и сам всё вернёт, если что-то пойдёт не так.",
-                "Normally a site on the list goes through the VPN, but if the VPN drops it could open directly, with "
-                "your real address. Enhanced protection prevents that: without the VPN such a site or app just won't "
-                "load. Other programs work as before. Yaytsegate checks that the internet stays before switching on "
-                "and puts everything back if something goes wrong."), tr("Усиленная защита", "Enhanced protection")))
+            "Без VPN сайты и приложения из списка не откроются.", "Without the VPN, sites and apps on the list "
+                                                                     "won't open."), with_help(self.strict_toggle, tr(
+                "Если VPN отключится, сайт может открыться напрямую и узнать твой настоящий адрес. С усиленной "
+                "защитой сайты и приложения из списка в этот момент не загрузятся.\n\nОстальные программы работают "
+                "как раньше. Если после включения пропадёт интернет, Яйцегейт сам вернёт всё как было.",
+                "If the VPN drops, a site may open directly and learn your real address. With enhanced protection, "
+                "sites and apps on the list won't load at that moment.\n\nOther programs work as before. If the "
+                "internet goes away after you turn it on, Yaytsegate puts everything back itself."), tr("Усиленная защита", "Enhanced protection")))
         box.addWidget(self.strict_row)
         self.strict_state = wrapped("", "active")
         self.strict_state.setContentsMargins(2, 0, 0, 4)
+        self.strict_state.hide()
         box.addWidget(self.strict_state)
-        self.kill_all = Switch()
+        self.kill_all = Switch()       # only for a choice made before 1.19; the kill switch does this and more
         self.kill_all.clicked.connect(lambda checked: self.store_strict(kill_all=bool(checked)))
-        box.addWidget(set_row(tr("Без VPN — никакого интернета", "No VPN, no internet"), tr(
-            "Пока VPN не на связи, браузеры и программы, которые идут через Яйцегейт, не выходят в интернет. "
-            "Программы, которые не смотрят на системный прокси (консоль, игры), закрывает только брандмауэр ниже.",
-            "While the VPN is down, browsers and apps going through Yaytsegate stay offline. Apps that ignore the "
-            "system proxy (console, games) are closed only by the firewall below."), self.kill_all))
+        self.kill_all_row = set_row(tr("Без VPN — никакого интернета", "No VPN, no internet"), tr(
+            "Закрывает только то, что идёт через Яйцегейт. Чтобы закрыть все программы, включи kill switch в "
+            "«Подключении».", "Closes only what goes through Yaytsegate. To close every program, turn on the kill switch "
+            "in Connection."), self.kill_all)
+        self.kill_all_row.hide()
+        box.addWidget(self.kill_all_row)
         guarded = privacy_guard.settings()
         self.tracker_toggle = Switch()
         self.tracker_toggle.setChecked(guarded["block_trackers"])
         self.tracker_toggle.clicked.connect(lambda on: self.store_privacy(block_trackers=bool(on)))
         box.addWidget(set_row(tr("Блокировать трекеры", "Block trackers"), tr(
-            "Счётчики и реклама, которые следят за тобой (Google Analytics, Яндекс Метрика, пиксели соцсетей). "
-            "Работает с усиленной защитой.",
-            "Counters and ads that follow you (Google Analytics, Yandex Metrica, social pixels). Works with "
-            "enhanced protection."), self.tracker_toggle))
+            "Google Analytics, Яндекс Метрика и пиксели соцсетей не узнают, какие сайты ты открываешь. Нужна "
+            "усиленная защита.",
+            "Google Analytics, Yandex Metrica and social pixels won't learn which sites you open. Needs enhanced "
+            "protection."), self.tracker_toggle))
         block_button = QPushButton(tr("Настроить", "Set up"))
         block_button.setCursor(Qt.CursorShape.PointingHandCursor)
         block_button.clicked.connect(lambda: blocks.open_blocks(self))
-        box.addWidget(set_row(tr("Запреты на уровне Windows", "Windows-level blocks"), tr(
-            "Сайты, которые не открываются, и программы, которые не запускаются, — даже когда Яйцегейт выключен",
-            "Sites that don't open and programs that don't start, even when Yaytsegate is off"), block_button))
+        box.addWidget(set_row(tr("Запретить сайты и программы", "Forbid sites and programs"), tr(
+            "Windows не даст их открыть, даже когда Яйцегейт выключен",
+            "Windows won't let them open, even with Yaytsegate off"), block_button))
         box.addWidget(label(tr("Брандмауэр", "Firewall"), "section"))
-        self.kill_firewall = Switch()
-        self.kill_firewall.clicked.connect(self.toggle_kill_firewall)
-        self.kill_check = QPushButton(tr("Проверить", "Check"), objectName="quiet")
-        self.kill_check.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.kill_check.clicked.connect(self.check_kill_switch)
-        kill_controls = QWidget()
-        kill_line = QHBoxLayout(kill_controls)
-        kill_line.setContentsMargins(0, 0, 0, 0)
-        kill_line.setSpacing(px(8))
-        kill_line.addWidget(self.kill_check)
-        kill_line.addWidget(self.kill_firewall)
-        self.kill_row = set_row(tr("Не пускать программы в интернет без VPN", "Keep programs offline without the VPN"),
-                                tr("В интернет выходит только программа VPN, остальные — только через неё. Действует с "
-                                   "запуска Windows, даже когда Яйцегейт закрыт. Программы, которые не умеют работать "
-                                   "через прокси, будут без интернета, пока VPN не в режиме TUN.",
-                                   "Only the VPN app reaches the internet; everything else goes through it. Works "
-                                   "from Windows startup, even with Yaytsegate closed. Apps that can't use a proxy "
-                                   "stay offline until the VPN runs in TUN mode."), kill_controls)
-        box.addWidget(self.kill_row)
-        self.kill_state = wrapped("", "desc")
-        self.kill_state.setContentsMargins(2, 0, 0, 4)
-        self.kill_state.hide()
-        box.addWidget(self.kill_state)
         self.firewall_button = QPushButton(tr("Применить", "Apply"), objectName="primary")
         self.firewall_button.clicked.connect(lambda: self.sync_firewall(prompt=True))
         self.firewall_button.hide()
         self.firewall_row = set_row(tr("Правила брандмауэра", "Firewall rules"), "", self.firewall_button)
         box.addWidget(self.firewall_row)
 
+        yield True
         # ---------------- Проверка утечек
         box = boxes["check"]
         check = QPushButton(tr("Проверить", "Check"), objectName="primary")
@@ -2361,9 +2574,7 @@ class Window(Frameless, QWidget):
         check.clicked.connect(lambda: self.check_leaks())
         self.leak_button = check
         self.leak_row = set_row(tr("Что видят сайты", "What sites see"), tr(
-            "Страна VPN, часы, браузер, поиск сайтов по имени и запасной адрес: всё, по чему можно узнать "
-            "настоящий адрес", "VPN country, clock, browser, finding sites by name and the backup address: "
-            "everything that can reveal your real address"), check)
+            "Адрес, страна, время и другие мелочи, по которым сайт узнаёт, где ты на самом деле", "The address, country, time and other details that tell a site where you really are"), check)
         box.addWidget(self.leak_row)
         self.leak_result_title = label(tr("Результат", "Result"), "section")
         box.addWidget(self.leak_result_title)
@@ -2374,17 +2585,18 @@ class Window(Frameless, QWidget):
         net_button = QPushButton(tr("Проверить", "Check"))
         net_button.setCursor(Qt.CursorShape.PointingHandCursor)
         net_button.clicked.connect(lambda: tools.network(self))
-        box.addWidget(set_row(tr("Поиск сайтов и домашняя сеть", "Finding sites and the home network"), tr(
-            "Кто видит, какие сайты ты открываешь; Wi-Fi, удалённый доступ, открытые порты и общие папки",
-            "Who sees which sites you open; Wi-Fi, remote access, open ports and shared folders"), net_button))
+        box.addWidget(set_row(tr("DNS и домашняя сеть", "DNS and home network"), tr(
+            "Кто видит, какие сайты ты открываешь, и можно ли подключиться к твоему компьютеру",
+            "Who sees which sites you open and whether anyone can connect to your computer"), net_button))
         self.console_toggle = Switch()
         self.console_toggle.setChecked(bool(appearance().get("console_check")))
         self.console_toggle.clicked.connect(lambda on: save_appearance(console_check=bool(on)))
         box.addWidget(set_row(tr("Проверять и консольные программы", "Check console programs too"), tr(
-            "curl, git, игры и обновления: выходят ли они без VPN", "curl, git, games and updaters: whether they go "
-            "out without the VPN"), self.console_toggle))
+            "curl, git, игры и обновления могут идти мимо VPN", "curl, git, games and updates may go around the "
+                                                                    "VPN"), self.console_toggle))
         self.show_leak_results()
 
+        yield True
         # ---------------- Браузеры
         box = boxes["browsers"]
         box.addWidget(label(tr("Какой браузер для чего", "Which browser for what"), "section"))
@@ -2393,44 +2605,67 @@ class Window(Frameless, QWidget):
         self.browser_panel.changed.connect(lambda: self.snapshot.refresh())
         self.private_pick = self.browser_panel
         box.addWidget(self.browser_panel)
+        self.brave_row = None
+        import brave_start
+        if brave_start.installed():
+            box.addWidget(label("Brave", "section"))
+            self.brave_toggle = Switch()
+            self.brave_toggle.setChecked(brave_start.wanted())
+            self.brave_toggle.clicked.connect(self.toggle_brave_start)
+            self.brave_row = set_row(tr("Открывать с новой вкладкой", "Open with a new tab"),
+                                     BRAVE_NOTE(), self.brave_toggle)
+            box.addWidget(self.brave_row)
+            self.brave_timer = QTimer(self.brave_row, interval=3000)
+            self.brave_timer.timeout.connect(lambda: self.apply_brave_start() if self.brave_row.isVisible() else None)
+            if brave_start.wanted():
+                QTimer.singleShot(0, self.brave_row, self.apply_brave_start)
+        box.addWidget(label(tr("Местоположение", "Location"), "section"))
+        from ui.place_card import PlaceCard
+        self.place_card = PlaceCard(self)
+        box.addWidget(self.place_card)
         box.addWidget(label(tr("Защита браузеров", "Browser protection"), "section"))
         encryption = QPushButton(tr("Проверить", "Check"))
         encryption.clicked.connect(lambda: tools.connection_security(self))
         box.addWidget(set_row(tr("Шифрование соединения", "Connection encryption"),
-                              tr("Браузер, VPN и вход без пароля", "Browser, VPN and passkeys"), encryption))
+                              tr("Насколько современно защищены браузер, VPN и вход без пароля", "How modern the protection of the browser, VPN "
+                                                                   "and passkeys is"), encryption))
         self.guard_toggle = Switch()
         self.guard_toggle.setChecked(guarded["browser_guard"])
         self.guard_toggle.clicked.connect(self.toggle_guard)
         box.addWidget(set_row(tr("Браузер не выдаёт адрес", "The browser doesn't give away your address"), tr(
-            "Звонки и быстрая загрузка в браузере идут только через VPN, чтобы сайт не узнал настоящий адрес. "
-            "Браузер напишет, что им «управляет организация». Chrome, Edge, Brave, Vivaldi, Яндекс, Firefox.",
-            "Calls and fast loading in the browser go only through the VPN, so a site can't learn your real "
-            "address. The browser will say it's “managed by your organization”. Chrome, Edge, Brave, Vivaldi, "
-            "Yandex, Firefox."), self.guard_toggle))
+            "Звонки и загрузка в браузере идут только через VPN, а место закрыто от сайтов. Браузер напишет, что им "
+            "«управляет организация». Это нормально: так он называет любые такие настройки.",
+            "Calls and loading in the browser go only through the VPN, and your location is closed to sites. The "
+            "browser will say it's “managed by your organization”. That's normal: it says so about any such setting."), self.guard_toggle))
         self.strict_browsers = Switch()
         self.strict_browsers.setChecked(guarded["browser_strict"])
         self.strict_browsers.clicked.connect(self.toggle_browser_strict)
         box.addWidget(set_row(tr("Меньше слежки", "Less tracking"), tr(
-            "Без сторонних cookies, предзагрузки, подсказок поиска и отчётов разработчику. Некоторые входы через "
-            "чужие сайты могут перестать работать.",
-            "No third-party cookies, preloading, search suggestions or reports to the developer. Some sign-ins "
-            "through other sites may stop working."), self.strict_browsers))
+            "Рекламным сетям сложнее следить за тобой, а поиск не получает то, что ты ещё печатаешь. Вход через "
+            "Google или соцсети на некоторых сайтах может сломаться.",
+            "Ad networks find it harder to follow you, and search doesn't get what you're still typing. Signing in "
+            "with Google or a social network may break on some sites."), self.strict_browsers))
         self.links_toggle = Switch()
         self.links_toggle.setChecked(guarded["clean_links"])
         self.links_toggle.clicked.connect(lambda on: self.store_privacy(clean_links=bool(on)))
         box.addWidget(set_row(tr("Убирать метки слежки из ссылок", "Remove tracking tags from links"), tr(
-            "utm, fbclid, gclid, si у YouTube — в ссылках, которые Яйцегейт открывает из других программ",
-            "utm, fbclid, gclid, YouTube's si — in links Yaytsegate opens from other apps"), self.links_toggle))
+            "По метке сайт узнаёт, откуда ты пришёл и кто прислал ссылку. Яйцегейт уберёт её, когда откроешь ссылку "
+            "из другой программы",
+            "A tag tells the site where you came from and who sent the link. Yaytsegate removes it when you open a "
+            "link from another program"), self.links_toggle))
         self.router_button = QPushButton(tr("Включить", "Turn on"))
         self.router_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.router_button.clicked.connect(lambda: self.offer_link_router())
         self.router_row = set_row(tr("Открывать ссылки в нужном браузере", "Open links in the right browser"), tr(
-            "Ссылки из Telegram и Discord попадут в браузер своего сайта. Яйцегейт станет браузером Windows.",
-            "Links from Telegram and Discord land in their site's browser. Yaytsegate becomes Windows' browser."),
+            "Ссылка из Telegram или Discord откроется в том браузере, который ты выбрал для сайта. Для этого "
+            "Яйцегейт станет браузером по умолчанию.",
+            "A link from Telegram or Discord opens in the browser you chose for the site. For that Yaytsegate "
+            "becomes the default browser."),
             self.router_button)
         self.router_note = self.router_row.note
         box.addWidget(self.router_row)
 
+        yield True
         # ---------------- Мои данные
         box = boxes["mydata"]
         box.addWidget(label(tr("Остальные сайты", "Other sites"), "section"))
@@ -2439,8 +2674,8 @@ class Window(Frameless, QWidget):
         for combo, kind in ((self.default_cookies, "cookies"), (self.default_cache, "cache")):
             combo.activated.connect(lambda _index, kind=kind: self.store_default(kind))
         box.addWidget(set_row(tr("При очистке у остальных сайтов", "When cleaning, other sites"),
-                              tr("У сайтов из списка — своё в их записи", "Sites on the list have their own in their "
-                                 "record"), self.default_cookies))
+                              tr("Для сайтов из списка это задаётся в их карточке", "For sites on the list this is set in "
+                                                                          "their card"), self.default_cookies))
         box.addWidget(set_row(tr("Кэш остальных сайтов", "Cache of other sites"),
                               tr("Картинки и файлы, которые браузер сохранил", "Images and files the browser stored"),
                               self.default_cache))
@@ -2487,9 +2722,9 @@ class Window(Frameless, QWidget):
         box.addWidget(self.progress_panel)
         box.addWidget(label(tr("Приложения", "Apps"), "section"))
         box.addWidget(self.open_row(tr("Что о тебе знают приложения", "What apps know about you"),
-                                    tr("Что программы хранят о тебе и этом компьютере; убрать можно с возможностью "
-                                       "вернуть", "What apps keep about you and this computer; removable with a way "
-                                       "back"), PROGRAMS_PAGE))
+                                    tr("Что программы записали о тебе и компьютере. Лишнее можно убрать, а потом "
+                                       "вернуть", "What programs stored about you and the computer. Remove what you "
+                                                  "don't need and bring it back later"), PROGRAMS_PAGE))
         from ui.shell import Segmented
         holder, holder_box = self.subpage_host("mydata", "apps", tr("Что о тебе знают приложения",
                                                                     "What apps know about you"))
@@ -2503,8 +2738,8 @@ class Window(Frameless, QWidget):
         self.privacy_hosts[PROGRAMS_PAGE] = inner
         box.addWidget(label(tr("Перед отправкой", "Before sending"), "section"))
         box.addWidget(self.open_row(tr("Фото, скриншоты и текст", "Photos, screenshots and text"),
-                                    tr("Убрать место съёмки, модель камеры, телефоны и номера карт",
-                                       "Remove the place, camera model, phones and card numbers"), SENDING_PAGE))
+                                    tr("Убрать из них место съёмки, телефоны и номера карт",
+                                       "Remove the place of shooting, phones and card numbers from them"), SENDING_PAGE))
         self.make_sending_rows()
         sending_box = self.settings_area.group("mydata").subpage("sending", tr("Перед отправкой", "Before sending"),
                                                                  scroll=False)
@@ -2517,43 +2752,48 @@ class Window(Frameless, QWidget):
         erase = QPushButton(tr("Стереть", "Erase"), objectName="danger")
         erase.clicked.connect(self.erase_traces)
         box.addWidget(set_row(tr("Стереть следы Яйцегейта", "Erase Yaytsegate's traces"), tr(
-            "Значки и профили удалённых сайтов, результаты проверок и отчёты. Записи и настройки останутся",
-            "Logos and profiles of deleted sites, check results and reports. Records and settings stay"), erase))
+            "Удалит результаты проверок, отчёты, значки и профили сайтов, которых нет в списке. Настройки останутся",
+            "Deletes check results, reports, icons and profiles of sites no longer on the list. Settings stay"), erase))
 
+        yield True
         # ---------------- Windows
         box = boxes["windows"]
         self.windows_toggle = Switch()
         self.windows_toggle.setChecked(guarded["windows_privacy"])
         self.windows_toggle.clicked.connect(self.toggle_windows_privacy)
         box.addWidget(set_row(tr("Приватность Windows", "Windows privacy"), tr(
-            "Не давать рекламный номер, скрывать от сайтов список языков и закрыть приложениям местоположение. "
-            "Если выключить, всё вернётся как было.",
-            "No advertising number, the language list hidden from sites and location closed to apps. Turning it "
-            "off puts everything back."), self.windows_toggle))
+            "Программы не получат рекламный номер и место, а сайты не увидят список твоих языков. Выключишь — всё "
+            "вернётся как было.",
+            "Programs won't get the advertising ID or your location, and sites won't see your language list. Turn it "
+            "off and everything goes back."), self.windows_toggle))
         box.addWidget(self.open_row(tr("Проверить Windows", "Check Windows"),
-                                    tr("Отчёты разработчику, разрешения, фоновые задачи и кто может включить камеру",
-                                       "Reports to the developer, permissions, background tasks and who can use the "
-                                       "camera"), WINDOWS_PAGE))
+                                    tr("Что Windows отправляет Microsoft и каким программам доступны камера и "
+                                       "микрофон",
+                                       "What Windows sends to Microsoft and which programs can use the camera and "
+                                       "microphone"), WINDOWS_PAGE))
         holder, holder_box = self.subpage_host("windows", "audit", tr("Проверить Windows", "Check Windows"),
                                                tr("Ничего не меняется без твоего нажатия.",
                                                   "Nothing changes until you press a button."))
         self.privacy_hosts[WINDOWS_PAGE] = holder
-        for text, note, tool in ((tr("Компьютер", "Computer"), tr("Что о нём видно: модель, серийные номера, сеть",
-                                                                  "What can be seen about it: model, serial numbers, "
-                                                                  "network"), tools.hardware),
-                                 (tr("Шифрование дисков", "Drive encryption"), tr("Защищены ли диски, если ноутбук "
-                                                                                 "украдут", "Whether the drives are "
-                                                                                 "protected if the laptop is stolen"),
+        for text, note, tool in ((tr("Компьютер", "Computer"), tr("Какие номера программы могут прочитать и узнать "
+                                                                  "по ним компьютер",
+                                                                  "Which numbers programs can read to recognise the "
+                                                                  "computer"), tools.hardware),
+                                 (tr("Шифрование дисков", "Drive encryption"), tr("Прочитает ли файлы тот, кто "
+                                                                                  "украдёт ноутбук", "Whether someone who "
+                                                                                            "steals the laptop can "
+                                                                                            "read your files"),
                                   tools.disks)):
             button = QPushButton(tr("Открыть", "Open"))
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.clicked.connect(lambda _checked=False, tool=tool: tool(self))
             box.addWidget(set_row(text, note, button))
 
+        yield True
         # ---------------- История
         box = boxes["history"]
-        box.addWidget(wrapped(tr("Всё, что Яйцегейт изменил, и резервные копии. Любое изменение можно вернуть.",
-                                 "Everything Yaytsegate changed, and the backups. Any change can be undone."),
+        box.addWidget(wrapped(tr("Что Яйцегейт поменял. Любое изменение можно вернуть.",
+                                 "What Yaytsegate changed. Any change can be undone."),
                               "pageSub"))
         holder = QWidget(objectName="list")
         holder.setLayout(QVBoxLayout())
@@ -2561,6 +2801,7 @@ class Window(Frameless, QWidget):
         box.addWidget(holder, 1)
         self.privacy_hosts[HISTORY_PAGE] = holder
 
+        yield True
         # ---------------- Программа
         box = boxes["app"]
         self.setup_button = QPushButton("")
@@ -2597,14 +2838,14 @@ class Window(Frameless, QWidget):
         self.motion_toggle.setChecked(reduce_motion())
         self.motion_toggle.clicked.connect(self.toggle_motion)
         box.addWidget(set_row(tr("Меньше движения", "Less motion"), tr(
-            "Спокойные переходы без полётов. По умолчанию как в Windows",
-            "Calm transitions without flying. Follows Windows by default"), self.motion_toggle))
+            "Без анимаций. Пока не трогаешь, работает как в Windows",
+            "No animations. Until you change it, it follows Windows"), self.motion_toggle))
         self.advanced_toggle = Switch()
         self.advanced_toggle.setChecked(view_mode.advanced())
         self.advanced_toggle.clicked.connect(self.toggle_advanced)
         box.addWidget(set_row(tr("Подробный режим", "Detailed view"), tr(
-            "Полные пути, все файлы программ и технические подробности. По умолчанию — только главное",
-            "Full paths, every app file and technical details. By default only what matters"),
+            "Показывать полные пути к файлам и технические подробности",
+            "Show full file paths and technical details"),
             self.advanced_toggle))
         box.addWidget(label(tr("Обновления", "Updates"), "section"))
         box.addWidget(set_row(tr(f"Версия {product.VERSION}", f"Version {product.VERSION}"),
@@ -2613,28 +2854,30 @@ class Window(Frameless, QWidget):
         off = QPushButton(tr("Выключить", "Turn off"), objectName="danger")
         off.clicked.connect(lambda: turn_off() if confirm(
             self, product.NAME, tr("Выключить Яйцегейт?", "Turn Yaytsegate off?"),
-            tr("Защита перестанет работать, пока ты снова его не запустишь.",
-               "Protection stops until you start it again."), action=tr("Выключить", "Turn off"), danger=True)
+            tr("Защита не будет работать, пока не запустишь его снова.",
+               "Protection won't work until you start it again."), action=tr("Выключить", "Turn off"), danger=True)
             else None)
         box.addWidget(set_row(tr("Выключить Яйцегейт", "Turn Yaytsegate off"),
                               tr("Сначала спросит подтверждение", "Asks for confirmation first"), off))
 
+        yield True
         # ---------------- Помощь
         box = boxes["help"]
         restore = QPushButton(tr("Восстановить", "Restore"), objectName="primary")
         restore.setCursor(Qt.CursorShape.PointingHandCursor)
         restore.clicked.connect(self.restore_internet)
         self.restore_row = set_row(tr("Пропал интернет", "Internet is gone"), tr(
-            "Снимет блокировку Яйцегейта и проверит подключение. Если Яйцегейт не открывается: «Пуск» → "
-            "«Яйцегейт» → «Восстановление сети».", "Lifts Yaytsegate's block and checks the connection. If "
-            "Yaytsegate won't open: Start → Yaytsegate → Network recovery."), restore)
+            "Яйцегейт снимет свою блокировку и проверит подключение. Если он сам не открывается: «Пуск» → «Яйцегейт» "
+            "→ «Восстановление сети».", "Yaytsegate lifts its block and checks the connection. If it "
+                                                   "doesn't open itself: Start → Yaytsegate → Network recovery."), restore)
         box.addWidget(self.restore_row)
         self.diagnose = QPushButton(tr("Собрать", "Collect"))
         self.diagnose.setCursor(Qt.CursorShape.PointingHandCursor)
         self.diagnose.clicked.connect(self.check_connection)
         box.addWidget(set_row(tr("Отчёт для разработчика", "Report for the developer"), tr(
-            "Что мешает работе. Без адресов, имён и ключей; сначала покажет текст",
-            "What gets in the way. Without addresses, names or keys; shows the text first"), self.diagnose))
+            "Поможет найти причину сбоя. В нём нет адресов, имён и ключей. Перед отправкой увидишь весь текст",
+            "Helps find the cause of a failure. It has no addresses, names or keys. You see the whole text before "
+            "sending"), self.diagnose))
 
     def show_leak_results(self):
         """The last check's lines (states and titles only, as stored)."""
@@ -2652,7 +2895,7 @@ class Window(Frameless, QWidget):
         items = (data or {}).get("items") or []
         self.leak_result_title.setVisible(bool(items))
         describe(self.leak_row, checked_at_text((data or {}).get("at", 0)) or tr(
-            "Ещё не проверялось. Нужен включённый VPN.", "Not checked yet. The VPN must be on."))
+            "Включи VPN и нажми «Проверить».", "Turn on the VPN and press Check."))
         if not items:
             return
         rows = []
@@ -2692,9 +2935,8 @@ class Window(Frameless, QWidget):
             code = result[0] if result else 6
             words = {0: tr("Интернет вернулся: блокировка снята, подключение проверено.",
                            "The internet is back: the block is lifted and the connection checked."),
-                     4: tr("Блокировка снята, но подключения нет: похоже, нет сети. Проверь Wi-Fi или кабель.",
-                           "The block is lifted, but there's no connection: probably no network. Check Wi-Fi or "
-                           "the cable."),
+                     4: tr("Блокировка снята, но интернета нет. Проверь Wi-Fi или кабель.",
+                           "The block is lifted, but there's no internet. Check the Wi-Fi or cable."),
                      9: tr("Уже возвращаю интернет — подожди немного.", "Already restoring the internet — wait a "
                            "moment.")}
             text = words.get(code) or tr("Интернет не вернулся. Открой «Пуск» → «Яйцегейт» → «Восстановление сети» "
@@ -2712,29 +2954,29 @@ class Window(Frameless, QWidget):
         self.photo_button = QPushButton(tr("Открыть", "Open"))
         self.photo_button.clicked.connect(self.open_send_prep)
         self.sending_rows.append(set_row(tr("Фото и скриншоты", "Photos and screenshots"), tr(
-            "Убирает место съёмки, камеру, дату и историю правок, не пережимая картинку; можно закрасить лишнее "
-            "и сразу вставить в мессенджер",
-            "Removes the place, camera, date and edit history without recompressing; paint over what should not "
-            "be seen and paste straight into a messenger"), self.photo_button))
+            "Убрать место съёмки, дату и модель телефона, закрасить лишнее",
+            "Remove the place, date and phone model, paint over what's extra"), self.photo_button))
         text_button = QPushButton(tr("Открыть", "Open"))
         text_button.clicked.connect(lambda: guide.text_tool(self))
         self.sending_rows.append(set_row(tr("Текст без личного", "Text without personal details"), tr(
-            "Прячет телефоны, почту и номера карт перед публикацией",
-            "Hides phones, e-mail and card numbers before posting"), text_button))
+            "Спрятать телефоны, почту и номера карт",
+            "Hide phones, emails and card numbers"), text_button))
         link_button = QPushButton(tr("Проверить", "Check"))
         link_button.clicked.connect(lambda: tools.link(self))
         self.sending_rows.append(set_row(tr("Проверить ссылку", "Check a link"), tr(
-            "Подделка под известный сайт, похожие буквы, скрытый адрес — без открытия ссылки",
-            "A fake of a known site, lookalike letters, a hidden address — without opening the link"), link_button))
+            "Узнать, не подделка ли это, не открывая ссылку",
+            "Find out whether it's a fake without opening the link"), link_button))
         crypt_button = QPushButton(tr("Выбрать файл", "Choose file"))
         crypt_button.clicked.connect(lambda: tools.encrypt(self))
         self.sending_rows.append(set_row(tr("Зашифровать файл", "Encrypt a file"), tr(
-            "Паролем или гибридным ключом age. Здесь же можно открыть файл.",
-            "Use a passphrase or a hybrid age key. Open received files here too."), crypt_button))
+            "Файл откроет только тот, у кого есть пароль или ключ. Расшифровать можно здесь же.",
+            "Only someone with the password or key can open the file. You can decrypt it here too."), crypt_button))
         keys = QPushButton(tr("Открыть", "Open"))
         keys.clicked.connect(lambda: tools.file_keys(self))
         self.sending_rows.append(set_row(tr("Мой ключ для файлов", "My file key"),
-            tr("Получить открытый ключ или сохранить копию личного.", "Get your public key or back up your private key."), keys))
+            tr("Открытый ключ дай тем, кто шлёт тебе файлы. Личный сохрани: без него их не открыть.", "Give the public key to those who send you "
+                                                                      "files. Save the private one: without it you "
+                                                                      "can't open them."), keys))
 
     def tool_button(self, symbol, tooltip):
         button = QPushButton(icon(symbol), "", objectName="tool")
@@ -2766,6 +3008,7 @@ class Window(Frameless, QWidget):
         if not getattr(self, "_native", False):
             self._native = True
             self.native_setup()
+        self.prepare()
 
     def nativeEvent(self, event_type, message):
         result = self.frameless_event(event_type, message)
@@ -2830,8 +3073,8 @@ class Window(Frameless, QWidget):
         """Before something leaves the computer: pictures and text without personal details (spec items 42–55)."""
         from ui.sending import CleaningDiagram, DropZone
         box, _ = self.page_frame(page, tr("Отправка", "Sending"), tr(
-            "Перед тем как отправить фото, скриншот или текст, убери из него то, что не стоит показывать.",
-            "Before sending a photo, screenshot or text, remove what should not be shown."), scroll=True)
+            "Убери лишнее из фото, скриншота или текста, прежде чем отправить.",
+            "Remove what's extra from a photo, screenshot or text before you send it."), scroll=True)
         explain = QFrame(objectName="card")
         explain.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         inner = QVBoxLayout(explain)
@@ -2839,12 +3082,10 @@ class Window(Frameless, QWidget):
         inner.setSpacing(px(6))
         inner.addWidget(CleaningDiagram())
         inner.addWidget(wrapped(tr(
-            "В фото и скриншотах спрятаны сведения, которых не видно на картинке: где снято, на какой телефон, когда "
-            "и кем. Яйцегейт делает копию без них, сам снимок не пережимается, оригинал не меняется. После очистки "
-            "копия проверяется заново.",
-            "Photos and screenshots hide details you can't see: where, on which phone, when and by whom. Yaytsegate "
-            "makes a copy without them; the picture isn't recompressed and the original stays. The copy is checked "
-            "again after cleaning."), "desc"))
+            "В файле фото записано, где, когда и на какой телефон его сняли. Яйцегейт сделает копию без этих "
+            "сведений. Качество и сам снимок не изменятся.",
+            "A photo file says where, when and with which phone it was taken. Yaytsegate makes a copy without that. "
+            "The quality and the original stay the same."), "desc"))
         box.addWidget(explain)
         box.addSpacing(px(6))
         drop = DropZone()
@@ -2857,10 +3098,10 @@ class Window(Frameless, QWidget):
         self.clean_sending_toggle.clicked.connect(lambda on: save_appearance(clean_sending=bool(on)))
         box.addWidget(set_row(
             tr("Чистить картинки при копировании", "Clean copied images"),
-            tr("Пока Яйцегейт запущен, он чистит копии JPG, PNG и WebP и убирает источник у картинок в буфере. "
-               "Снимки без лишних данных, текст и перетаскивание не затрагивает.",
-               "While running, cleans copied JPG, PNG and WebP files and removes source data from clipboard images. "
-               "Plain screenshots, text and drag-and-drop are unchanged."),
+            tr("Копируешь картинку — вставляется уже без места съёмки и модели телефона. Сам файл, текст и "
+               "перетаскивание мышкой Яйцегейт не трогает. Работает с JPG, PNG и WebP.",
+               "You copy a picture and paste it already without the place and phone model. The file itself, text and "
+               "dragging aren't touched. Works with JPG, PNG and WebP."),
             self.clean_sending_toggle))
         box.addSpacing(px(10))
         box.addWidget(label(tr("Инструменты", "Tools"), "section"))
@@ -2894,7 +3135,10 @@ class Window(Frameless, QWidget):
             self.toast.say(text, tone)
 
     def servers_page(self, page):
-        box, self.subtitle = self.page_frame(page, tr("Серверы", "Servers"), " ")
+        box = self.lane(page, scroll=False)
+        self.subtitle = self.page_head(box, tr("Серверы", "Servers"), " ")
+        self.servers_line = QBoxLayout(QBoxLayout.Direction.LeftToRight)     # two lines in a narrow window
+        self.servers_line.setSpacing(px(6))
         row = QHBoxLayout()
         row.setSpacing(px(4))
         self.client_box = Select()
@@ -2910,7 +3154,7 @@ class Window(Frameless, QWidget):
         row.addWidget(self.key_button)
         row.addStretch()
         self.count = label("", "desc")
-        self.count.setToolTip(tr("Отмечено / всего серверов", "Selected / total servers"))
+        self.count.setToolTip(tr("Сколько серверов отмечено и сколько всего", "How many servers are ticked and how many there are"))
         row.addWidget(self.count)
         row.addSpacing(px(6))
         self.sort_box = Select()
@@ -2925,22 +3169,19 @@ class Window(Frameless, QWidget):
         self.search_wait = QTimer(self.search, singleShot=True, interval=140)
         self.search_wait.timeout.connect(lambda: (self.reset_list(), self.render_servers()))
         self.search.textChanged.connect(self.search_wait.start)
-        row.addWidget(self.search)
-        box.addLayout(row)
+        self.servers_line.addLayout(row, 1)
+        self.servers_line.addWidget(self.search)
+        box.addLayout(self.servers_line)
         intro = QHBoxLayout()
         intro.setSpacing(px(8))
-        intro.addWidget(wrapped(tr("Отметь серверы, через которые можно открывать сайты и приложения из списка. "
-                                   "Звезда — сервер по умолчанию.",
-                                   "Tick the servers that sites and apps on the list may use. The star is the "
-                                   "default server."), "desc"), 1)
+        intro.addWidget(wrapped(tr("Отметь серверы, которым доверяешь. Звезда — основной сервер.",
+                                   "Tick the servers you trust. The star is the main one."), "desc"), 1)
         from ui.help import HelpButton
         intro.addWidget(HelpButton(tr(
-            "Яйцегейт сам выбирает для каждого сайта из списка подходящий сервер, но только из отмеченных. "
-            "Неотмеченные он никогда не использует — например, если не доверяешь серверу или он медленный. "
-            "Звездой отмечен сервер, который берётся первым. Сам v2rayN продолжает работать как обычно.",
-            "Yaytsegate picks a server for each site on the list itself, but only among the ticked ones. It never "
-            "uses unticked servers, e.g. ones you don't trust or slow ones. The starred server is tried first. "
-            "v2rayN itself keeps working as usual."), tr("Серверы VPN", "VPN servers")), 0, Qt.AlignmentFlag.AlignTop)
+            "Сайты и приложения из списка открываются только через отмеченные серверы. Первым Яйцегейт возьмёт "
+            "сервер со звездой.\n\nСервер в самом v2rayN от этого не меняется.",
+            "Sites and apps on the list open only through ticked servers. Yaytsegate takes the starred one "
+            "first.\n\nThe server in v2rayN itself doesn't change."), tr("Серверы VPN", "VPN servers")), 0, Qt.AlignmentFlag.AlignTop)
         box.addLayout(intro)
         self.category_bar = QWidget()
         self.categories = QHBoxLayout(self.category_bar)
@@ -2959,7 +3200,7 @@ class Window(Frameless, QWidget):
         scroll.setWidget(listing)
         box.addWidget(scroll, 1)
 
-    # ------------------------------------------------------------ snapshot    # ------------------------------------------------------------ snapshot
+    # ------------------------------------------------------------ snapshot
 
     def busy(self):
         return self.setting_up or bool(self.privacy_worker and self.privacy_worker.isRunning())
@@ -2976,10 +3217,11 @@ class Window(Frameless, QWidget):
             self.waiting_for_snapshot = False
             if not (data.get("vpn_start") or {}).get("pending"):
                 check_only = getattr(self, "waiting_check_only", False)
-                QTimer.singleShot(0, lambda: self.run_setup(check_only=check_only))
+                sheet, self.waiting_sheet = getattr(self, "waiting_sheet", False), False
+                QTimer.singleShot(0, self.open_setup if sheet else lambda: self.run_setup(check_only=check_only))
         elif getattr(self, "resume_setup", False) and data.get("client") is not None:
             self.resume_setup = False   # «Указать программу» continues setup from the same place
-            QTimer.singleShot(0, self.run_setup)
+            QTimer.singleShot(0, self.open_setup)
         self.updating = True
         try:
             self.show_header(data)
@@ -3107,21 +3349,21 @@ class Window(Frameless, QWidget):
         status = (data.get("status") or {}).get("strict") or {}
         self.strict_toggle.setChecked(bool(strict.get("enabled")))
         self.kill_all.setChecked(bool(strict.get("kill_all")))
-        self.kill_all.setEnabled(bool(strict.get("enabled")))
-        self.kill_firewall.setChecked(bool(strict.get("kill_firewall")))
-        self.kill_firewall.setEnabled(bool(strict.get("enabled") and strict.get("kill_all")))
-        self.kill_check.setVisible(bool(strict.get("kill_firewall")))
-        self.show_kill_state(data.get("kill"))
+        self.kill_all_row.setVisible(bool(strict.get("enabled") and strict.get("kill_all"))
+                                     and strict_gate.kill_mode(strict) == "off")
+        self.kill_card.show_data(strict, data.get("kill"))
         if not strict.get("enabled"):
             self.strict_state.setText("")
             self.strict_state.hide()
         else:
             self.strict_state.show()
             if not status.get("enabled"):
-                self.strict_state.setText(tr("Запускается вместе с фоновой задачей…", "Starting with the background task…"))
+                self.strict_state.setText(tr("Включается…", "Turning on…"))
             elif status.get("yielded"):
-                self.strict_state.setText(tr(f"Ждёт: системный прокси занят программой {status['yielded']}",
-                                             f"Waiting: {status['yielded']} holds the system proxy"))
+                self.strict_state.setText(tr(f"Не работает: прокси Windows занял {status['yielded']}. Закрой эту "
+                                             f"программу",
+                                             f"Not working: {status['yielded']} took the Windows proxy. Close that "
+                                             f"program"))
             else:
                 counts = status.get("counts") or {}
                 vpn = tr("VPN на связи", "VPN connected") if status.get("upstream") else tr("VPN выключен", "VPN is off")
@@ -3133,8 +3375,8 @@ class Window(Frameless, QWidget):
         firewall_info = data.get("firewall")
         self.firewall_row.setVisible(bool(strict.get("enabled")))
         if not strict.get("enabled") or firewall_info is None:
-            describe(self.firewall_row, tr("Брандмауэр закрывает приложениям из правил выход в интернет мимо VPN.",
-                                           "The firewall stops rule apps from bypassing the VPN.")
+            describe(self.firewall_row, tr("Брандмауэр Windows не пускает приложения из списка мимо VPN.",
+                                           "Windows Firewall doesn't let apps on the list around the VPN.")
                                         if strict.get("enabled") else "")
             self.firewall_button.hide()
         else:
@@ -3143,12 +3385,15 @@ class Window(Frameless, QWidget):
                 describe(self.firewall_row, tr(f"Защищено приложений: {count}", f"{count} apps protected"))
                 self.firewall_button.hide()
             else:
-                describe(self.firewall_row, tr("Правила брандмауэра нужно обновить.", "Firewall rules need an update."))
+                describe(self.firewall_row, tr("Список приложений поменялся, а правила ещё старые. Нажми «Применить».", "The app list changed, but the "
+                                                                                      "rules are still old. Press "
+                                                                                      "Apply."))
                 self.firewall_button.show()
         installed = data.get("installed")
         describe(self.autostart_row,
-            tr("Работает в фоне и запускается вместе с Windows.", "Runs in the background and starts with Windows.")
-            if installed else tr("Фоновая работа не настроена.", "Background work is not set up."))
+            tr("Защита включается вместе с компьютером. Окно можно закрывать.", "Protection starts with the computer. You can "
+                                                                  "close the window.")
+            if installed else tr("После перезагрузки защита не включится сама.", "After a restart protection won't start by itself."))
         self.setup_button.setText(tr("Отключить", "Turn off") if installed else tr("Настроить", "Set up"))
         look = "quiet" if installed else "primary"
         if self.setup_button.objectName() != look:
@@ -3168,8 +3413,8 @@ class Window(Frameless, QWidget):
         if self.client_start.isChecked() != on:
             self.client_start.setChecked(on)
         describe(self.client_start_row, tr(
-            f"VPN будет работать сразу после входа в Windows, Яйцегейт подхватит его сам.",
-            f"The VPN runs right after you sign in to Windows, and Yaytsegate picks it up by itself."))
+            f"Включишь компьютер — VPN уже работает.",
+            f"Turn on the computer and the VPN is already working."))
 
     def change_client_start(self, checked):
         client = self.data.get("client")
@@ -3180,7 +3425,7 @@ class Window(Frameless, QWidget):
             if checked and not v2rayn_setup.configured(exe):
                 self.client_start.setChecked(False)
                 self.select_page(HOME_PAGE)
-                self.run_setup()
+                self.open_setup()
                 return
             if not checked and v2rayn_setup.configured(exe):
                 def done(_result, error):
@@ -3239,8 +3484,8 @@ class Window(Frameless, QWidget):
             fresh = [item for item in fresh if item.key != "zapret"]
         if fresh:
             names = ", ".join(item.name for item in fresh)
-            self.banner_text.setText(tr(f"Найдено: {names}. Яйцегейт не будет мешать этим программам.",
-                                        f"Found: {names}. Yaytsegate will leave these apps alone."))
+            self.banner_text.setText(tr(f"Найдено: {names}. Эти программы работают мимо VPN.",
+                                        f"Found: {names}. These programs work around the VPN."))
             self.banner.show()
         else:
             self.banner.hide()
@@ -3303,10 +3548,10 @@ class Window(Frameless, QWidget):
         if client is None:
             return
         secret = ask_text(self, tr("Ключ Clash API", "Clash API key"),
-                          tr(f"{client.name} защищён ключом. Его можно найти в настройках программы "
-                             "(внешний контроллер, secret).",
-                             f"{client.name} is protected by a key. Find it in its settings "
-                             "(external controller, secret)."), "secret", secret=True)
+                          tr(f"{client.name} просит ключ. Он лежит в настройках программы: «Внешний контроллер», "
+                             f"поле secret.",
+                             f"{client.name} asks for a key. It's in the program's settings: External controller, "
+                             f"the secret field."), "secret", secret=True)
         if secret is not None:
             import vault
             clients.save_preferences(secrets={client.key: vault.seal(secret)})
@@ -3511,8 +3756,8 @@ class Window(Frameless, QWidget):
 
     def server_empty(self, client, query):
         if client is None:
-            text = tr("Установи v2rayN, Hiddify или другой клиент с Clash API — Яйцегейт найдёт его сам.",
-                      "Install v2rayN, Hiddify or another Clash API client — Yaytsegate will find it.")
+            text = tr("Установи v2rayN, Hiddify или другую программу с Clash API. Яйцегейт найдёт её сам.",
+                      "Install v2rayN, Hiddify or another app with Clash API. Yaytsegate finds it itself.")
         elif isinstance(client, clients.Clash) and not display_running(self.data):
             text = tr(f"Запусти {client.name}, и здесь появятся его серверы.",
                       f"Start {client.name} and its servers will appear here.")
@@ -3639,13 +3884,13 @@ class Window(Frameless, QWidget):
         self.router_button.setVisible(True)
         self.router_button.setText(tr("Изменить", "Change") if active else tr("Включить", "Turn on"))
         if active:
-            self.router_note.setText(tr(f"Ссылки из любых программ открываются в браузере своего сайта, остальные — "
-                                        f"в {browser_title(link_router.fallback() or '')}.",
-                                        "Links from any app open in their site's browser, the rest in "
+            self.router_note.setText(tr(f"Работает. Ссылки на сайты, для которых браузер не выбран, открывает "
+                                        f"{browser_title(link_router.fallback() or '')}.",
+                                        f"Works. Links to sites without a chosen browser open in "
                                         f"{browser_title(link_router.fallback() or '')}."))
 
     def offer_link_router(self, rule=None):
-        found = known_browsers(0)
+        found = known_browsers()
         if not found:
             alert(self, product.NAME, tr("Браузеры не найдены.", "No browsers were found."))
             return False
@@ -3655,8 +3900,8 @@ class Window(Frameless, QWidget):
         column.addWidget(label(tr("Остальные ссылки", "Other links"), "prop"))
         column.addStretch()
         picker = Select("field")
-        picker.setToolTip(tr("Ссылки на сайты без своих правил откроются здесь — как раньше, до Яйцегейта.",
-                             "Links to sites without their own rule open here, as before Yaytsegate."))
+        picker.setToolTip(tr("В этом браузере откроются сайты, которых нет в списке.",
+                             "Sites that aren't on the list open in this browser."))
         for name, exe in found:
             picker.addItem(QIcon(tile(QFileIconProvider().icon(QFileInfo(exe)), 18)), name, exe)
         current = link_router.fallback() or link_router.system_default()
@@ -3675,8 +3920,8 @@ class Window(Frameless, QWidget):
                 except OSError:
                     pass
                 alert(self, tr("Браузеры", "Browsers"), tr(
-                    "Выбери обычный браузер по умолчанию в открывшихся настройках Windows.",
-                    "Pick your usual default browser in the Windows settings that opened."))
+                    "Открылись настройки Windows. Выбери в них браузер по умолчанию.",
+                    "Windows settings are open. Choose the default browser there."))
             elif choice == "yes":
                 link_router.set_fallback(picker.currentData())
             self.show_router()
@@ -3689,10 +3934,10 @@ class Window(Frameless, QWidget):
                    tr("Ссылки из Telegram, Discord и других программ откроются в браузере, выбранном для сайта.",
                       "Links from Telegram, Discord and other apps open in the browser picked for the site."))
         if not confirm(self, tr("Браузеры", "Browsers"), tr("Ссылки из других программ", "Links from other apps"),
-                       example + " " + tr(f"Для этого {product.NAME} станет браузером по умолчанию: в настройках "
-                                          "Windows нажми «Установить по умолчанию».",
-                                          f"For that {product.NAME} becomes the default browser: press “Set "
-                                          "default” in Windows settings."),
+                       example + " " + tr(f"{product.NAME} должен стать браузером по умолчанию. В настройках Windows "
+                                          f"нажми «Установить по умолчанию».",
+                                          f"{product.NAME} has to become the default browser. In Windows settings "
+                                          f"press “Set default”."),
                        action=tr("Включить", "Turn on"), extra=holder):
             return False
         try:
@@ -3780,8 +4025,8 @@ class Window(Frameless, QWidget):
         linked_box = QVBoxLayout(linked)
         linked_box.setContentsMargins(36, 2, 0, 2)
         linked_box.setSpacing(5)
-        linked_title = wrapped(tr("Нашлись программы этого сайта. Отмеченные тоже пойдут через выбранный сервер:",
-                                  "This site's apps were found. Ticked ones will use the same server too:"), "desc")
+        linked_title = wrapped(tr("У сайта есть программы на компьютере. Отмеченные откроются так же, как сайт:",
+                                  "The site has programs on this computer. Ticked ones open the same way as the site:"), "desc")
         linked_box.addWidget(linked_title)
         linked.hide()
 
@@ -3886,8 +4131,8 @@ class Window(Frameless, QWidget):
                     item.setData(Qt.ItemDataRole.UserRole, exe)
                     programs.addItem(item)
                 if not programs.count():
-                    empty = QListWidgetItem(tr("Программы не нашлись — выбери файл .exe.",
-                                               "No programs found — choose an .exe file."))
+                    empty = QListWidgetItem(tr("Программ не нашлось. Выбери файл .exe.",
+                                               "No programs found. Choose an .exe file."))
                     empty.setFlags(Qt.ItemFlag.NoItemFlags)
                     programs.addItem(empty)
                 filter_programs(target.text().strip())
@@ -3954,10 +4199,10 @@ class Window(Frameless, QWidget):
             profile.add(tr("Сервер недоступен", "Server unavailable"), existing.profile)
         profile.set_data(DIRECT if existing and existing.route == "direct" else existing.profile if existing else None)
         prop(tr("Сервер", "Server"), profile,
-             tr("Через выбранный сервер и только через VPN: без него не откроется. «Без VPN» — всегда напрямую. "
-                "Разные серверы работают одновременно, v2rayN не переключается (с усиленной защитой)",
-                "Through the chosen server and only through the VPN: without it, it won't open. “Without VPN” "
-                "always goes direct. Different servers work at once and v2rayN is not switched (with enhanced protection)"))
+             tr("«Через VPN»: без VPN не откроется. «Без VPN»: всегда напрямую. У каждого сайта может быть свой "
+                "сервер, v2rayN при этом не переключается. Нужна усиленная защита.",
+                "“Through VPN”: won't open without it. “Without VPN”: always directly. Each site can have its own "
+                "server and v2rayN isn't switched. Needs enhanced protection."))
         browser = Picker(tr("Браузер", "Browser"), tr("Найти браузер", "Find a browser"))
         site_policy = None
         if kind == "site":
@@ -3990,28 +4235,27 @@ class Window(Frameless, QWidget):
             return switch
 
         new_group(tr("Анонимность", "Privacy"))
-        keep = switch_line(tr("Всегда один сервер. С «любым сервером» остаётся на первом подобранном: для сайтов с "
-                              "аккаунтом вход всегда из одной страны",
-                              "Always one server. With “any server” it stays on the first one picked, so an account "
-                              "always signs in from one country"), existing and existing.keep_server)
+        keep = switch_line(tr("Всегда один сервер. Сайт увидит вход из одной страны и не заподозрит взлом",
+                              "Always one server. The site sees sign-ins from one country and doesn't suspect a "
+                              "break-in"), existing and existing.keep_server)
         isolated = None
         app_zone = None
         if kind == "app":
-            app_zone = switch_line(tr("Часовой пояс страны VPN. Пока программа открыта, часы Windows идут по поясу "
-                                      "страны VPN, а «Моё время» остаётся вторыми часами на панели задач",
-                                      "The VPN country's time zone. While the app is open, Windows uses the VPN "
-                                      "country's zone; your own time stays as a second taskbar clock"),
+            app_zone = switch_line(tr("Время страны VPN. Пока программа открыта, часы Windows показывают его, а твоё "
+                                      "время видно рядом, в «Моём времени»",
+                                      "The VPN country's time. While the program is open the Windows clock shows it, "
+                                      "and your own time is next to it in “Моё время”"),
                                    existing and existing.zone)
         if kind == "site":
-            isolated = switch_line(tr("Отдельный профиль браузера. Свои cookies и вход, трекеры не свяжут сайт с "
-                                      "остальными. В Firefox ещё и скрывает часовой пояс и отпечаток браузера",
-                                      "Own browser profile. Separate cookies and sign-in, trackers can't link the "
-                                      "site to the rest. In Firefox it also hides the time zone and fingerprint"),
+            isolated = switch_line(tr("Отдельный профиль браузера. Трекеры не свяжут этот сайт с остальными. Войти "
+                                      "на него нужно будет отдельно. Firefox ещё скроет часовой пояс",
+                                      "A separate browser profile. Trackers won't link this site to the others. You "
+                                      "sign in to it separately. Firefox also hides the time zone"),
                                    existing and existing.isolated)
-            private_only = switch_line(tr("Только в приватном браузере. В обычном браузере сайт не откроется, "
-                                          "чтобы его не связали с твоими аккаунтами",
-                                          "Private browser only. The site won't open in an ordinary browser, so it "
-                                          "can't be tied to your accounts"), existing and existing.private_only)
+            private_only = switch_line(tr("Только в приватном браузере. В обычном сайт не откроется, и его не свяжут "
+                                          "с твоими аккаунтами",
+                                          "Only in the private browser. It won't open in the usual one, so it can't "
+                                          "be linked to your accounts"), existing and existing.private_only)
         cookies = cache = fresh = period = None   # cleanup fields appear once the site is saved
         if existing:
             import leak_check
@@ -4019,10 +4263,12 @@ class Window(Frameless, QWidget):
             known = leak_check.known_exit(server) if server else None
             hours = leak_check.zone_mismatch(known.get("offset")) if known else 0
             if hours:
-                warning = wrapped(tr(f"Часы компьютера отличаются от страны сервера ({known.get('country')}) на "
-                                     f"{hours} ч. Открывай его через Яйцегейт: в Chromium-браузере сайт получит пояс страны VPN.",
-                                     f"The computer's clock differs from the server's country ({known.get('country')}) "
-                                     f"by {hours} h. Open it through Yaytsegate: in a Chromium browser the site gets the VPN country's zone."), "desc")
+                warning = wrapped(tr(f"Сервер в стране «{known.get('country')}», а часы компьютера отличаются от неё "
+                                     f"на {hours} ч. По разнице сайт поймёт, что ты через VPN. Открывай его из "
+                                     f"Яйцегейта: браузер покажет время страны VPN.",
+                                     f"The server's country is {known.get('country')}, and this computer's clock "
+                                     f"differs by {hours} h. The difference tells the site you use a VPN. Open it "
+                                     f"from Yaytsegate: the browser shows the VPN country's time."), "desc")
                 warning.setStyleSheet(f"color: {C['orange']};")
                 current[0].addWidget(warning, current[0].rowCount(), 0, 1, 2)
             cookies = self.action_box("cookies", "field")
@@ -4036,10 +4282,12 @@ class Window(Frameless, QWidget):
                 period.addItem(cache_period(days), days)
             period.setCurrentIndex(max(0, period.findData(existing.cache_days if existing else 0)))
             new_group(tr("Очистка", "Cleanup"))
-            prop(tr("Cookies", "Cookies"), cookies, tr("Что делать с cookies сайта, когда чистишь браузеры",
-                                                      "What to do with the site's cookies when browsers are cleaned"))
-            prop(tr("Кэш", "Cache"), cache, tr("Что делать с кэшем сайта, когда чистишь браузеры",
-                                              "What to do with the site's cache when browsers are cleaned"))
+            prop(tr("Cookies", "Cookies"), cookies, tr("Что делать с cookies этого сайта при очистке. Без них "
+                                                       "придётся войти заново",
+                                                      "What to do with this site's cookies when cleaning. Without "
+                                                      "them you sign in again"))
+            prop(tr("Кэш", "Cache"), cache, tr("Что делать с сохранёнными картинками и файлами сайта при очистке",
+                                              "What to do with the site's saved pictures and files when cleaning"))
             prop(tr("Чистить кэш", "Clear cache"), period,
                  tr("Сам удаляет кэш этого сайта, когда браузер закрыт", "Clears this site's cache while the "
                     "browser is closed"))
@@ -4050,8 +4298,8 @@ class Window(Frameless, QWidget):
             fresh_line.addWidget(fresh)
             fresh_holder = QWidget()
             fresh_holder.setLayout(fresh_line)
-            fresh_holder.setToolTip(tr("Удалять cookies перед открытием: сайт откроется как в первый раз",
-                                       "Delete cookies before opening: the site opens as if for the first time"))
+            fresh_holder.setToolTip(tr("Сайт откроется как в первый раз и не узнает тебя",
+                                       "The site opens as if for the first time and doesn't recognise you"))
             current[0].addWidget(fresh_holder, current[0].rowCount(), 0, 1, 2)
         for title, frame in groups:
             if title:
@@ -4157,12 +4405,10 @@ class Window(Frameless, QWidget):
         guard.setChecked(global_mode.protecting_downloads())
         guard.clicked.connect(lambda checked: global_mode.set_protecting_downloads(checked))
         layout.addWidget(guard)
-        layout.addWidget(wrapped(tr("Выключено — сайты и приложения из правил важнее: сервер переключится даже "
-                                    "во время загрузки. Включено — загрузки не оборвутся, но сайт из правил "
-                                    "на другом сервере будет недоступен, пока они идут.",
-                                    "Off: rule sites and apps win and the server switches even during a download. "
-                                    "On: downloads never break, but a rule site on another server stays "
-                                    "unavailable until they finish.")))
+        layout.addWidget(wrapped(tr("Включено: загрузка не прервётся, но сайт, которому нужен другой сервер, пока не "
+                                    "откроется. Выключено: сервер переключится сразу, загрузка может прерваться.",
+                                    "On: a download isn't interrupted, but a site that needs another server won't "
+                                    "open for now. Off: the server switches at once and a download may break.")))
         entries = QListWidget()
         layout.addWidget(entries, 1)
         try:
@@ -4337,8 +4583,10 @@ class Window(Frameless, QWidget):
             return
         title = tr("Очистить cookies", "Clear cookies")
         chosen = self.choose_browsers(title, tr("В каких браузерах удалить cookies?", "Which browsers to clean?"),
-                                      tr("Браузеры закроются. Cookies удалятся по правилам этой вкладки.",
-                                         "The browsers will close. Cookies are deleted following this tab's rules."))
+                                      tr("Яйцегейт закроет эти браузеры и удалит cookies. Сайты с пометкой "
+                                         "«Сохранять» не тронет.",
+                                         "Yaytsegate closes these browsers and deletes cookies. Sites marked “Keep” "
+                                         "aren't touched."))
         if chosen:
             self.start_cleanup(PrivacyWorker(self, self.policy, only=chosen))
 
@@ -4347,9 +4595,9 @@ class Window(Frameless, QWidget):
             return
         title = tr("Очистить кэш", "Clear cache")
         chosen = self.choose_browsers(title, tr("В каком браузере очистить кэш?", "Which browser's cache?"),
-                                      tr("Закрой окна браузера после окончания загрузок. История, cookies и пароли "
-                                         "останутся.", "Close the browser after downloads finish. History, "
-                                         "cookies and passwords stay."), single=True)
+                                      tr("Дождись конца загрузок и закрой браузер. История, cookies и пароли "
+                                         "останутся.", "Wait for downloads to finish and close the browser. History, "
+                                                       "cookies and passwords stay."), single=True)
         if chosen:
             self.start_cleanup(PrivacyWorker(self, self.policy, browser=chosen))
 
@@ -4393,8 +4641,8 @@ class Window(Frameless, QWidget):
         if skipped:
             detail += tr(f" Пропущено {skipped}.", f" Skipped {skipped}.")
         if completed < total:
-            detail += tr(" В остальных профилях выборочную очистку подтвердить не удалось.",
-                         " Selective cleanup could not be confirmed for the remaining profiles.")
+            detail += tr("Остальные профили очистить не получилось.",
+                         "The other profiles couldn't be cleaned.")
         self.show_progress(completed, total, detail)
         alert(self, title, detail)
 
@@ -4407,7 +4655,7 @@ class Window(Frameless, QWidget):
             if row.cookies:
                 heading += tr(f" · удалено cookies {row.cookies}", f" · {row.cookies} cookies cleared")
             detail.append(heading + ("\n" + row.note if row.note else tr("\nГотово.", "\nDone.")))
-        message = error or (tr("Очистка завершилась с замечаниями.", "Cleanup finished with issues.")
+        message = error or (tr("Очистилось не всё.", "Not everything was cleaned.")
                             if any(not row.complete for row in results) else tr("Очистка завершена.", "Cleanup complete."))
         actions = (("close", tr("Закрыть", "Close")),)
         if any(not row.complete for row in results):
@@ -4422,8 +4670,8 @@ class Window(Frameless, QWidget):
         try:
             self.discord_toggle.setChecked(discord_fix.is_on())
             describe(self.discord_row, discord_fix.describe().capitalize() if discord_fix.is_on() else tr(
-                "Голос и Discord работают без VPN. Быстрее — в меню значка в трее.",
-                "Voice and Discord work without a VPN. Quicker: the tray icon's menu."))
+                "Discord и звонки в нём работают без VPN. Включить можно и из меню значка возле часов.",
+                "Discord and its calls work without a VPN. You can also turn it on from the icon by the clock."))
         except RuntimeError:
             pass
 
@@ -4431,8 +4679,9 @@ class Window(Frameless, QWidget):
         import discord_fix
         if checked and discord_fix.other_fix() and not confirm(
                 self, "Discord Fix", tr("Уже работает другой Discord Fix", "Another Discord Fix is running"),
-                tr("Два сразу мешают друг другу. Выключи старый (его значок в трее) и включи этот.",
-                   "Two at once get in each other's way. Turn the old one off (its tray icon) and turn this one on."),
+                tr("Два сразу мешают друг другу. Выключи старый: его значок возле часов. Потом включи этот.",
+                   "Two at once get in each other's way. Turn off the old one: its icon is by the clock. Then turn "
+                   "this one on."),
                 action=tr("Всё равно включить", "Turn on anyway")):
             self.discord_toggle.setChecked(False)
             return
@@ -4479,11 +4728,10 @@ class Window(Frameless, QWidget):
                 self.first_run()
                 return
             if not confirm(self, title, tr("Включить усиленную защиту?", "Turn on enhanced protection?"),
-                           tr("Яйцегейт возьмёт системный прокси Windows на себя и будет пропускать сайты и "
-                              "приложения из правил только через их сервер. Программа VPN продолжит работать как "
-                              "обычно, ничего в ней менять не нужно.",
-                              "Yaytsegate takes over the Windows system proxy and lets rule sites and apps through "
-                              "only via their server. Your VPN app keeps working as usual."),
+                           tr("Сайты и приложения из списка будут открываться только через VPN. Для этого Яйцегейт "
+                              "поменяет прокси Windows. В программе VPN ничего менять не нужно.",
+                              "Sites and apps on the list will open only through the VPN. For that Yaytsegate "
+                              "changes the Windows proxy. You don't need to change anything in the VPN app."),
                            action=tr("Включить", "Turn on")):
                 self.strict_toggle.setChecked(False)
                 return
@@ -4491,99 +4739,14 @@ class Window(Frameless, QWidget):
             self.sync_firewall(prompt=True)
         else:
             if not confirm(self, title, tr("Выключить усиленную защиту?", "Turn off enhanced protection?"),
-                           tr("Сайты из правил снова смогут открываться без VPN.",
-                              "Rule sites will be able to open without the VPN again."),
+                           tr("Без VPN сайты из списка снова откроются напрямую.",
+                              "Without the VPN, sites on the list will open directly again."),
                            action=tr("Выключить", "Turn off"), danger=True, hold=5):
                 self.strict_toggle.setChecked(True)
                 return
             self.store_strict(enabled=False)
 
-    KILL_WORDS = {
-        "on": ("Действует: Windows закрывает интернет всем программам, кроме VPN.",
-               "In force: Windows keeps every program but the VPN offline."),
-        "off": ("", ""),
-        "firewall-off": ("Не действует: брандмауэр Windows выключен или его заменила другая программа.",
-                         "Not in force: Windows Firewall is off or replaced by another program."),
-        "overridden": ("Не действует: групповая политика компьютера разрешает исходящие соединения.",
-                       "Not in force: a group policy on this computer allows outgoing connections."),
-        "conflict": ("Не действует: блокировка включена, но правило другой программы в брандмауэре разрешает "
-                     "исходящие соединения всем программам. Яйцегейт его не трогает: отключить или сузить его "
-                     "может администратор (Брандмауэр Windows → Дополнительные параметры → Правила для исходящего "
-                     "подключения).",
-                     "Not in force: the block is on, but another program's firewall rule lets every program out. "
-                     "Yaytsegate leaves it alone: an administrator can turn it off or narrow it (Windows Firewall → "
-                     "Advanced settings → Outbound rules)."),
-        "unknown": ("Ещё не применено.", "Not applied yet."),
-    }
-
-    def show_kill_state(self, kill, probe=None):
-        if not kill or not kill.get("requested"):
-            self.kill_state.hide()
-            return
-        status = kill.get("status", "unknown")
-        text = tr(*self.KILL_WORDS.get(status, self.KILL_WORDS["unknown"]))
-        state = kill.get("state") or {}
-        if status == "conflict":
-            names = ", ".join(f"«{name}»" for name in (state.get("conflicts") or [])[:3])
-            text += tr(f" Правило: {names}.", f" Rule: {names}.")
-        if status == "on":
-            text += tr(f" Разрешено программ VPN: {state.get('allowed', 0)}", f" VPN programs allowed: {state.get('allowed', 0)}")
-            if state.get("adapters"):
-                text += tr(f", VPN-адаптеров: {state['adapters']}", f", VPN adapters: {state['adapters']}")
-            text += "."
-        if probe:
-            text += " " + tr(*{
-                "blocked": ("Проверено сейчас: прямое соединение мимо VPN не прошло.",
-                            "Checked now: a direct connection past the VPN did not go through."),
-                "vpn": ("Проверено сейчас: соединение ушло через VPN-адаптер.",
-                        "Checked now: the connection went through the VPN adapter."),
-                "open": ("Проверено сейчас: прямое соединение мимо VPN ПРОШЛО — защита не действует.",
-                         "Checked now: a direct connection past the VPN WENT THROUGH — protection is not in force."),
-            }[probe])
-        self.kill_state.setStyleSheet("" if status == "on" and probe != "open" else f"color: {C['orange']};")
-        self.kill_state.setText(text)
-        self.kill_state.show()
-
-    def toggle_kill_firewall(self, checked):
-        title = tr("Для всех программ", "For all programs")
-        if checked:
-            if not confirm(self, title, tr("Закрыть интернет всем программам, кроме VPN?",
-                                           "Keep every program but the VPN offline?"), tr(
-                    "Брандмауэр Windows будет пропускать в интернет только программу VPN, Яйцегейт и локальную сеть. "
-                    "Браузеры и приложения через системный прокси продолжат работать через VPN. Программы, которые "
-                    "не умеют работать через прокси (консоль, некоторые игры и обновления), останутся без интернета, "
-                    "пока VPN не в режиме TUN.\n\nЕсли интернет пропадёт совсем: значок Яйцегейта в трее → "
-                    "«Вернуть интернет». Может понадобиться одно подтверждение администратора.",
-                    "Windows Firewall will let only the VPN app, Yaytsegate and the local network out. Browsers and "
-                    "apps using the system proxy keep working through the VPN. Programs that cannot use a proxy "
-                    "(console, some games and updaters) stay offline until the VPN runs in TUN mode.\n\nIf the "
-                    "internet is gone completely: Yaytsegate's tray icon → “Restore internet”. One administrator "
-                    "prompt may appear."), action=tr("Закрыть", "Close")):
-                self.kill_firewall.setChecked(False)
-                return
-            import firewall
-            if not firewall.vpn_programs():
-                self.kill_firewall.setChecked(False)
-                alert(self, title, tr("Не нашёл программу VPN на этом компьютере. Запусти её и попробуй снова — "
-                                      "иначе интернет закроется полностью.",
-                                      "No VPN app found on this computer. Start it and try again — otherwise the "
-                                      "internet would close completely."))
-                return
-        self.store_strict(kill_firewall=bool(checked))
-        self.sync_firewall(prompt=True, then_check=bool(checked))
-
-    def check_kill_switch(self):
-        import firewall
-        self.kill_check.setEnabled(False)
-
-        def done(result, error):
-            self.kill_check.setEnabled(True)
-            kill = {"requested": firewall.kill_requested(), "status": firewall.kill_status(),
-                    "state": firewall.last_state()}
-            self.show_kill_state(kill, None if error else result)
-        run_task(self, firewall.probe_direct, done)
-
-    def sync_firewall(self, *, prompt, then_check=False):
+    def sync_firewall(self, *, prompt):
         import firewall
 
         def work():
@@ -4598,8 +4761,6 @@ class Window(Frameless, QWidget):
                 self.footer.setText(tr("Брандмауэр: ", "Firewall: ") + str(error))
             self.snapshot.firewall_checked = 0
             self.snapshot.refresh()
-            if then_check and not error:
-                self.check_kill_switch()
         run_task(self, work, finished)
 
     def change_setup(self):
@@ -4607,8 +4768,10 @@ class Window(Frameless, QWidget):
             self.first_run()
             return
         if not confirm(self, product.NAME, tr("Отключить Яйцегейт?", "Turn Yaytsegate off?"),
-                       tr("Фоновая работа, автозапуск и усиленная защита выключатся. Правила и настройки сохранятся.",
-                          "Background work, autostart and enhanced protection will stop. Rules and settings are kept."),
+                       tr("Усиленная защита и kill switch выключатся. С Windows Яйцегейт больше не запустится. "
+                          "Список сайтов и настройки останутся.",
+                          "Enhanced protection and the kill switch turn off. Yaytsegate no longer starts with "
+                          "Windows. The list of sites and settings stay."),
                        action=tr("Отключить", "Turn off"), danger=True, hold=5):
             return
         try:
@@ -4626,7 +4789,7 @@ class Window(Frameless, QWidget):
         """Setting up is «Настроить» on Home now: five real steps the egg shows; enhanced protection is turned on
         afterwards by its own switch, because steel shows only after its check."""
         self.select_page(HOME_PAGE)
-        self.run_setup()
+        self.open_setup()
 
     # ------------------------------------------------------------ overview actions
 
@@ -4664,14 +4827,7 @@ class Window(Frameless, QWidget):
         elif key == "firewall":
             self.sync_firewall(prompt=True)
         elif key == "kill_all":
-            if getattr(self, "bulk_fix", False) or confirm(self, tr("Без VPN — без сети", "No VPN, no network"),
-                       tr("Закрывать интернет, когда VPN выключен?", "Close the internet while the VPN is off?"),
-                       tr("Пока VPN не на связи, ни одна программа не выйдет в интернет. Удобно, чтобы ничего не "
-                          "утекло случайно, но без VPN интернета не будет.",
-                          "While the VPN is down no app goes online. Nothing leaks by accident, but there's no "
-                          "internet without the VPN."), action=tr("Включить", "Turn on")):
-                self.kill_all.setChecked(True)
-                self.store_strict(kill_all=True)
+            self.select_page(INTERNET_PAGE)
         elif key == "guard":
             self.guard_toggle.setChecked(True)
             self.toggle_guard(True)
@@ -4706,10 +4862,12 @@ class Window(Frameless, QWidget):
         for value, name in v2rayn_dns.CHOICES:
             picker.addItem(name, value)
         choice = show_dialog(self, "DNS", tr("Какой DNS поставить в v2rayN?", "Which DNS should v2rayN use?"), tr(
-            "Через него v2rayN узнаёт адреса сайтов, которые открываются без VPN. VPN не выключается: если v2rayN "
-            "сейчас работает, DNS пропишется при следующем запуске Windows. Старые настройки сохранятся в .yg-backup.",
-            "v2rayN uses it to look up sites that open without the VPN. The VPN stays on: if v2rayN is running, the "
-            "DNS is written at the next Windows start. The old settings are kept in a .yg-backup file."),
+            "DNS подсказывает адреса сайтов, которые открываются без VPN, и видит их список.\n\nСейчас VPN не "
+            "прервётся: DNS поменяется, когда перезагрузишь компьютер. Прежние настройки останутся в папке "
+            ".yg-backup.",
+            "DNS gives the addresses of sites that open without the VPN and sees the list of them.\n\nThe VPN won't "
+            "be interrupted now: the DNS changes when you restart the computer. The old settings stay in the "
+            ".yg-backup folder."),
             extra=picker, actions=(("cancel", tr("Отмена", "Cancel")), ("set", tr("Поставить", "Set"))),
             default="set")
         if choice != "set":
@@ -4720,8 +4878,8 @@ class Window(Frameless, QWidget):
             if error:
                 alert(self, "DNS", str(error))
             elif result == "waiting":
-                self.footer.setText(tr(f"DNS {server} пропишется в v2rayN при следующем запуске Windows. VPN не тронут.",
-                                       f"DNS {server} goes into v2rayN at the next Windows start. The VPN is untouched."))
+                self.footer.setText(tr(f"DNS {server} заработает после перезагрузки компьютера.",
+                                       f"DNS {server} starts working after you restart the computer."))
             else:
                 self.footer.setText(tr(f"DNS v2rayN: {server}.", f"v2rayN DNS: {server}."))
             self.findings_at = -999
@@ -4735,8 +4893,8 @@ class Window(Frameless, QWidget):
             return
         root = Path(folder)
         if not gate.valid_v2ray(root):
-            alert(self, "v2rayN", tr("В этой папке нет v2rayN.exe с настройками. Выбери папку, где лежит v2rayN.exe.",
-                                     "This folder has no v2rayN.exe with settings. Pick the folder with v2rayN.exe."))
+            alert(self, "v2rayN", tr("Здесь нет настроенного v2rayN. Выбери папку, где лежит v2rayN.exe.",
+                                     "There's no set-up v2rayN here. Choose the folder with v2rayN.exe."))
             return
         gate.remember(root)
         clients.invalidate()
@@ -4786,10 +4944,11 @@ class Window(Frameless, QWidget):
             if not confirm(self, tr("Права администратора", "Administrator rights"),
                            tr("Разрешить Яйцегейту настраивать браузеры и брандмауэр?",
                               "Let Yaytsegate set up browsers and the firewall?"),
-                           tr("Windows разрешает менять настройки браузеров и брандмауэра только администратору. "
-                              "Яйцегейт поставит маленького помощника — Windows спросит один раз. Нажми «Да».",
-                              "Windows lets only an administrator change browser and firewall settings. Yaytsegate "
-                              "installs a small helper; Windows asks once. Press “Yes”."),
+                           tr("Менять брандмауэр и настройки браузеров может только администратор. Яйцегейт "
+                              "установит помощника, который будет делать это за тебя. Windows спросит один раз. "
+                              "Нажми «Да».",
+                              "Only an administrator can change the firewall and browser settings. Yaytsegate "
+                              "installs a helper that does it for you. Windows asks once. Press Yes."),
                            action=tr("Разрешить", "Allow")):
                 return
             def installed(_r, failure):
@@ -4901,15 +5060,56 @@ class Window(Frameless, QWidget):
     def toggle_browser_strict(self, on):
         self.change_privacy_option(self.strict_browsers, privacy_guard.set_strict, on)
 
+    def toggle_brave_start(self, on):
+        try:
+            privacy_guard.update(brave_new_tab=bool(on))
+        except (OSError, ValueError) as error:
+            self.brave_toggle.setChecked(not on)
+            alert(self, "Brave", str(error))
+            return
+        if on:
+            self.apply_brave_start()
+        else:
+            self.brave_timer.stop()
+            describe(self.brave_row, tr("Выключено. Чтобы Brave снова открывал прошлые вкладки, зайди в нём в "
+                                        "«Настройки» → «При запуске».", "Off. To have Brave open the last tabs again, go to "
+                                                          "Settings → On startup in it."))
+
+    def apply_brave_start(self):
+        """In the background: nothing is opened or closed. An open Brave is left alone until it is closed."""
+        import brave_start
+        if getattr(self, "brave_busy", False) or not brave_start.wanted():
+            return
+        self.brave_busy = True
+        row, timer = self.brave_row, self.brave_timer
+
+        def done(ready, error):
+            self.brave_busy = False
+            if not shiboken6.isValid(row) or not brave_start.wanted():
+                return
+            if error:
+                timer.stop()
+                describe(row, tr("Не получилось изменить настройку Brave: файл занят. Закрой Brave и включи ещё раз.",
+                                 "Couldn't change Brave's setting: the file is busy. Close Brave and switch it on "
+                                 "again."))
+            elif ready:
+                timer.stop()
+                describe(row, BRAVE_NOTE())
+            else:
+                describe(row, tr("Brave сейчас открыт. Настройка сработает, когда ты его закроешь.",
+                                 "Brave is open. The setting takes effect once you close it."))
+                timer.start()
+        run_task(self, brave_start.apply, done)
+
     def toggle_windows_privacy(self, on):
         self.change_privacy_option(self.windows_toggle, privacy_guard.set_windows, on)
 
     def erase_traces(self):
         if not confirm(self, tr("Следы", "Traces"), tr("Стереть следы Яйцегейта?", "Erase Yaytsegate's traces?"),
-                       tr("Удалятся значки и профили браузера сайтов, которых больше нет в правилах, результаты "
-                          "проверок и отчёты. Правила и настройки останутся.",
-                          "Logos and browser profiles of sites no longer in the rules, check results and reports "
-                          "will be deleted. Rules and settings stay."), action=tr("Стереть", "Erase"), danger=True):
+                       tr("Удалятся результаты проверок, отчёты, значки и профили сайтов, которых больше нет в "
+                          "списке. Список и настройки останутся.",
+                          "Check results, reports, icons and profiles of sites no longer on the list are deleted. "
+                          "The list and settings stay."), action=tr("Стереть", "Erase"), danger=True):
             return
         rules = list(self.rules)
         run_task(self, lambda: privacy_guard.erase_traces(rules),
@@ -4963,8 +5163,8 @@ class Window(Frameless, QWidget):
                 try:
                     items = list(items) + list(self.console_items())
                 except (OSError, ValueError) as error:
-                    items = list(items) + [("warn", tr("Консольные программы не проверены",
-                                                       "Console programs not checked"), str(error), None)]
+                    items = list(items) + [("warn", tr("Консольные программы не проверялись",
+                                                       "Console programs weren't checked"), str(error), None)]
             try:
                 import privacy_audit
                 privacy_audit.remember_leaks(items)
@@ -5048,12 +5248,13 @@ class Window(Frameless, QWidget):
         line.setSpacing(px(6))
         browser = QPushButton(tr("Подменять только в браузере", "Only inside the browser"), objectName="quiet")
         system = QPushButton(tr("Поменять часы Windows", "Change the Windows clock"), objectName="quiet")
-        browser.setToolTip(tr("Сайты из гейта откроются с поясом страны VPN в Chrome, Edge или Brave. "
-                              "Часы на компьютере останутся твоими.",
-                              "Gate sites open with the VPN country's zone in Chrome, Edge or Brave. "
-                              "Your computer's clock stays yours."))
-        system.setToolTip(tr("Все программы увидят пояс страны VPN. Вернуть свой — одной кнопкой здесь же.",
-                             "Every app sees the VPN country's zone. One button here brings yours back."))
+        browser.setToolTip(tr("Сайты из списка увидят время страны VPN, если открыть их в Chrome, Edge или Brave. "
+                              "Часы компьютера не изменятся.",
+                              "Sites on the list see the VPN country's time when opened in Chrome, Edge or Brave. "
+                              "The computer's clock doesn't change."))
+        system.setToolTip(tr("Время страны VPN увидят все программы, и ты тоже. Вернуть своё можно здесь же.",
+                             "Every program sees the VPN country's time, and so do you. You can bring yours back "
+                             "here."))
 
         def done(message):
             dot.setStyleSheet(f"color: {C['green']}; font-size: 12px;")
@@ -5065,8 +5266,8 @@ class Window(Frameless, QWidget):
 
         def in_browser():
             privacy_guard.update(zone_mode="browser")
-            done(tr("Готово: сайты из гейта получат пояс страны VPN в браузере, часы Windows не тронуты.",
-                    "Done: gate sites get the VPN country's zone in the browser, the Windows clock is untouched."))
+            done(tr("Готово. Сайты из списка увидят время страны VPN. Часы компьютера прежние.",
+                    "Done. Sites on the list see the VPN country's time. The computer's clock is the same."))
 
         def in_windows():
             try:
@@ -5075,12 +5276,12 @@ class Window(Frameless, QWidget):
                 alert(self, tr("Часовой пояс", "Time zone"), str(error))
                 return
             privacy_guard.update(zone_mode="windows")
-            done(tr(f"Готово: часы Windows в поясе {zone}. Твоё время видно в часах «Моё время» у часов в углу.",
-                    f"Done: Windows uses {zone}. Your own time is in the “Моё время” clock by the taskbar clock."))
+            done(tr(f"Готово. Часы Windows показывают время пояса {zone}. Твоё время рядом, в «Моём времени».",
+                    f"Done. The Windows clock shows {zone} time. Yours is next to it in “Моё время”."))
 
         check = QPushButton(tr("Проверить", "Check"), objectName="quiet")
-        check.setToolTip(tr("Откроет страницу, которая показывает, какое время видят сайты",
-                            "Opens a page that shows which time sites see"))
+        check.setToolTip(tr("Открыть страницу, где видно, какое время получают сайты",
+                            "Open a page that shows which time sites get"))
 
         def open_check():
             import zone_browser
@@ -5106,8 +5307,9 @@ class Window(Frameless, QWidget):
         import leak_check
         if not confirm(self, tr("Консольные программы", "Console programs"),
                        tr("Проверять и консольные программы?", "Check console programs too?"),
-                       console_leaks.EXPLAIN + "\n\n" + tr("Дальше они будут проверяться вместе со всем остальным.",
-                                                            "From now on they are checked together with the rest."),
+                       console_leaks.EXPLAIN + "\n\n" + tr("Яйцегейт будет проверять их каждый раз вместе с "
+                                                           "остальным.",
+                                                            "Yaytsegate will check them every time with the rest."),
                        action=tr("Проверять", "Check them")):
             return
         save_appearance(console_check=True)
@@ -5150,8 +5352,9 @@ class Window(Frameless, QWidget):
                   and item[1].endswith((": мимо VPN", ": around the VPN"))]
         if len(around) > 1:     # console programs that ignore the proxy: one row, one button
             tools = ", ".join(item[1].rsplit(":", 1)[0] for item in around)
-            merged = ("bad", tr(f"Мимо VPN выходят: {tools}", f"Going around the VPN: {tools}"),
-                      tr("Эти программы не смотрят на системный прокси.", "These programs ignore the system proxy."),
+            merged = ("bad", tr(f"Мимо VPN идут: {tools}", f"Going around the VPN: {tools}"),
+                      tr("Они не используют прокси Windows. Через VPN их отправит TUN.", "They don't use the Windows proxy. TUN "
+                                                                          "sends them through the VPN."),
                       around[0][3])
             at = problems.index(around[0])
             problems = [item for item in problems if item not in around]
@@ -5236,8 +5439,12 @@ class Window(Frameless, QWidget):
 
                 if kind == "tun" and not confirm(progress, tr("Режим TUN", "TUN mode"),
                                                   tr("Включить TUN в v2rayN?", "Turn on TUN in v2rayN?"),
-                                                  tr("Потребуется разрешение Windows. При перезапуске VPN интернет ненадолго отключится.",
-                                                     "Windows permission required. Restarting the VPN briefly interrupts the network."),
+                                                  tr("Через VPN пойдёт весь компьютер, даже игры и консоль. v2rayN "
+                                                     "перезапустится, поэтому интернет на несколько секунд пропадёт. "
+                                                     "Windows спросит разрешение.",
+                                                     "The whole computer will use the VPN, even games and the "
+                                                     "console. v2rayN restarts, so the internet goes away for a few "
+                                                     "seconds. Windows asks for permission."),
                                                   action=tr("Включить TUN", "Turn on TUN")):
                     QTimer.singleShot(0, advance)
                     return
@@ -5264,7 +5471,8 @@ class Window(Frameless, QWidget):
                     elif kind == "windows":
                         privacy_guard.set_windows(True)
                         if not privacy_guard.windows_status():
-                            raise OSError(tr("Windows не подтвердила изменения.", "Windows did not confirm the changes."))
+                            raise OSError(tr("Windows не применила настройки. Попробуй ещё раз.", "Windows didn't apply the "
+                                                                                  "settings. Try again."))
                     elif kind == "git":
                         import console_leaks
                         import updates
@@ -5389,10 +5597,10 @@ class Window(Frameless, QWidget):
                 return
             if not confirm(self, tr("Брандмауэр", "Firewall"), tr("Включить защиту брандмауэром?",
                                                                   "Turn on firewall protection?"),
-                           tr("Приложения из правил не смогут выйти в интернет мимо VPN, даже если что-то пойдёт не "
-                              "так. Windows один раз спросит разрешение администратора.",
-                              "Rule apps won't be able to reach the internet around the VPN, even if something goes "
-                              "wrong. Windows will ask for administrator permission once."),
+                           tr("Брандмауэр Windows не пустит приложения из списка мимо VPN. Windows один раз спросит "
+                              "разрешение.",
+                              "Windows Firewall won't let apps on the list around the VPN. Windows asks for "
+                              "permission once."),
                            action=tr("Включить", "Turn on")):
                 try:
                     save_appearance(firewall_offer=time.time())
@@ -5429,12 +5637,10 @@ class Window(Frameless, QWidget):
                 preview.setPlainText(report)
         run_task(self, incident.report, finished)
         choice = show_dialog(self, tr("Диагностика", "Diagnostics"), tr("Отчёт о сбое", "Crash report"),
-                             tr("Ниже ровно тот текст, который скопируется. В нём только технические состояния и коды: "
-                                "без имён, путей, адресов, сайтов, серверов и ключей. Копирование работает без "
-                                "интернета и ничего никуда не отправляет.",
-                                "Below is exactly the text that will be copied. It has only technical states and codes: "
-                                "no names, paths, addresses, sites, servers or keys. Copying works offline and sends "
-                                "nothing anywhere."),
+                             tr("Вот весь отчёт. В нём нет имён, адресов, сайтов, серверов и ключей. Без твоего "
+                                "нажатия он никуда не уйдёт.",
+                                "This is the whole report. It has no names, addresses, sites, servers or keys. It "
+                                "goes nowhere until you press a button."),
                              extra=preview,
                              actions=(("send", tr("Отправить разработчику", "Send to the developer")),
                                       ("save", tr("Сохранить файл", "Save file")),
@@ -5443,8 +5649,9 @@ class Window(Frameless, QWidget):
         if choice not in ("send", "copy", "save"):
             return
         if not ready[0]:
-            alert(self, tr("Диагностика", "Diagnostics"), tr("Отчёт ещё собирается, подожди пару секунд.",
-                                                             "The report is still being collected, wait a moment."))
+            alert(self, tr("Диагностика", "Diagnostics"), tr("Отчёт ещё собирается. Подожди пару секунд.",
+                                                             "The report is still being put together. Wait a couple "
+                                                             "of seconds."))
             return
         text = ready[1]
         if choice == "copy":
@@ -5467,13 +5674,14 @@ class Window(Frameless, QWidget):
                 incident.record("report", "send", failure is None, incident.code_for(failure))
                 if failure:
                     alert(self, tr("Отчёт", "Report"), tr(
-                        f"Не получилось отправить (код {incident.code_for(failure)}). Скопируй отчёт и пришли его "
-                        "любым способом.",
-                        f"Could not send it (code {incident.code_for(failure)}). Copy the report and send it any way."))
+                        f"Отчёт не отправился, код {incident.code_for(failure)}. Скопируй его и пришли разработчику "
+                        f"в сообщении.",
+                        f"The report wasn't sent, code {incident.code_for(failure)}. Copy it and send it to the "
+                        f"developer in a message."))
                 else:
                     show_dialog(self, tr("Отчёт", "Report"), tr("Отчёт отправлен", "The report is sent"),
-                                tr(f"Номер отчёта: {number}. Назови его, если будешь писать разработчику.",
-                                   f"Report number: {number}. Mention it if you write to the developer."))
+                                tr(f"Номер отчёта: {number}. Укажи его, когда напишешь разработчику.",
+                                   f"Report number: {number}. Mention it when you write to the developer."))
             run_task(self, lambda: report_upload.send(text), sent)
 
     def closeEvent(self, event):
@@ -5492,6 +5700,8 @@ def open_rule(rule_id):
         if not record or not record.get("ready") or record.get("mode") != "global":
             raise Closed(tr("Сперва заверши настройку ", "Finish setting up ") + product.NAME + ".")
         rule = routing_rules.find(rule_id)
+        if link_router.repeated("rule:" + rule_id):
+            return 0
         if rule.kind == "site":
             if rule.clean_before:
                 import browser_roles
@@ -5609,8 +5819,9 @@ def system_tray(app, worker):
             return
         if checked and discord_fix.other_fix() and not confirm(
                 None, "Discord Fix", tr("Уже работает другой Discord Fix", "Another Discord Fix is running"),
-                tr("Два сразу мешают друг другу. Выключи старый (его значок в трее) и включи этот.",
-                   "Two at once get in each other's way. Turn the old one off (its tray icon) and turn this one on."),
+                tr("Два сразу мешают друг другу. Выключи старый: его значок возле часов. Потом включи этот.",
+                   "Two at once get in each other's way. Turn off the old one: its icon is by the clock. Then turn "
+                   "this one on."),
                 action=tr("Всё равно включить", "Turn on anyway")):
             discord_action.setChecked(False)
             return
@@ -5662,10 +5873,10 @@ def system_tray(app, worker):
 
     def switch_off():
         if not confirm(None, product.NAME, tr(f"Выключить {product.NAME}?", f"Turn {product.NAME} off?"),
-                       tr("Сайты и приложения из правил будут работать как обычно, без своего сервера, строгий "
-                          "режим выключится. Включить снова можно в окне Яйцегейта.",
-                          "Rule sites and apps will work as usual without their server and enhanced protection turns off. "
-                          "You can turn it back on in the Yaytsegate window."),
+                       tr("Усиленная защита и kill switch выключатся. Без VPN сайты из списка откроются напрямую. "
+                          "Включить всё снова можно в окне Яйцегейта.",
+                          "Enhanced protection and the kill switch turn off. Without the VPN, sites on the list open "
+                          "directly. Turn everything on again in Yaytsegate's window."),
                        action=tr("Выключить", "Turn off"), danger=True):
             return
         command = [sys.executable]
@@ -5740,7 +5951,7 @@ def system_tray(app, worker):
             rules.addAction(icon("globe" if rule.kind == "site" else "app"), rule.name,
                             lambda _checked=False, id=rule.id: launch_rule(id))
         if not rules.actions():
-            rules.addAction(tr("Нет правил", "No rules")).setEnabled(False)
+            rules.addAction(tr("Список пуст", "The list is empty")).setEnabled(False)
     rules.aboutToShow.connect(populate_rules)
     tray.activated.connect(lambda reason: open_settings()
                            if reason == QSystemTrayIcon.ActivationReason.Trigger else None)
@@ -5877,26 +6088,6 @@ def run_background():
             time.sleep(180)   # no download while Windows is still starting
         updates.watch(Path(sys.executable).resolve(), worker.update_available.emit)
     threading.Thread(target=watch_updates, daemon=True).start()
-    pending = {}
-
-    def show_notices():
-        for item in strict_gate.take_notices():
-            pending.clear()
-            pending.update(item)
-            tray.showMessage(tr("Только в приватном браузере", "Private browser only"),
-                             tr(f"«{item['name']}» не открылся в обычном браузере, чтобы его не связали с тобой. "
-                                f"Нажми, чтобы открыть в {Path(item['browser']).stem}.",
-                                f"“{item['name']}” didn't open in an ordinary browser so it can't be tied to you. "
-                                f"Click to open it in {Path(item['browser']).stem}."),
-                             QSystemTrayIcon.MessageIcon.Information, 8000)
-
-    def open_privately():
-        if pending.get("browser") and pending.get("url"):
-            try:
-                subprocess.Popen([pending["browser"], pending["url"]], close_fds=True)
-            except OSError as error:
-                diagnostics.log_error("private open", error)
-    tray.messageClicked.connect(open_privately)
     import risk_check
 
     def check_risks():
@@ -5915,8 +6106,9 @@ def run_background():
         said = zone_state.pop("say", None)
         if said:   # shown here, on the window thread
             tray.showMessage(tr("Пояс как у VPN", "Time zone follows the VPN"),
-                             tr(f"Часы Windows идут по времени страны VPN ({said}). Твоё время — в часах «Моё время».",
-                                f"Windows uses the VPN country's time ({said}). Your own time is in the “Моё время” clock."),
+                             tr(f"Часы Windows показывают время страны VPN: {said}. Твоё время видно в «Моём "
+                                f"времени».",
+                                f"The Windows clock shows the VPN country's time: {said}. Yours is in “Моё время”."),
                              QSystemTrayIcon.MessageIcon.Information, 5000)
         if risk_check.take():
             zone_state["used"] = time.monotonic()
@@ -5950,9 +6142,6 @@ def run_background():
     risk_checks = QTimer(app, interval=20_000)
     risk_checks.timeout.connect(check_risks)
     QTimer.singleShot(120_000 if booting else 3_000, lambda: (check_risks(), risk_checks.start()))
-    notices = QTimer(app, interval=1500)
-    notices.timeout.connect(show_notices)
-    notices.start()
     vpn_state = {"busy": False, "notice": None}
 
     def watch_vpn():
@@ -6138,6 +6327,8 @@ if __name__ == "__main__":
         core_tasks.answer(browser_roles.private_exe() or "")
         raise SystemExit(0)
     if len(sys.argv) == 3 and sys.argv[1] == "--url":
+        if link_router.repeated(sys.argv[2]):
+            raise SystemExit(0)
         try:
             link_router.open_url(sys.argv[2])
         except OSError as error:

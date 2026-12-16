@@ -37,10 +37,10 @@ def ask_and_erase(parent, link, done):
     if not confirm(parent, tr("Стереть привязку", "Erase the link"),
                    tr(f"Стереть «{link.site}» из {link.program}?", f"Erase “{link.site}” from {link.program}?"),
                    tr("Удаляется только эта запись: ", "Only this entry is removed: ") + link.source + ". " +
-                   tr("Резервная копия не делается — иначе ключ остался бы на диске. Вернуть нельзя: программе "
-                      "понадобится войти заново.",
-                      "No backup is kept, or the key would stay on the disk. It can't be undone: the app will need "
-                      "to sign in again.") + server,
+                   tr("Вернуть не получится, в программу придётся войти заново. Копию Яйцегейт не делает, иначе ключ "
+                      "остался бы на диске.",
+                      "This can't be undone, you'll have to sign in to the program again. Yaytsegate makes no copy, "
+                      "or the key would stay on the disk.") + server,
                    action=tr("Стереть", "Erase"), danger=True, hold=2):
         return
 
@@ -80,8 +80,8 @@ class LinkRow(QFrame):
         words.addWidget(title)
         words.addWidget(Elided(site_line(link), "desc"))
         if link.plain:
-            warn = wrapped(tr("Ключ лежит открытым текстом: любая программа может его прочитать.",
-                              "The key is in plain text: any app can read it."), "desc")
+            warn = wrapped(tr("Ключ хранится без шифрования. Его может прочитать любая программа.",
+                              "The key is stored without encryption. Any program can read it."), "desc")
             warn.setStyleSheet(f"color: {tokens.color('attention')};")
             words.addWidget(warn)
         if link.details:
@@ -129,12 +129,11 @@ class AccountsView(QWidget):
         outer.addLayout(head)
         outer.addWidget(label(tr("Привязанные аккаунты", "Linked accounts"), "section"))
         outer.addWidget(wrapped(tr(
-            "Какие программы на этом компьютере связаны с сайтами и аккаунтами: входы, токены, подключённые сервисы. "
-            "Сами ключи не читаются и не показываются. «Стереть» убирает запись с компьютера; связь на стороне сайта "
-            "отзывается на самом сайте.",
-            "Which apps on this computer are tied to sites and accounts: sign-ins, tokens, connected services. The "
-            "keys themselves are never read or shown. “Erase” removes the entry from the computer; the site's side of "
-            "the link is revoked on the site."), "desc"))
+            "В какие сайты и сервисы ты вошёл из программ. Яйцегейт видит, что вход есть, но сам ключ не читает. "
+            "«Стереть» удалит вход с этого компьютера. Чтобы закрыть доступ совсем, отключи программу на самом сайте.",
+            "Which sites and services you signed in to from programs. Yaytsegate sees that there's a sign-in but "
+            "doesn't read the key. “Erase” deletes the sign-in from this computer. To close access completely, "
+            "disconnect the program on the site itself."), "desc"))
         self.status = wrapped("", "desc")
         outer.addWidget(self.status)
         scroll = QScrollArea(widgetResizable=True)
@@ -190,8 +189,8 @@ class AccountsView(QWidget):
         grouped = la.by_program(links)
         plain = sum(link.plain for link in links)
         self.status.setText(tr(f"Программ: {len(grouped)} · привязок: {len(links)}", f"Apps: {len(grouped)} · "
-                               f"links: {len(links)}") + (tr(f" · открытым текстом: {plain}",
-                                                             f" · in plain text: {plain}") if plain else ""))
+                               f"links: {len(links)}") + (tr(f"· без шифрования: {plain}",
+                                                             f"· not encrypted: {plain}") if plain else ""))
         blocks = []
         if not links:
             self.column.addWidget(wrapped(tr("Привязок не найдено.", "No links found."), "desc"))

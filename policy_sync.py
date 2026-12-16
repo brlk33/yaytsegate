@@ -101,8 +101,8 @@ def exclusive():
                 break
             except OSError:
                 if time.monotonic() >= deadline:
-                    raise OSError(tr("Другая настройка браузеров ещё выполняется.",
-                                     "Browser settings are still being updated.")) from None
+                    raise OSError(tr("Яйцегейт ещё меняет настройки браузеров. Подожди пару секунд.",
+                                     "Yaytsegate is still changing browser settings. Wait a couple of seconds.")) from None
                 time.sleep(.1)
         try:
             yield
@@ -120,7 +120,7 @@ def apply(ops, allow_prompt=True):
         return 0
     state = firewall.helper_state()
     if state != "ok" and not allow_prompt:
-        raise OSError(tr("Нужно обновить помощник.", "Update the helper first."))
+        raise OSError(tr("Сначала обнови помощник на главной.", "Update the helper on Home first."))
     token = uuid4().hex
     RESULT.unlink(missing_ok=True)
     automatic.write_json(OPS, [dict(item, request=token) for item in ops])
@@ -142,15 +142,15 @@ def apply(ops, allow_prompt=True):
                 break
             if time.monotonic() >= deadline:
                 diagnostics.log("policies", "helper timeout")
-                raise OSError(tr("Windows не подтвердила изменения. Обнови помощник в главном окне.",
-                                 "Windows did not confirm the changes. Update the helper on Home."))
+                raise OSError(tr("Windows не применила настройки. Обнови помощник на главной.",
+                                 "Windows didn't apply the settings. Update the helper on Home."))
             time.sleep(.15)
         if not result.startswith("ok "):
             raise OSError(result.removeprefix("error ").strip())
         missing = difference()
         if missing or result != f"ok {len(ops)}":
-            raise OSError(tr("Windows применила не все настройки браузеров.",
-                             "Windows did not apply all browser settings."))
+            raise OSError(tr("Windows применила не все настройки браузеров. Попробуй ещё раз.",
+                             "Windows didn't apply all browser settings. Try again."))
         diagnostics.log("policies", f"verified {len(ops)} settings")
         return len(ops)
     finally:

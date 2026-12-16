@@ -471,8 +471,8 @@ class Backend:
                          creationflags=subprocess.CREATE_NO_WINDOW)
 
     def select(self, server):
-        raise Closed(tr(f"{self.name} не поддерживает переключение серверов извне.",
-                        f"{self.name} cannot switch servers from outside."))
+        raise Closed(tr(f"{self.name} не даёт переключать серверы из других программ. Переключи в нём самом.",
+                        f"{self.name} doesn't let other programs switch servers. Switch in it yourself."))
 
     def describe(self):
         return f"{self.name} · {self.status()}"
@@ -542,8 +542,8 @@ class V2rayN(Backend):
             except (OSError, ValueError, Closed):
                 pass
             time.sleep(.25)
-        raise Closed(tr("v2rayN не подтвердил смену профиля. Проверь активный сервер в его окне.",
-                        "v2rayN did not confirm the change. Check the active server in v2rayN."))
+        raise Closed(tr("v2rayN не подтвердил, что переключил сервер. Посмотри в его окне, какой выбран.",
+                        "v2rayN didn't confirm the switch. Look in its window to see which server is chosen."))
 
     def wait_ready(self, seconds=12):
         import global_mode
@@ -587,15 +587,16 @@ class Clash(Backend):
 
     def request(self, method="GET", path="/", body=None):
         if not self.info.controller:
-            raise Closed(tr(f"Не найден Clash API у {self.name}. Включи внешний контроллер в его настройках.",
-                            f"{self.name} exposes no Clash API. Enable the external controller in its settings."))
+            raise Closed(tr(f"Яйцегейт не видит серверы {self.name}. Включи в его настройках «Внешний контроллер».",
+                            f"Yaytsegate can't see {self.name}'s servers. Turn on “External controller” in its "
+                            f"settings."))
         try:
             return call(self.info.controller, self.info.secret, method, path, body)
         except HTTPError as error:
             if error.code == 401:
                 self.info.locked = True
-                raise Closed(tr(f"{self.name} отклонил ключ API. Укажи его в настройках Яйцегейта.",
-                                f"{self.name} rejected the API key. Enter it in Yaytsegate settings.")) from error
+                raise Closed(tr(f"{self.name} не принял ключ. Укажи в Яйцегейте новый.",
+                                f"{self.name} didn't accept the key. Enter a new one in Yaytsegate.")) from error
             raise Closed(f"{self.name}: HTTP {error.code}") from error
         except (URLError, OSError, ValueError) as error:
             invalidate()
@@ -677,7 +678,7 @@ class Clash(Backend):
             if self.proxies(fresh=True).get(group, {}).get("now") == name:
                 return
             time.sleep(.2)
-        raise Closed(tr(f"{self.name} не подтвердил смену сервера.", f"{self.name} did not confirm the switch."))
+        raise Closed(tr(f"{self.name} не подтвердил, что переключил сервер.", f"{self.name} didn't confirm the switch."))
 
     def wait_ready(self, seconds=15):
         deadline = time.monotonic() + seconds
@@ -688,8 +689,10 @@ class Clash(Backend):
                 self.info = fresh
                 return
             time.sleep(.5)
-        raise Closed(tr(f"{self.name} запустился, но его Clash API не ответил.",
-                        f"{self.name} started but its Clash API did not answer."))
+        raise Closed(tr(f"{self.name} запустился, но не отвечает Яйцегейту. Проверь в его настройках «Внешний "
+                        f"контроллер».",
+                        f"{self.name} started but doesn't answer Yaytsegate. Check “External controller” in its "
+                        f"settings."))
 
     def proxy_port(self):
         data = self.request(path="/configs") or {}
@@ -711,13 +714,13 @@ def active(items=None):
     """The client chosen by the user, or the best guess when nothing was chosen yet."""
     items = discover() if items is None else items
     if not items:
-        raise Closed(tr("Не найдено ни одной программы для прокси (v2rayN, Hiddify, Clash и других).",
-                        "No proxy client was found (v2rayN, Hiddify, Clash and others)."))
+        raise Closed(tr("Программа VPN не нашлась. Установи v2rayN, Hiddify или Clash.",
+                        "No VPN app found. Install v2rayN, Hiddify or Clash."))
     key = chosen_key()
     chosen = next((item for item in items if item.key == key), None)
     if chosen is None and key:
-        raise Closed(tr("Выбранная программа прокси не найдена. Выбери другую в настройках.",
-                        "The chosen proxy client is missing. Pick another one in settings."))
+        raise Closed(tr("Выбранной программы VPN больше нет на компьютере. Выбери другую в «Подключении».",
+                        "The chosen VPN app is no longer on the computer. Choose another in Connection."))
     if chosen is None:
         usable = [item for item in items if item.family in ("v2rayn", "clash")]
         chosen = next((item for item in usable if item.key == "v2rayn"), None) or \

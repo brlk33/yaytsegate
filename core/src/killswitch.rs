@@ -46,8 +46,10 @@ pub fn read_result(data: &Path) -> Option<Value> {
     let text = String::from_utf8_lossy(bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes)).trim().to_string();
     if text.starts_with('{') {
         serde_json::from_str(&text).ok()
-    } else {
+    } else if text.starts_with("ok") || text.starts_with("error") {
         Some(json!({"legacy": text, "ok": text.starts_with("ok")}))
+    } else {
+        None // caught while the helper is writing it
     }
 }
 
@@ -334,6 +336,8 @@ mod tests {
         let _ = std::fs::create_dir_all(&data);
         std::fs::write(data.join("firewall-request.txt"), "99999999999999").unwrap();
         assert_eq!(new_request(&data), 100000000000000);
+        std::fs::write(data.join("firewall-result.txt"), "\u{feff}").unwrap();
+        assert!(read_result(&data).is_none());
         std::fs::write(data.join("firewall-result.txt"), "\u{feff}{\"id\": 7, \"ok\": true}").unwrap();
         assert_eq!(read_result(&data).unwrap()["id"], 7, "a BOM from PowerShell is fine");
         std::fs::write(data.join("firewall-result.txt"), "ok 1 kill 2 tun 0 Domain:True:Allow").unwrap();

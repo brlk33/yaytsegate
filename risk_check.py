@@ -44,10 +44,11 @@ def current():
         zone = STATE["zone"]
     if not zone:
         return None
-    return tr(f"Часы компьютера отличаются на {zone['hours']} ч от страны VPN ({zone['country']}). "
-              "Сайт может понять, что ты заходишь через VPN. Открой его через Яйцегейт: он даст сайту пояс страны VPN.",
-              f"The computer's clock is {zone['hours']} h off the VPN country ({zone['country']}). "
-              "A site can tell you're using a VPN. Open it through Yaytsegate: it gives the site the VPN country's zone.")
+    return tr(f"Часы компьютера отличаются от страны VPN ({zone['country']}) на {zone['hours']} ч. По разнице сайт "
+              f"поймёт, что ты через VPN. Открой его из Яйцегейта: браузер покажет время страны VPN.",
+              f"This computer's clock differs from the VPN country ({zone['country']}) by {zone['hours']} h. The "
+              f"difference tells the site you use a VPN. Open it from Yaytsegate: the browser shows the VPN "
+              f"country's time.")
 
 
 def zone_name():

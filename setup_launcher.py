@@ -172,10 +172,10 @@ def run_installer(default, work, update=False):
                           tr("Установка " + product.VERSION, "Version " + product.VERSION))
     value = tk.StringVar(value=str(default))
     if update:
-        tk.Label(panel, text=tr(f"{product.NAME} уже установлен. Установится обновление в ту же папку, настройки, "
-                                "правила и история сохранятся.",
-                                f"{product.NAME} is already installed. The update goes into the same folder; "
-                                "settings, rules and history stay."),
+        tk.Label(panel, text=tr(f"{product.NAME} уже установлен и сейчас обновится. Настройки и список сайтов "
+                                f"останутся.",
+                                f"{product.NAME} is already installed and will be updated. Settings and the list of "
+                                f"sites stay."),
                  bg=INK["bg"], fg=INK["text"], font=font(10), wraplength=440, justify="left").pack(
             anchor="w", pady=(26, 0))
     tk.Label(panel, text=tr("Папка", "Folder") if not update else tr("Папка установки", "Installed in"),
@@ -408,15 +408,15 @@ def finish(payload, root, previous):
         code = subprocess.run([str(exe), "--apply-install-location"], cwd=folder, timeout=240,
                               creationflags=subprocess.CREATE_NO_WINDOW).returncode
         if code == 2:
-            raise OSError(tr(f"Фоновая работа {product.NAME} сейчас занята (идёт настройка или очистка). "
-                             "Подожди минуту и запусти установщик ещё раз — прежняя версия продолжает работать.",
-                             f"{product.NAME}'s background work is busy right now (setup or cleanup). Wait a minute and "
-                             "run the installer again; the previous version keeps working."))
+            raise OSError(tr(f"{product.NAME} сейчас что-то настраивает или чистит. Подожди минуту и запусти "
+                             f"установщик ещё раз. Прежняя версия пока работает.",
+                             f"{product.NAME} is setting up or cleaning something now. Wait a minute and run the "
+                             f"installer again. The old version keeps working."))
         if code:
-            raise OSError(tr("Новая версия установлена, но фоновая работа осталась на прежней. Открой "
-                             f"{product.NAME} → «Настройки» → «Работа в фоне» → «Настроить», чтобы переключить её.",
-                             "The new version is installed, but background work stayed on the previous one. Open "
-                             f"{product.NAME} → Settings → Background → Set up to switch it."))
+            raise OSError(tr(f"Новая версия установлена, но защита ещё работает на старой. Открой {product.NAME} и "
+                             f"нажми «Настроить» на главной.",
+                             f"The new version is installed, but protection still runs on the old one. Open "
+                             f"{product.NAME} and press Set up on Home."))
     refresh_shortcuts(exe)
     subprocess.Popen([str(exe)] if previous else [str(exe), "--first-run"], cwd=folder)
 

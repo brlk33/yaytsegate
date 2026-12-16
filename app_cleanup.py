@@ -73,8 +73,8 @@ FAMILIES = {
 }
 SAFE_FAMILIES = {"cache", "temp"}
 RISKS = {"low": ("низкий", "low"), "medium": ("средний", "medium"), "high": ("высокий", "high")}
-REBUILT = ("Программа создаст заново; первый запуск может быть чуть медленнее.",
-           "The app rebuilds it; the first start may be a little slower.")
+REBUILT = ("Программа создаст их заново. В первый раз она может открыться чуть медленнее.",
+           "The program creates them again. It may open a little slower the first time.")
 
 CATEGORIES = {
     "cache": Category("Кэш: файлы, которые программа скачает или создаст заново",
@@ -1395,8 +1395,8 @@ def restore(path, progress=None, *, places=None, check_running=True):
             raise ValueError(tr(f"Закрой «{group.name}» и повтори.", f"Close “{group.name}” and try again."))
     folders = [Path(folder) for folder in data["folders"]]
     if not all(allowed(folder, places) for folder in folders):
-        raise ValueError(tr("Копия указывает на папку, куда восстанавливать нельзя.",
-                            "The backup points to a folder that cannot be restored to."))
+        raise ValueError(tr("Данные из этой копии лежали в папке, которую Яйцегейт не трогает.",
+                            "The data in this copy was in a folder Yaytsegate doesn't touch."))
     sums = data.get("sha256") or {}
     restored = 0
     with bundle_of(path) as bundle:

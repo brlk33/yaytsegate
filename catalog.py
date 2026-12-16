@@ -34,13 +34,15 @@ def risk(kind, stream, method="", insecure=False):
     if kind in (4, 10) and not secured:
         return tr("Без шифрования: провайдер видит, какие сайты открываются", "No encryption: your provider sees the sites you open")
     if kind == 5 and not secured:
-        return tr("VLESS без TLS: трафик не зашифрован", "VLESS without TLS: traffic is not encrypted")
+        return tr("VLESS без TLS: провайдер видит, что ты открываешь", "VLESS without TLS: the provider sees what you open")
     if kind == 1 and not secured:
-        return tr("VMess без TLS: такой трафик легко распознать", "VMess without TLS: this traffic is easy to spot")
+        return tr("VMess без TLS: провайдеру легко узнать в нём VPN", "VMess without TLS: the provider easily spots a "
+                                                                  "VPN in it")
     if kind == 3 and weak_cipher(method):
-        return tr("Устаревшее шифрование Shadowsocks", "Outdated Shadowsocks encryption")
+        return tr("Старое шифрование Shadowsocks: его можно взломать", "Old Shadowsocks encryption: it can be broken")
     if secured and insecure:
-        return tr("Не проверяет сертификат сервера: возможна подмена", "Does not check the server certificate")
+        return tr("Не проверяет, настоящий ли это сервер. Его могут подменить", "Doesn't check that the server is real. It "
+                                                                       "can be replaced")
     return ""
 
 

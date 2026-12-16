@@ -38,9 +38,9 @@ STATE_ORDER = (privacy_audit.PROBLEM, privacy_audit.ATTENTION, privacy_audit.ERR
 HEADLINES = {privacy_audit.PROBLEM: ("Обнаружены проблемы", "Problems found"),
              privacy_audit.ATTENTION: ("Есть что улучшить", "Some things need attention"),
              privacy_audit.UNAVAILABLE: ("Часть проверок недоступна", "Some checks are unavailable"),
-             privacy_audit.ERROR: ("Часть проверок завершилась ошибкой", "Some checks failed"),
-             privacy_audit.PARTIAL: ("Проблем не найдено, но проверено не всё", "No problems found, but not everything "
-                                                                                 "was checked"),
+             privacy_audit.ERROR: ("Проверилось не всё", "Not everything was checked"),
+             privacy_audit.PARTIAL: ("Проблем не нашлось, но проверилось не всё", "No problems found, but not "
+                                                                                "everything was checked"),
              privacy_audit.STALE: ("Результат проверки устарел", "The check result is out of date"),
              privacy_audit.CHECKED: ("Всё проверено, проблем нет", "Everything checked, no problems"),
              privacy_audit.NOT_RUN: ("Проверка ещё не проводилась", "Not checked yet")}
@@ -240,8 +240,9 @@ class PrivacyCenter(QWidget):
 
     def busy(self):
         if self.working:
-            alert(self.window, tr("Приватность", "Privacy"), tr("Подожди, предыдущая операция ещё идёт.",
-                                                                 "Wait, the previous operation is still running."))
+            alert(self.window, tr("Приватность", "Privacy"), tr("Яйцегейт ещё занят прошлым делом. Подожди немного.",
+                                                                 "Yaytsegate is still busy with the previous task. "
+                                                                 "Wait a little."))
         return self.working
 
     def start(self, work, finished, text, cancellable=True):
@@ -324,10 +325,10 @@ class PrivacyCenter(QWidget):
 
     def summary_line(self, state):
         if not self.summary:
-            return tr("Телеметрия, разрешения, автозагрузка, сеть, пароли и резервные копии — только на этом "
-                      "компьютере, около 5 секунд. Ничего не меняется без твоего нажатия.",
-                      "Telemetry, permissions, startup, network, passwords and backups — on this computer only, about "
-                      "5 seconds. Nothing changes until you press a button.")
+            return tr("Яйцегейт посмотрит, что отправляет Windows, кому доступны камера и микрофон и что запускается "
+                      "вместе с ней. Пять секунд. Менять ничего не будет.",
+                      "Yaytsegate looks at what Windows sends, who can use the camera and microphone and what starts "
+                      "with it. Five seconds. It changes nothing.")
         counts = self.counts()
         parts = [tr(f"Проверено {when(self.summary.get('at'))}", f"Checked {when(self.summary.get('at'))}")]
         if counts.get("high"):
@@ -405,10 +406,8 @@ class PrivacyCenter(QWidget):
         rows.addWidget(holder)
         if self.summary and not self.findings:
             rows.addWidget(note(tr(
-                "Подробности прошлой проверки не хранятся — в них бывают пути и имена программ. Нажми «Проверить», "
-                "чтобы увидеть замечания.",
-                "Details of the last check are not stored — they can hold paths and app names. Press Check to see "
-                "the findings.")))
+                "Результаты прошлой проверки Яйцегейт не хранит: в них бывают личные названия. Нажми «Проверить».",
+                "Yaytsegate doesn't keep past results: they may have personal names in them. Press Check.")))
         self.show_list()
         rows.addSpacing(px(18))
         rows.addWidget(label(tr("Подробнее", "More"), "section"))
@@ -476,27 +475,26 @@ class PrivacyCenter(QWidget):
     def background_note(self):
         options = privacy_audit.settings()
         if not options["interval_hours"]:
-            return tr("Выключена. Проверка идёт, только когда ты нажимаешь «Проверить».",
-                      "Off. Checks run only when you press Check.")
+            return tr("Выключена. Яйцегейт проверяет, только когда ты нажимаешь «Проверить».",
+                      "Off. Yaytsegate checks only when you press Check.")
         status = privacy_audit.watch_status()
         if status.get("result") == "error":
-            return tr(f"Последняя фоновая проверка {when(status.get('ran'))} завершилась ошибкой: {status.get('error')}",
-                      f"The last background check {when(status.get('ran'))} failed: {status.get('error')}")
+            return tr(f"Проверка {when(status.get('ran'))} не удалась: {status.get('error')}",
+                      f"The check {when(status.get('ran'))} failed: {status.get('error')}")
         if privacy_audit.background_active():
             ran = status.get("ran")
             tail = tr(f" Последняя: {when(ran)}.", f" Last one: {when(ran)}.") if ran else ""
-            return tr("Работает, даже когда окно закрыто. Только смотрит и сообщает о важном, ничего не удаляет.",
-                      "Runs even with the window closed. Only looks and reports what matters; never deletes.") + tail
-        return tr("Фоновая служба Яйцегейта пока не подтвердила, что проверяет. Сейчас проверки идут, только пока "
-                  "это окно открыто.",
-                  "Yaytsegate's background service has not confirmed it checks yet. For now checks run only while "
-                  "this window is open.")
+            return tr("Яйцегейт проверяет и с закрытым окном. О важном сообщит, сам ничего не удалит.",
+                      "Yaytsegate checks with the window closed too. It tells you what matters and deletes nothing "
+                      "itself.") + tail
+        return tr("Фоновая часть Яйцегейта пока не отвечает. Проверки идут, только пока открыто это окно.",
+                  "Yaytsegate's background part doesn't answer yet. Checks run only while this window is open.")
 
     def fill_restore(self, body):
-        body.addWidget(wrapped(tr("Отмеченное фоновая проверка вернёт сама, если обновление Windows включит это "
-                                  "снова. Остальное — только сообщит.",
-                                  "Ticked items are put back by the background check if a Windows update turns them "
-                                  "on again. The rest are only reported."), "desc"))
+        body.addWidget(wrapped(tr("Обновления Windows иногда включают настройки обратно. Отмеченные Яйцегейт "
+                                  "выключит сам, об остальных только сообщит.",
+                                  "Windows updates sometimes turn settings back on. Yaytsegate turns off the ticked "
+                                  "ones itself and only tells you about the rest."), "desc"))
         body.addSpacing(px(6))
         options = privacy_audit.settings()
         for ident, title, *_rest in privacy_audit.telemetry_rows():
@@ -695,8 +693,8 @@ class PrivacyCenter(QWidget):
                 return
             groups, self.matcher, (findings, summary) = result
             if summary.get("cancelled"):
-                self.status_line.setText(tr("Проверка остановлена, показан прошлый результат.",
-                                            "Check stopped; the previous result is shown."))
+                self.status_line.setText(tr("Ты остановил проверку. Здесь прошлый результат.",
+                                            "You stopped the check. This is the previous result."))
                 return
             self.findings, self.summary = findings, summary
             if groups is not None and self.groups is None:
@@ -744,12 +742,11 @@ class PrivacyCenter(QWidget):
         scan.setCursor(Qt.CursorShape.PointingHandCursor)
         scan.clicked.connect(self.run_scan)
         self.apps_stack.addWidget(empty_state(
-            tr("Данные программ ещё не искались", "App data has not been searched yet"),
-            tr("Поиск запускается только по кнопке и занимает около минуты: AppData, ProgramData, Temp, папки установки "
-               "и скрытые папки профиля. Ничего не удаляется без предпросмотра; вход, ключи и проекты защищены.",
-               "The search runs only on request and takes about a minute: AppData, ProgramData, Temp, install folders "
-               "and hidden profile folders. Nothing is deleted without a preview; sign-in, keys and projects are "
-               "protected."), scan))
+            tr("Яйцегейт ещё не искал данные программ", "Yaytsegate hasn't looked for program data yet"),
+            tr("Поиск займёт около минуты. Перед удалением Яйцегейт покажет список. Твои проекты, входы и ключи он "
+               "не тронет.",
+               "The search takes about a minute. Yaytsegate shows the list before deleting. It won't touch your "
+               "projects, sign-ins and keys."), scan))
         from ui.catalog import Catalog, Passport
         self.catalog = Catalog()
         self.catalog.chosen.connect(self.open_passport)
@@ -809,8 +806,8 @@ class PrivacyCenter(QWidget):
         actions = QHBoxLayout()
         actions.setSpacing(px(6))
         safe = QPushButton(tr("Безопасная очистка", "Safe cleanup"), objectName="primary")
-        safe.setToolTip(tr("Только кэш и временные файлы — выбранной программы или всех",
-                           "Only cache and temporary files — of the chosen app or of all"))
+        safe.setToolTip(tr("Удалить кэш и временные файлы выбранной программы или всех",
+                           "Delete the cache and temporary files of the chosen program or of all"))
         safe.clicked.connect(self.clean_safe)
         chosen = QPushButton(tr("Очистить отмеченное…", "Clean ticked…"), objectName="action")
         chosen.clicked.connect(self.clean_ticked)
@@ -839,17 +836,17 @@ class PrivacyCenter(QWidget):
         self.profile_title = wrapped(tr("Выбери программу или строку", "Pick an app or a row"), "cardTitle")
         top.addWidget(self.profile_title, 1)
         self.watch_button = QPushButton(tr("Наблюдать", "Watch"), objectName="action")
-        self.watch_button.setToolTip(tr("Смотреть, что программа делает с файлами, реестром и сетью",
-                                        "See what the app does with files, registry and network"))
+        self.watch_button.setToolTip(tr("Увидеть, какие файлы она меняет и с кем связывается",
+                                        "See which files it changes and whom it contacts"))
         self.watch_button.clicked.connect(self.watch_chosen)
         self.app_more = more_button(self.app_menu, tr("Действия с программой", "App actions"))
         for button in (self.watch_button, self.app_more):
             button.setEnabled(False)
             top.addWidget(button, 0, Qt.AlignmentFlag.AlignTop)
         column.addLayout(top)
-        self.profile_path = wrapped(tr("Здесь появятся подробности: где лежит, сколько занимает и что будет после "
-                                       "удаления.", "Details show here: where it is, how big, and what happens after "
-                                                    "deleting it."), "desc")
+        self.profile_path = wrapped(tr("Выбери программу: увидишь, что она хранит, сколько это занимает и что будет, "
+                                       "если удалить.", "Choose a program: you'll see what it keeps, how much space it "
+                                                    "takes and what happens if you delete it."), "desc")
         self.profile_path.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         column.addWidget(self.profile_path)
         self.profile_rows = QVBoxLayout()
@@ -978,10 +975,10 @@ class PrivacyCenter(QWidget):
         self.tree.setSortingEnabled(True)
         self.tree.sortByColumn(2, Qt.SortOrder.DescendingOrder)
         items = sum(len(group.items) for group in self.groups or [])
-        self.apps_status.setText(tr(f"Программ: {len(self.groups or [])} · мест с данными: {items} · безопасно "
-                                    f"освободить: {size(total)}. Замок — защищено.",
-                                    f"Apps: {len(self.groups or [])} · data places: {items} · safe to free: "
-                                    f"{size(total)}. A lock means protected."))
+        self.apps_status.setText(tr(f"Программ: {len(self.groups or [])} · папок с данными: {items} · можно "
+                                    f"освободить: {size(total)}. То, что с замком, Яйцегейт не удалит.",
+                                    f"Programs: {len(self.groups or [])} · data folders: {items} · can be freed: "
+                                    f"{size(total)}. Yaytsegate won't delete what has a lock."))
         self.apply_filter(self.filter.text())
         self.adapt_apps()
 
@@ -1035,8 +1032,8 @@ class PrivacyCenter(QWidget):
             self.profile_path.setText(str(data.path))
             after = category.consequence
             if not data.deletable:
-                after = tr("Отсюда не удаляется: это проекты или данные без известного назначения.",
-                           "Never deleted from here: projects or data of unknown purpose.")
+                after = tr("Яйцегейт это не удаляет: здесь могут быть твои проекты.",
+                           "Yaytsegate doesn't delete this: your projects may be here.")
             self.profile_rows.addWidget(wrapped(tr("После удаления: ", "After deleting: ") + after, ""))
             if data.deletable:
                 remove = QPushButton(tr("Удалить этот объект…", "Delete this item…"),
@@ -1085,8 +1082,8 @@ class PrivacyCenter(QWidget):
         self.blocked_now = bool(exes) and all(firewall.is_blocked(exe) for exe in exes)
         if self.blocked_now:
             self.profile_rows.insertWidget(0, status_row(tr("Сеть запрещена", "Network blocked"), tr(
-                "Брандмауэр Windows не пускает эту программу в интернет. Вернуть — в меню «⋯».",
-                "Windows Firewall keeps this app off the internet. Undo it in the “⋯” menu."), tone="warn"))
+                "Ты закрыл этой программе интернет. Вернуть можно в меню «⋯».",
+                "You closed the internet to this program. Bring it back in the “⋯” menu."), tone="warn"))
 
     def passport_entry(self, group):
         """The row that opens the passport card: a short promise and one button."""
@@ -1102,8 +1099,8 @@ class PrivacyCenter(QWidget):
         words = QVBoxLayout()
         words.setSpacing(px(2))
         words.addWidget(label(tr("Паспорт программы", "App passport"), "setLabel"))
-        words.addWidget(wrapped(tr("Что она записала о тебе и этом компьютере — стереть или запретить записывать",
-                                   "What it wrote about you and this computer: erase it or forbid writing it"),
+        words.addWidget(wrapped(tr("Посмотреть, что она записала о тебе, и стереть",
+                                   "See what it wrote about you and erase it"),
                                 "desc"))
         line.addLayout(words, 1)
         open_it = QPushButton(tr("Открыть паспорт", "Open passport"), objectName="primary")
@@ -1152,10 +1149,10 @@ class PrivacyCenter(QWidget):
         start.setCursor(Qt.CursorShape.PointingHandCursor)
         head.addWidget(start, 0, Qt.AlignmentFlag.AlignVCenter)
         column.addLayout(head)
-        note = wrapped(tr("Что программа записала у себя о тебе и этом компьютере: имя, имя компьютера, видеокарту, "
-                          "часовой пояс, идентификаторы. Ищется только в её папках, ничего не отправляется.",
-                          "What the app wrote down about you and this computer: name, computer name, video card, time "
-                          "zone, identifiers. Only its own folders are searched; nothing is sent."), "desc")
+        note = wrapped(tr("Яйцегейт поищет в папках программы твоё имя, имя компьютера, видеокарту и номера, по "
+                          "которым тебя можно узнать. Ничего не отправит.",
+                          "Yaytsegate looks in the program's folders for your name, the computer's name, the "
+                          "graphics card and numbers that identify you. It sends nothing."), "desc")
         column.addWidget(note)
         folders = list(group.folders)
         chips = {app_passport.FOUND: (tr("записано у программы", "kept by the app"), C["orange"]),
@@ -1194,22 +1191,23 @@ class PrivacyCenter(QWidget):
             items = removable(fact)
             places = lockable(fact)
             kept = len(fact.files) - len(items)
-            forbid = QCheckBox(tr("И запретить программе записывать это снова", "And forbid the app to write it again"))
+            forbid = QCheckBox(tr("И не дать программе записать это снова", "And keep the program from writing "
+                                                                                "it again"))
             forbid.setChecked(bool(places))
-            details = tr(f"Удалятся файлы, где это записано и которые программа создаст заново (журналы, кэш, "
-                         f"отчёты): {len(items)}.", f"Files that hold it and that the app makes again (logs, cache, "
-                         f"reports) are deleted: {len(items)}.")
+            details = tr(f"Удалятся журналы, кэш и отчёты, где это записано. Файлов: {len(items)}. Программа создаст "
+                         f"их заново.", f"Logs, cache and reports that hold this are deleted. Files: "
+                                                    f"{len(items)}. The program creates them again.")
             if kept:
-                details += tr(f" Ещё {kept} — её настройки: без них программа сломается, поэтому их не трогаю; "
-                              "убрать их можно только кнопкой «Стереть всё».",
-                              f" {kept} more are its settings: the app breaks without them, so they stay; only "
-                              "“Erase everything” removes them.")
+                details += tr(f"Это есть ещё и в её настройках, файлов: {kept}. Без них программа сломается, поэтому "
+                              f"Яйцегейт их оставит. Удалить и их можно кнопкой «Стереть всё».",
+                              f"Its settings have this too, files: {kept}. The program breaks without them, so "
+                              f"Yaytsegate keeps them. “Erase everything” deletes them as well.")
             if places:
-                details += tr("\n\nЗапрет закрывает на запись папки, куда программа складывает журналы и отчёты: ",
-                              "\n\nThe ban closes the folders where the app keeps logs and reports: ") + \
+                details += tr("\n\nПрограмма больше не сможет писать журналы и отчёты в эти папки: ",
+                              "\n\nThe program can no longer write logs and reports to these folders: ") + \
                     ", ".join(Path(place).name for place in places) + tr(
-                    ". Если программа начнёт работать хуже — сними запрет кнопкой «Разрешить» или в «Истории».",
-                    ". If the app starts misbehaving, lift it with “Allow” or in History.")
+                    ". Станет работать хуже — нажми «Разрешить» здесь или верни всё в «Истории».",
+                    ". If it works worse, press Allow here or bring it back in History.")
             if not confirm(parent, fact.title, tr(f"Стереть «{fact.title.lower()}» из {group.name}?",
                                                   f"Erase “{fact.title}” from {group.name}?"), details,
                            action=tr("Стереть", "Erase"), danger=True, extra=forbid if places else None):
@@ -1309,20 +1307,19 @@ class PrivacyCenter(QWidget):
             facts, complete = result
             start.hide()
             note.setText(app_passport.summary(facts) + ("" if complete else " " + tr(
-                "Проверено не всё: данных слишком много.", "Not everything was checked: too much data.")))
+                "Данных слишком много, поэтому Яйцегейт проверил не всё.", "There's too much data, so Yaytsegate didn't check "
+                                                           "everything.")))
             for number, fact in enumerate(facts):
                 if number:
                     rows.addWidget(QFrame(objectName="groupLine"))
                 rows.addWidget(fact_row(fact))
             sheet.show()
-            column.addWidget(wrapped(tr("Точки скрывают значение на экране — глаз показывает его. «Не записано» "
-                                        "значит: искали в файлах программы и не нашли. «Запретить» закрывает на "
-                                        "запись папки с журналами и отчётами; настройки так закрыть нельзя — "
-                                        "программа сломается.",
-                                        "Dots hide a value on screen; the eye shows it. “Not kept” means it was "
-                                        "searched for in the app's files and not found. “Forbid” closes the log and "
-                                        "report folders for writing; settings can't be closed like that, the app "
-                                        "would break."), "desc"))
+            column.addWidget(wrapped(tr("Нажми на глаз, чтобы увидеть значение. «Не записано»: в файлах программы "
+                                        "этого не нашлось. «Запретить»: программа не сможет писать журналы и отчёты. "
+                                        "Настройки закрыть нельзя, без них она сломается.",
+                                        "Press the eye to see the value. “Not written”: it wasn't found in the "
+                                        "program's files. “Forbid”: the program can't write logs and reports. "
+                                        "Settings can't be closed, the program breaks without them."), "desc"))
             found = [fact for fact in facts if fact.files]
             if found and glossary.advanced():
                 def fill(body, found=found):
@@ -1336,8 +1333,9 @@ class PrivacyCenter(QWidget):
             if group.can_reset:
                 wipe = QPushButton(tr("Стереть всё, что программа знает обо мне", "Erase everything the app knows"),
                                    objectName="danger")
-                wipe.setToolTip(tr("Все её данные и вход удаляются из её папок; сначала сохраняется zip-копия.",
-                                   "All its data and sign-in are deleted from its folders; a zip copy is saved first."))
+                wipe.setToolTip(tr("Удалятся все данные программы и вход в неё. Сначала Яйцегейт сделает копию.",
+                                   "All the program's data and its sign-in are deleted. Yaytsegate makes a copy "
+                                   "first."))
 
                 def wipe_all():
                     if dialog is not None:
@@ -1374,8 +1372,9 @@ class PrivacyCenter(QWidget):
         lines = [f"• {family}: {size(amount)}" for family, amount in sorted(chosen.by_family.items(),
                                                                          key=lambda pair: -pair[1])]
         if chosen.refused:
-            lines.append(tr(f"Пропускается (защищено или вне папок данных): {len(chosen.refused)}.",
-                            f"Skipped (protected or outside data folders): {len(chosen.refused)}."))
+            lines.append(tr(f"Яйцегейт не тронет: {len(chosen.refused)}. Это важные или чужие папки.",
+                            f"Yaytsegate leaves alone: {len(chosen.refused)}. These folders are important or belong "
+                            f"to others."))
         consequences = sorted({item.category.consequence for item in chosen.items})
         return "\n".join(lines + [""] + consequences[:6])
 
@@ -1384,13 +1383,13 @@ class PrivacyCenter(QWidget):
             return
         chosen = app_cleanup.plan(items, allow_protected=allow_protected)
         if not chosen.items:
-            alert(self.window, tr("Очистка", "Cleanup"), tr("Нечего удалять: всё отмеченное защищено.",
-                                                            "Nothing to delete: everything ticked is protected."))
+            alert(self.window, tr("Очистка", "Cleanup"), tr("Отмечено только то, что Яйцегейт не удаляет.",
+                                                            "Only things Yaytsegate doesn't delete are ticked."))
             return
         protected = [item for item in chosen.items if item.protected]
         details = self.describe_plan(chosen) + "\n\n" + tr(
-            "Занятые файлы будут пропущены — закрой программы для полной очистки. Удаление можно прервать.",
-            "Files in use are skipped — close the apps for a full cleanup. You can stop the deletion.")
+            "Закрой программы, чтобы удалилось всё: открытые файлы останутся. Остановить можно в любой момент.",
+            "Close the programs to delete everything: open files stay. You can stop at any moment.")
         if not confirm(self.window, tr("Очистка", "Cleanup"),
                        title or tr(f"Удалить {app_cleanup.size_text(chosen.size)}?",
                                    f"Delete {app_cleanup.size_text(chosen.size)}?"), details,
@@ -1405,12 +1404,13 @@ class PrivacyCenter(QWidget):
             text = tr(f"Освобождено {app_cleanup.size_text(report.freed)}, удалено файлов: {report.removed}.",
                       f"Freed {app_cleanup.size_text(report.freed)}, {report.removed} files deleted.")
             if report.locked:
-                text += tr(f"\nЗанято программами: {len(report.locked)} — закрой их и повтори.",
-                           f"\n{len(report.locked)} in use — close the apps and retry.")
+                text += tr(f"\nНе удалилось, потому что открыто: {len(report.locked)}. Закрой программы и повтори.",
+                           f"\nNot deleted because open: {len(report.locked)}. Close the programs and try again.")
             if report.denied:
-                text += tr(f"\nНет прав: {len(report.denied)}.", f"\nNo permission: {len(report.denied)}.")
+                text += tr(f"\nWindows не дала удалить: {len(report.denied)}.", f"\nWindows didn't let it delete: "
+                                                                 f"{len(report.denied)}.")
             if report.cancelled:
-                text += tr("\nОстановлено: остальное не тронуто.", "\nStopped: the rest is untouched.")
+                text += tr("\nТы остановил удаление. Остальное на месте.", "\nYou stopped it. The rest is in place.")
             alert(self.window, tr("Очистка", "Cleanup"), text)
             affected = app_cleanup.update_totals(self.groups, report)
             self.tree_dirty = True
@@ -1456,10 +1456,10 @@ class PrivacyCenter(QWidget):
             group.size = sum(item.size for item in group.items)
             self.fill_tree()
             alert(self.window, group.name,
-                  tr(f"Найдено папок вне обычных мест: {len(folders)}. Они помечены «предположительно» — "
-                     "проверь путь, прежде чем удалять.",
-                     f"Folders found outside the usual places: {len(folders)}. They are marked “presumed” — check "
-                     "the path before deleting.") + ("\n\n" + "\n".join(map(str, folders[:20])) if folders else ""))
+                  tr(f"Нашлись папки в необычных местах: {len(folders)}. Они помечены «предположительно». Проверь "
+                     f"путь, прежде чем удалять.",
+                     f"Folders found in unusual places: {len(folders)}. They're marked “probably”. Check the path "
+                     f"before deleting.") + ("\n\n" + "\n".join(map(str, folders[:20])) if folders else ""))
         self.start(lambda: app_cleanup.search_everywhere(group, self.matcher, cancel=cancel,
                                                          progress=self.report_progress), finished,
                    tr("Ищу на всех дисках…", "Searching every drive…"))
@@ -1469,19 +1469,21 @@ class PrivacyCenter(QWidget):
         if group is None or self.busy():
             return
         if not group.can_reset:
-            alert(self.window, group.name, tr("Эту группу нельзя сбросить: это общие данные Windows.",
-                                              "This cannot be reset: it is Windows' shared data."))
+            alert(self.window, group.name, tr("Это данные самой Windows, сбросить их нельзя.",
+                                              "This is Windows' own data, it can't be reset."))
             return
         keep = QCheckBox(tr("Сохранить вход, ключи и идентификаторы", "Keep sign-in, keys and identifiers"))
         keep.setChecked(not forget)
         folders = "\n".join(map(str, group.folders))
         if not confirm(self.window, tr("Сброс программы", "Reset app"),
                        tr(f"Сбросить «{group.name}» к начальному состоянию?", f"Reset “{group.name}” to a fresh state?"),
-                       tr("Настройки и данные программы будут удалены из папок:\n", "Settings and data go from:\n") +
-                       folders + tr("\n\nСначала сохраняется и проверяется резервная копия (zip) — её можно вернуть "
-                                    "во вкладке «Изменения». Проекты не удаляются никогда.",
-                                    "\n\nA zip backup is saved and checked first — restore it from the Changes tab. "
-                                    "Projects are never deleted."),
+                       tr("Удалятся настройки и данные программы из папок:\n", "The program's settings and data "
+                                                                                    "are deleted from these "
+                                                                                    "folders:\n") +
+                       folders + tr("\n\nСначала Яйцегейт сделает копию. Вернуть её можно в «Истории». Твои проекты "
+                                    "останутся.",
+                                    "\n\nYaytsegate makes a copy first. You can bring it back in History. Your "
+                                    "projects stay."),
                        action=tr("Сбросить", "Reset"), danger=True, hold=3, extra=keep):
             return
         keep_protected = keep.isChecked()
@@ -1494,8 +1496,8 @@ class PrivacyCenter(QWidget):
             archive, left = result
             text = tr(f"Готово. Копия: {archive.name}.", f"Done. Backup: {archive.name}.")
             if left:
-                text += tr(f" Не удалось удалить файлов: {len(left)} (заняты) — закрой программу и повтори.",
-                           f" {len(left)} files could not be deleted (in use) — close the app and retry.")
+                text += tr(f"Осталось открытых файлов: {len(left)}. Закрой программу и повтори.",
+                           f"Open files left: {len(left)}. Close the program and try again.")
             alert(self.window, tr("Сброс программы", "Reset app"), text)
             self.groups = None
             self.tree.clear()
@@ -1560,11 +1562,10 @@ class PrivacyCenter(QWidget):
         self.watch_stack = QStackedWidget()
         self.watch_stack.addWidget(empty_state(
             tr("Посмотри, что программа делает на самом деле", "See what an app really does"),
-            tr("Выбери программу во вкладке «Приложения» и нажми «Наблюдать». Здесь появятся её процессы, файлы, "
-               "реестр, автозагрузка и сетевые соединения. Пока наблюдение идёт, оно занимает несколько процентов "
-               "одного ядра; ничего не меняется.",
-               "Pick an app in the Apps tab and press Watch. Its processes, files, registry, startup and network "
-               "connections show here. While watching it takes a few percent of one core; nothing is changed.")))
+            tr("Выбери программу в «Данных программ» и нажми «Наблюдать». Увидишь, какие файлы она меняет и с какими "
+               "сайтами связывается. Программе это не мешает.",
+               "Choose a program in Program data and press Watch. You'll see which files it changes and which sites "
+               "it contacts. It doesn't get in the program's way.")))
         live = QWidget(objectName="list")
         column = QVBoxLayout(live)
         column.setContentsMargins(0, 0, 0, 0)
@@ -1675,10 +1676,10 @@ class PrivacyCenter(QWidget):
             if button:
                 action.setText(button)
         names = sorted({name for name, _exe, _parent in monitor.processes.values()})
-        put("process", tr(f"Да: процессов {len(monitor.processes)} — {', '.join(names[:4])}",
-                          f"Yes: {len(monitor.processes)} processes — {', '.join(names[:4])}") if names else
-            tr("Сейчас не запущена. Открой её — и здесь появится, что она делает.",
-               "Not running now. Open it and what it does shows here."))
+        put("process", tr(f"Да, процессов: {len(monitor.processes)}. {', '.join(names[:4])}",
+                          f"Yes, processes: {len(monitor.processes)}. {', '.join(names[:4])}") if names else
+            tr("Не запущена. Открой её, и здесь появится, что она делает.",
+               "Not running. Open it and you'll see here what it does."))
         folders = {}
         for path in monitor.files:
             root = next((folder for folder in monitor.folders if str(path).startswith(str(folder))), None)
@@ -1690,8 +1691,8 @@ class PrivacyCenter(QWidget):
             folders[place] = folders.get(place, 0) + 1
         if folders:
             top = sorted(folders.items(), key=lambda pair: -pair[1])
-            text = tr(f"Изменено файлов: {len(monitor.files)} — все в её собственных папках.",
-                      f"Files changed: {len(monitor.files)}, all in its own folders.") + "\n" + \
+            text = tr(f"Изменила файлов: {len(monitor.files)}. Все в своих папках.",
+                      f"Changed files: {len(monitor.files)}. All in its own folders.") + "\n" + \
                 "\n".join(f"{short(place)} — {count}" for place, count in top[:3])
             if len(top) > 3:
                 text += tr(f"\nи ещё папок: {len(top) - 3}", f"\nand {len(top) - 3} more folders")
@@ -1703,17 +1704,16 @@ class PrivacyCenter(QWidget):
         if rows:
             trackers = [name for name, kind, *_rest in rows if kind in ("listed", "named")]
             names = ", ".join(name for name, *_rest in rows[:4]) + ("…" if len(rows) > 4 else "")
-            text = tr(f"Связывалась с адресами: {len(rows)} — {names}", f"Contacted {len(rows)} addresses: {names}")
+            text = tr(f"Связалась с адресами: {len(rows)}. {names}", f"Contacted addresses: {len(rows)}. {names}")
             if trackers:
-                text += tr(f"\nИз них сбор статистики и реклама: {len(trackers)}.",
-                           f"\nOf them analytics and ads: {len(trackers)}.")
+                text += tr(f"\nРеклама и статистика среди них: {len(trackers)}.",
+                           f"\nAds and statistics among them: {len(trackers)}.")
             put("network", text, tr("Подробнее", "Details"), lambda: (self.show_journal(True), self.show_view(1)))
         else:
             put("network", tr("В интернет не выходила.", "Did not go online."))
         changes = sum(1 for event in list(monitor.events) if event.kind in ("registry", "autostart", "service"))
         put("system", tr(f"Изменений: {changes}", f"Changes: {changes}") if changes else
-            tr("Без изменений: в автозагрузку и службы не добавлялась.", "No changes: nothing added to startup or "
-                                                                          "services."))
+            tr("Запускаться вместе с Windows не пыталась.", "It didn't try to start with Windows."))
 
     def show_view(self, index):
         self.view_buttons[index].setChecked(True)
@@ -1783,8 +1783,8 @@ class PrivacyCenter(QWidget):
         self.timer.stop()
         if self.monitor is not None:
             self.monitor.close()
-            self.set_watch_state(tr("Наблюдение остановлено. Журнал ниже сохранён до следующего запуска.",
-                                    "Watching stopped. The log below stays until the next start."))
+            self.set_watch_state(tr("Наблюдение остановлено. Записи ниже останутся, пока не начнёшь новое.",
+                                    "Watching stopped. The records below stay until you start again."))
         self.monitor = None
         self.watch_toggle.setText(tr("Наблюдать снова", "Watch again") if self.chosen_group() is not None else
                                   tr("Выбрать программу", "Pick an app"))
@@ -1813,13 +1813,13 @@ class PrivacyCenter(QWidget):
             self.tell_story(monitor)
             issues = []
             if monitor.denied:
-                issues.append(tr(f"Открытые файлы процессов ({len(monitor.denied)}) Windows показывает только "
-                                 "администратору — их не видно.",
-                                 f"Windows shows open files of {len(monitor.denied)} processes only to an "
-                                 "administrator — they are not visible."))
+                issues.append(tr(f"Файлы некоторых процессов ({len(monitor.denied)}) Windows показывает только "
+                                 f"администратору. Здесь их нет.",
+                                 f"Windows shows the files of some processes ({len(monitor.denied)}) only to an "
+                                 f"administrator. They aren't here."))
             if monitor.network_errors:
-                issues.append(tr("Часть сетевых соединений получить не удалось — список сети может быть неполным.",
-                                 "Some network connections could not be read — the network list may be incomplete."))
+                issues.append(tr("Windows показала не все соединения. Список может быть неполным.",
+                                 "Windows didn't show every connection. The list may be incomplete."))
             self.watch_issue.setText(" ".join(issues))
             self.watch_issue.setVisible(bool(issues))
         run_task(self, monitor.sample, done)
@@ -1886,8 +1886,8 @@ class PrivacyCenter(QWidget):
             row.setData(2, SORT, endpoint.port or 0)
             row.setData(3, SORT, endpoint.last)
             row.setToolTip(0, "\n".join(part for part in (
-                endpoint.address + ("" if endpoint.host else tr(" · имени сайта нет в DNS-кэше Windows",
-                                                                " · the site name is not in Windows' DNS cache")),
+                endpoint.address + ("" if endpoint.host else tr("· Windows не знает имени этого сайта",
+                                                                "· Windows doesn't know this site's name")),
                 f"{endpoint.protocol} · {endpoint.state} · {endpoint.interface}".strip(" ·"),
                 tr("Впервые: ", "First seen: ") + when(endpoint.first),
                 tr("Процессы: ", "Processes: ") + ", ".join(sorted(map(str, endpoint.processes)))[:120],
@@ -1982,8 +1982,9 @@ class PrivacyCenter(QWidget):
             restore.clicked.connect(lambda: self.restore_path(pending["archive"], pending.get("app")))
             top.addWidget(restore, 0, Qt.AlignmentFlag.AlignTop)
             column.addLayout(top)
-            column.addWidget(wrapped(tr("Часть данных удалена. Резервная копия цела — её можно вернуть.",
-                                        "Some data is gone. The backup is whole and can be restored."), "desc"))
+            column.addWidget(wrapped(tr("Часть данных уже удалена. Копия цела, вернуть можно всё.",
+                                        "Some data is already deleted. The copy is intact, everything can be brought "
+                                        "back."), "desc"))
             rows.addWidget(frame)
             rows.addSpacing(px(12))
         events = [(entry.get("at", 0), "change", entry) for entry in privacy_audit.changes()]
@@ -1991,9 +1992,8 @@ class PrivacyCenter(QWidget):
         events.sort(key=lambda item: -(item[0] or 0))
         if not events:
             rows.addWidget(empty_state(tr("Изменений пока нет", "No changes yet"), tr(
-                "Здесь появится всё, что ты изменишь в «Приватности», и резервные копии программ — с возможностью "
-                "отменить и вернуть.",
-                "Everything you change in Privacy and app backups show here, with a way to undo and restore.")))
+                "Здесь появится всё, что поменяет Яйцегейт. Любое изменение можно будет вернуть.",
+                "Everything Yaytsegate changes appears here. Any change can be undone.")))
         current_day = None
         for index, (stamp, kind, item) in enumerate(events[:300]):
             this_day = day(stamp)
@@ -2005,10 +2005,10 @@ class PrivacyCenter(QWidget):
             rows.addWidget(self.change_row(item) if kind == "change" else self.backup_row(item))
         rows.addSpacing(px(14))
         rows.addWidget(note(tr(
-            f"Копия создаётся перед каждым сбросом программы и проверяется по контрольным суммам. Хранится "
-            f"{app_cleanup.BACKUP_DAYS} дней, не больше {app_cleanup.BACKUPS_PER_APP} на программу.",
-            f"A backup is made before every app reset and checked against checksums. Kept "
-            f"{app_cleanup.BACKUP_DAYS} days, at most {app_cleanup.BACKUPS_PER_APP} per app.")))
+            f"Яйцегейт делает копию, прежде чем сбросить программу. Хранит её {app_cleanup.BACKUP_DAYS} дней, на "
+            f"одну программу не больше {app_cleanup.BACKUPS_PER_APP} копий.",
+            f"Yaytsegate makes a copy before resetting a program. It keeps it for {app_cleanup.BACKUP_DAYS} days, no "
+            f"more than {app_cleanup.BACKUPS_PER_APP} copies per program.")))
         rows.addStretch()
 
     @staticmethod
@@ -2079,9 +2079,8 @@ class PrivacyCenter(QWidget):
 
     def verify_backup(self, copy):
         def finished(problems, error):
-            alert(self.window, copy.app, str(error) if error else tr("Копия цела: все файлы совпадают с контрольными "
-                                                                    "суммами.", "The backup is whole: every file "
-                                                                                "matches its checksum.")
+            alert(self.window, copy.app, str(error) if error else tr("Копия цела: все файлы на месте.", "The copy is intact: every file is "
+                                                                                "in place.")
                   if not problems else tr("Копия повреждена:\n", "The backup is damaged:\n") + "\n".join(problems[:20]))
         self.start(lambda: app_cleanup.verify(copy.path), finished, tr("Проверяю копию…", "Checking the backup…"),
                    cancellable=False)
@@ -2089,10 +2088,8 @@ class PrivacyCenter(QWidget):
     def restore_path(self, path, app):
         if self.busy() or not confirm(self.window, tr("Восстановление", "Restore"),
                                       tr(f"Вернуть данные «{app}»?", f"Bring back “{app}” data?"),
-                                      tr("Файлы из копии заменят текущие с теми же именами. Программу нужно закрыть. "
-                                         "Каждый файл сверяется с контрольной суммой.",
-                                         "Files from the backup replace current ones with the same names. Close the "
-                                         "app first. Every file is checked against its checksum."),
+                                      tr("Закрой программу. Файлы из копии заменят нынешние.",
+                                         "Close the program. Files from the copy replace the current ones."),
                                       action=tr("Восстановить", "Restore")):
             return
 

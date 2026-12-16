@@ -161,12 +161,12 @@ fn told(english: bool, iana: &str, country: &str, names: &str) -> (String, Strin
     let place = if country.is_empty() { iana.to_string() } else { format!("{country}, {iana}") };
     if english {
         let what = if names.is_empty() { "sites through the VPN".to_string() } else { names.to_string() };
-        ("Time zone follows the VPN".into(),
-         format!("Windows uses the VPN country's time ({place}) for {what}. Your own time is in the “Моё время” clock."))
+        ("The clock shows the VPN country's time".into(),
+         format!("Now it's {place}. {what} needs this. Your own time is in the “Моё время” clock."))
     } else {
         let what = if names.is_empty() { "сайтов через VPN".to_string() } else { names.to_string() };
-        ("Пояс как у VPN".into(),
-         format!("Часы Windows идут по времени страны VPN ({place}) для {what}. Твоё время — в часах «Моё время»."))
+        ("Часы показывают время страны VPN".into(),
+         format!("Сейчас это {place}. Так нужно для {what}. Твоё время показывают часы «Моё время»."))
     }
 }
 

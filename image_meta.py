@@ -443,11 +443,12 @@ def clean_file(source, target_dir=None, stem=None):
         removed = leftovers(before)
         if not same_picture(data, cleaned):
             target.unlink(missing_ok=True)
-            raise OSError(tr("После очистки картинка не читается — копия удалена, оригинал не тронут.",
-                             "The cleaned picture does not open — the copy was deleted, the original is untouched."))
+            raise OSError(tr("Картинка не сохранилась, поэтому Яйцегейт удалил копию. Оригинал на месте.",
+                             "The picture wasn't saved properly, so Yaytsegate deleted the copy. The original is in "
+                             "place."))
     after = inspect(target)
     if leftovers(after):
         target.unlink(missing_ok=True)
-        raise OSError(tr("Проверка после очистки нашла скрытые данные — копия удалена.",
-                         "The check after cleaning still found hidden data — the copy was deleted."))
+        raise OSError(tr("Убрать получилось не всё, поэтому Яйцегейт удалил копию. Не отправляй этот файл.",
+                         "Not everything was removed, so Yaytsegate deleted the copy. Don't send this file."))
     return Cleaned(source, target, removed, lossless)

@@ -41,7 +41,7 @@ class Mailbox(unittest.TestCase):
             self.addCleanup(patch.stop)
         self.ops = [{'p': 'Test', 'n': 'Test', 't': 'String', 'v': 'test'}]
 
-    def test_power_shell_is_the_task_action_and_fits(self):
+    def test_the_hidden_console_is_the_task_action_and_fits(self):
         program, args = firewall.launch(firewall.sync_script(), direct=True)
         self.assertEqual(program, str(integration.PS))
         self.assertIn('-WindowStyle Hidden', args)

@@ -19,19 +19,21 @@ FAMILY_TINTS = {"cache": "sky", "temp": "sky", "logs": "stone", "diagnostic": "b
 FAMILY_SYMBOLS = {"cache": "drive", "temp": "drive", "logs": "history", "diagnostic": "tracker", "config": "settings",
                   "settings": "settings", "auth": "lock", "project": "apps", "service": "server", "unknown": "search"}
 FAMILY_MEANING = {
-    "cache": ("Копии загруженного: картинки, страницы. Программа скачает заново.",
-              "Copies of what was loaded: pictures, pages. The app downloads them again."),
-    "temp": ("Временное, что программа забыла убрать.", "Temporary leftovers the app forgot to remove."),
-    "logs": ("Журналы работы: что и когда программа делала.", "Logs: what the app did and when."),
-    "diagnostic": ("Сведения для разработчика об ошибках и компьютере.",
-                   "Reports for the developer about errors and the computer."),
+    "cache": ("Картинки и страницы, которые программа уже скачала. Понадобятся — скачает снова.",
+              "Pictures and pages the program already downloaded. If needed, it downloads them again."),
+    "temp": ("Временные файлы, которые программа за собой не убрала.", "Temporary files the program didn't clean up."),
+    "logs": ("Записи о том, что и когда программа делала.", "Records of what the program did and when."),
+    "diagnostic": ("Сведения об ошибках и твоём компьютере для разработчика.",
+                   "Information about errors and your computer for the developer."),
     "config": ("Как программа настроена.", "How the app is configured."),
     "settings": ("Твои настройки и история в программе.", "Your settings and history in the app."),
-    "auth": ("Вход в аккаунт и ключи. Не удаляется без отдельного подтверждения.",
-             "Sign-in and keys. Never deleted without a separate confirmation."),
-    "project": ("Твои файлы и проекты. Отсюда не удаляются.", "Your files and projects. Never deleted from here."),
+    "auth": ("Вход в аккаунт и ключи. Прежде чем удалить, Яйцегейт спросит отдельно.",
+             "Account sign-in and keys. Yaytsegate asks separately before deleting."),
+    "project": ("Твои файлы и проекты. Яйцегейт их не удаляет.", "Your files and projects. Yaytsegate doesn't delete "
+                                                              "them."),
     "service": ("Служебные данные самой программы.", "The app's own service data."),
-    "unknown": ("Назначение не определено. Отсюда не удаляется.", "Purpose unknown. Never deleted from here."),
+    "unknown": ("Непонятно, что это. Яйцегейт такое не удаляет.", "It's unclear what this is. Yaytsegate doesn't "
+                                                                  "delete it."),
 }
 
 
@@ -211,8 +213,8 @@ class Catalog(QWidget):
         head.addWidget(self.search, 1)
         files = QPushButton(tr("Все файлы и папки", "All files and folders"), objectName="quiet")
         files.setCursor(Qt.CursorShape.PointingHandCursor)
-        files.setToolTip(tr("Подробный вид: каждая папка, размеры и отметки для очистки",
-                            "Detailed view: every folder, sizes and ticks for cleanup"))
+        files.setToolTip(tr("Посмотреть каждую папку и выбрать, что удалить",
+                            "See each folder and choose what to delete"))
         files.clicked.connect(self.expert.emit)
         head.addWidget(files)
         self.files_button = files
@@ -250,8 +252,9 @@ class Catalog(QWidget):
 
     def show_total(self, groups):
         freeable = sum(group.cleanable for group in groups)
-        self.status.setText(tr(f"Программ: {self.programs_count} · безопасно освободить: {app_cleanup.size_text(freeable)}",
-                               f"Apps: {self.programs_count} · safe to free: {app_cleanup.size_text(freeable)}"))
+        self.status.setText(tr(f"Программ: {self.programs_count} · можно освободить: "
+                               f"{app_cleanup.size_text(freeable)}",
+                               f"Programs: {self.programs_count} · can be freed: {app_cleanup.size_text(freeable)}"))
 
     def show_groups(self, groups):
         self.icon_round = getattr(self, "icon_round", 0) + 1
@@ -268,7 +271,7 @@ class Catalog(QWidget):
         program = lambda g: bool(g.apps) or bool(icon_hint(g))
         sections = ((tr("Установленные", "Installed"),
                      [g for g in ordered if g.installed and not g.system and program(g)]),
-                    (tr("Удалённые, но оставившие данные", "Removed but left data"),
+                    (tr("Программы удалены, а данные остались", "The programs are gone, the data stayed"),
                      [g for g in ordered if not g.installed]),
                     (tr("Системные", "System"), [g for g in ordered if g.installed and g.system]),
                     (tr("Папки без программы", "Folders without an app"),
@@ -282,8 +285,8 @@ class Catalog(QWidget):
             if folded:
                 toggle = QPushButton(tr(f"Папки без программы: {len(members)}  ▸",
                                         f"Folders without an app: {len(members)}  ▸"), objectName="quiet")
-                toggle.setToolTip(tr("Данные инструментов, библиотек и программ, которые Яйцегейт не узнал.",
-                                     "Data of tools, libraries and apps Yaytsegate did not recognise."))
+                toggle.setToolTip(tr("Яйцегейт не понял, какой программе принадлежат эти папки.",
+                                     "Yaytsegate couldn't tell which program these folders belong to."))
                 toggle.setStyleSheet("text-align: left;")
                 self.rows_box.insertWidget(position, toggle, 0, Qt.AlignmentFlag.AlignLeft)
             else:
@@ -432,13 +435,14 @@ class Passport(QWidget):
             clean = QPushButton(tr(f"Освободить {size(group.cleanable)}", f"Free {size(group.cleanable)}"),
                                 objectName="primary")
             clean.setCursor(Qt.CursorShape.PointingHandCursor)
-            clean.setToolTip(tr("Только кэш и временные файлы этой программы", "Only this app's cache and temp files"))
+            clean.setToolTip(tr("Удалятся только кэш и временные файлы. Настройки и вход останутся", "Only cache and temporary files are "
+                                                                               "deleted. Settings and sign-in stay"))
             clean.clicked.connect(self.center.clean_safe)
             actions.addWidget(clean)
         watch = QPushButton(tr("Наблюдать", "Watch"))
         watch.setCursor(Qt.CursorShape.PointingHandCursor)
-        watch.setToolTip(tr("Смотреть, что программа делает с файлами, реестром и сетью",
-                            "See what the app does with files, registry and network"))
+        watch.setToolTip(tr("Увидеть, какие файлы она меняет и с кем связывается",
+                            "See which files it changes and whom it contacts"))
         watch.clicked.connect(self.center.watch_chosen)
         actions.addWidget(watch)
         from widgets import more_button
@@ -487,8 +491,8 @@ class Passport(QWidget):
             row = QFrame(objectName="setRow")
             row_line = QHBoxLayout(row)
             row_line.setContentsMargins(0, scaled(10), 0, scaled(10))
-            row_line.addWidget(wrapped(tr("С какими сайтами связана программа: входы, токены, подключённые сервисы",
-                                          "Which sites the app is tied to: sign-ins, tokens, connected services"),
+            row_line.addWidget(wrapped(tr("На каких сайтах ты вошёл из этой программы",
+                                          "Which sites you signed in to from this program"),
                                        "desc"), 1)
             find = QPushButton(tr("Найти", "Find"), objectName="quiet")
             find.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -503,7 +507,7 @@ class Passport(QWidget):
                     linked.CACHE.__setitem__("links", [item for item in linked.CACHE["links"] if item.id != link.id])
                     if ok else None, self.show_group(group))))
             else:
-                self.column.addWidget(wrapped(tr("Привязок к сайтам не найдено.", "No links to sites found."),
+                self.column.addWidget(wrapped(tr("Входов на сайты не нашлось.", "No site sign-ins found."),
                                               "desc"))
         # where (level three)
         from widgets import Disclosure

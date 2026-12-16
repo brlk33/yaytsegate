@@ -74,36 +74,34 @@ def pick_program(parent):
 
 def open_blocks(window):
     dialog = Dialog(window)
-    dialog.setWindowTitle(tr("Запреты на уровне Windows", "Windows-level blocks"))
+    dialog.setWindowTitle(tr("Запретить сайты и программы", "Forbid sites and programs"))
     dialog.setMinimumWidth(px(560))
     body = dialog.content()
     body.setContentsMargins(px(28), 0, px(28), px(24))
     body.setSpacing(px(12))
-    title = label(tr("Запреты на уровне Windows", "Windows-level blocks"), "sheetTitle")
+    title = label(tr("Запретить сайты и программы", "Forbid sites and programs"), "sheetTitle")
     body.addWidget(title)
     body.addWidget(wrapped(tr(
-        "Записываются в саму Windows и действуют, даже когда Яйцегейт закрыт, выключен или удалён. Снять запрет "
-        "можно только здесь. Нужно разрешение администратора.",
-        "Written into Windows itself: they hold even when Yaytsegate is closed, turned off or removed. A block is "
-        "lifted only here. Administrator permission is needed."), "muted"))
+        "Запрет хранит сама Windows. Он работает, даже если закрыть или удалить Яйцегейт, а снять его можно только "
+        "здесь. Windows спросит разрешение.",
+        "Windows itself keeps the block. It works even if you close or delete Yaytsegate, and it's lifted only here. "
+        "Windows asks for permission."), "muted"))
     saved = system_block.load()
     sites = Editor(tr("Сайты", "Sites"), tr(
-        "Не открываются ни в браузерах, ни в программах. Поддомены тоже закрываются.",
-        "Don't open in browsers or apps. Subdomains are closed too."), "example.com", system_block.site)
+        "Не откроются ни в браузере, ни в программах. Запретишь example.com — закроется и mail.example.com.",
+        "Won't open in the browser or in programs. Forbid example.com and mail.example.com closes too."), "example.com", system_block.site)
     sites.set_values(saved["sites"])
     body.addWidget(sites)
     apps = Editor(tr("Программы", "Programs"), tr(
-        "Не запускаются ни ярлыком, ни из папки, ни из другой программы. Части Windows, антивирус, VPN и Яйцегейт "
-        "запретить нельзя.",
-        "Won't start from a shortcut, a folder or another app. Parts of Windows, antivirus, VPN and Yaytsegate "
-        "can't be blocked."), "steam.exe", system_block.app, pick_program)
+        "Не запустятся никаким способом. Части Windows, антивирус, VPN и Яйцегейт запретить нельзя.",
+        "Won't start in any way. Parts of Windows, antivirus, the VPN and Yaytsegate can't be forbidden."), "steam.exe", system_block.app, pick_program)
     apps.set_values(saved["apps"])
     body.addWidget(apps)
     body.addWidget(wrapped(tr(
-        "Ограничения: программу можно переименовать; сайт можно открыть по IP-адресу или в браузере, который не "
-        "читает политики Windows. Браузер применяет запрет после перезапуска.",
-        "Limits: a program can be renamed; a site can be opened by its IP address or in a browser that ignores "
-        "Windows policies. A browser applies the block after a restart."), "desc"))
+        "Обойти запрет можно: переименовать файл программы или открыть сайт по IP-адресу. Браузер закроет сайт после "
+        "перезапуска.",
+        "The block can be bypassed: rename the program's file or open the site by its IP address. The browser closes "
+        "the site after a restart."), "desc"))
     row = QHBoxLayout()
     row.addStretch()
     cancel = QPushButton(tr("Отмена", "Cancel"), objectName="quiet")
@@ -127,8 +125,8 @@ def open_blocks(window):
             dialog.accept()
             notify = getattr(window, "notify", None)
             if notify:
-                notify(tr(f"Запреты в Windows: сайтов {result[0]}, программ {result[1]}",
-                          f"Windows blocks: {result[0]} sites, {result[1]} programs"))
+                notify(tr(f"Запрещено сайтов: {result[0]}, программ: {result[1]}",
+                          f"Forbidden sites: {result[0]}, programs: {result[1]}"))
         run_task(dialog, lambda: system_block.apply(wanted_sites, wanted_apps), done)
     apply.clicked.connect(go)
     dialog.exec()

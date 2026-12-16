@@ -6,9 +6,9 @@ Nothing moves by itself in the background; every animation belongs to a change t
 All of it is skipped when motion is reduced (Windows setting or the app's own switch), offscreen or while the
 window is minimised or in the tray (interface.MOTION["paused"]).
 """
-from PySide6.QtCore import (QEasingCurve, QObject, QPointF, QPropertyAnimation, QRect, QTimer, QVariantAnimation,
+from PySide6.QtCore import (QEasingCurve, QEvent, QObject, QPointF, QPropertyAnimation, QRect, QTimer, QVariantAnimation,
                             Qt)
-from PySide6.QtWidgets import QGraphicsOpacityEffect, QLabel, QWidget
+from PySide6.QtWidgets import QAbstractScrollArea, QGraphicsOpacityEffect, QLabel, QPlainTextEdit, QTextEdit, QWidget
 
 from ui.tokens import MOTION
 
@@ -74,7 +74,13 @@ def fade_in(widget, delay=0, duration=None):
                 widget.setGraphicsEffect(None)
         except RuntimeError:
             pass
-    tween(widget, 0.0, 1.0, duration or MOTION["expand"], effect.setOpacity, done=finish, delay=delay)
+
+    def show(value):
+        try:      # a newer animation has replaced this effect: Qt deleted it
+            effect.setOpacity(value)
+        except RuntimeError:
+            pass
+    tween(widget, 0.0, 1.0, duration or MOTION["expand"], show, done=finish, delay=delay)
 
 
 def stagger(widgets, step=35, limit=10):
@@ -87,7 +93,20 @@ def stagger(widgets, step=35, limit=10):
 
 def expand(widget, show, done=None, fade=True, duration=None):
     """Disclosure: the height grows to its natural size or shrinks to zero (240 ms). `fade` False: height only,
-    for big blocks where an opacity effect would re-render everything on every frame."""
+    for big blocks where an opacity effect would re-render everything on every frame.
+    A new call takes over from the one still running: two at once left a block half open, its text cut off."""
+    turn = widget.__dict__.get("_expanding", 0) + 1
+    widget._expanding = turn
+
+    def height(value):
+        if widget._expanding == turn:
+            widget.setMaximumHeight(int(value))
+
+    def last(action):
+        def run():
+            if widget._expanding == turn:
+                action()
+        return run
     if show:
         widget.setMaximumHeight(16777215)
         widget.show()
@@ -104,15 +123,15 @@ def expand(widget, show, done=None, fade=True, duration=None):
             widget.setMaximumHeight(16777215)
             if done:
                 done()
-        tween(widget, 0, target, duration or MOTION["expand"], lambda v: widget.setMaximumHeight(int(v)), done=finish)
+        tween(widget, 0, target, duration or MOTION["expand"], height, done=last(finish))
     else:
         def finish():
             widget.hide()
             widget.setMaximumHeight(16777215)
             if done:
                 done()
-        tween(widget, widget.height(), 0, (duration or MOTION["expand"]) - 40, lambda v: widget.setMaximumHeight(int(v)),
-              kind="inout", done=finish)
+        tween(widget, widget.height(), 0, (duration or MOTION["expand"]) - 40, height, kind="inout",
+              done=last(finish))
 
 
 def slide(widget, rect, duration=None, kind="standard"):
@@ -162,7 +181,6 @@ class Hover(QObject):
         widget.installEventFilter(self)
 
     def eventFilter(self, watched, event):
-        from PySide6.QtCore import QEvent
         if event.type() in (QEvent.Type.Enter, QEvent.Type.HoverEnter):
             self.go(1.0)
         elif event.type() in (QEvent.Type.Leave, QEvent.Type.HoverLeave, QEvent.Type.Hide,
@@ -276,14 +294,15 @@ def _in_dialog(widget):
     return isinstance(window, QDialog) or window.objectName() == "dialog"
 
 
+SHOWN = (QEvent.Type.Show, QEvent.Type.Resize)
+
+
 class QuietScroll(QObject):
     """No system scroll bars anywhere (section 1 of the handoff): every scroll area gets the thin indicator and the
     bottom fade. Installed once on the application."""
 
-    def eventFilter(self, watched, event):
-        from PySide6.QtCore import QEvent
-        from PySide6.QtWidgets import QAbstractScrollArea, QPlainTextEdit, QTextEdit
-        if event.type() in (QEvent.Type.Show, QEvent.Type.Resize) and isinstance(watched, QAbstractScrollArea):
+    def eventFilter(self, watched, event):      # every event of the program passes here: leave at once
+        if event.type() in SHOWN and isinstance(watched, QAbstractScrollArea):
             indicator = getattr(watched, "_quiet", None)
             if indicator is None:
                 watched.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)

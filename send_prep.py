@@ -67,8 +67,8 @@ def painted(source, rects, folder, stem):
     target = image_meta.write_clean(image, image_meta.free_name(Path(folder) / f"{stem}{suffix}"))
     if image_meta.leftovers(image_meta.inspect(target)):
         target.unlink(missing_ok=True)
-        raise OSError(tr("Проверка после очистки нашла скрытые данные — копия удалена.",
-                         "The check after cleaning still found hidden data — the copy was deleted."))
+        raise OSError(tr("Убрать получилось не всё, поэтому Яйцегейт удалил копию. Не отправляй этот файл.",
+                         "Not everything was removed, so Yaytsegate deleted the copy. Don't send this file."))
     return target
 
 
@@ -189,12 +189,10 @@ class SendPrep(Dialog):
         body.setSpacing(px(10))
         body.addWidget(label(tr("Подготовить к отправке", "Prepare for sending"), "big"))
         body.addWidget(wrapped(tr(
-            "Скриншоты и фото без скрытых данных: места съёмки, модели и серийного номера камеры, даты, программы, "
-            "истории правок. Сама картинка не пережимается. Можно закрасить лишнее — номер, адрес, лицо. "
-            "Оригиналы не меняются.",
-            "Screenshots and photos without hidden data: place, camera model and serial, date, software, edit "
-            "history. The picture itself is not recompressed. You can paint over what should not be seen — a "
-            "number, an address, a face. Originals stay as they are."), "muted"))
+            "Яйцегейт сделает копию, в которой нет места съёмки, даты и модели телефона. Можно закрасить номер, "
+            "адрес или лицо. Качество не изменится, оригинал останется.",
+            "Yaytsegate makes a copy without the place, date and phone model. You can paint over a number, address "
+            "or face. The quality doesn't change and the original stays."), "muted"))
         pick = QHBoxLayout()
         pick.setSpacing(px(8))
         paste = QPushButton(tr("Из буфера обмена", "From the clipboard"), objectName="quiet")
@@ -220,8 +218,8 @@ class SendPrep(Dialog):
         body.addLayout(tools)
         self.neutral = QCheckBox(tr("Нейтральные имена файлов (image-1, image-2…)", "Neutral file names (image-1, image-2…)"))
         self.neutral.setChecked(True)
-        self.neutral.setToolTip(tr("Имя вроде IMG_20260101_120000 выдаёт дату и устройство.",
-                                   "A name like IMG_20260101_120000 gives away the date and device."))
+        self.neutral.setToolTip(tr("По имени IMG_20260101_120000 видно, когда сделан снимок.",
+                                   "The name IMG_20260101_120000 shows when the photo was taken."))
         body.addWidget(self.neutral)
         self.status = wrapped("", "desc")
         body.addWidget(self.status)
@@ -251,8 +249,8 @@ class SendPrep(Dialog):
             button.setEnabled(bool(sources))
         self.status.setText("")
         if not sources:
-            self.found.setText(tr("Возьми картинку из буфера обмена (например, после Win+Shift+S) или выбери файлы.",
-                                  "Take a picture from the clipboard (e.g. after Win+Shift+S) or pick files."))
+            self.found.setText(tr("Вставь картинку, которую скопировал, или выбери файлы.",
+                                  "Paste a picture you copied or choose files."))
             return
         found = set()
         clipboard_only = True
@@ -270,11 +268,11 @@ class SendPrep(Dialog):
             self.found.setText(tr("Найдено скрытого: ", "Hidden data found: ") + "; ".join(names) + ".")
         else:
             self.found.setStyleSheet("")
-            self.found.setText(tr("Картинка из буфера обмена: скрытых данных в ней нет, можно закрасить лишнее.",
-                                  "A clipboard picture has no hidden data; you can paint over what is not needed.")
+            self.found.setText(tr("В скопированной картинке ничего лишнего нет. Можно что-нибудь закрасить.",
+                                  "The copied picture has nothing extra in it. You can paint something over.")
                                if clipboard_only else
-                               tr("Скрытых данных не найдено. Копия всё равно будет проверена.",
-                                  "No hidden data found. The copy is checked anyway."))
+                               tr("Лишнего в файле нет.",
+                                  "There's nothing extra in the file."))
 
     def from_clipboard(self):
         data = QApplication.clipboard().mimeData()
@@ -321,7 +319,8 @@ class SendPrep(Dialog):
             names = [tr(*image_meta.LABELS[key]) for key in image_meta.LABELS if key in removed]
             if names:
                 parts.append(tr("Убрано: ", "Removed: ") + "; ".join(names) + ".")
-            parts.append(tr("Проверено после очистки: скрытых данных нет.", "Checked after cleaning: no hidden data."))
+            parts.append(tr("Готово, лишнего в файле больше нет.", "Done, there's nothing extra in the file "
+                                                                            "any more."))
         if failed:
             parts.append(tr("Не получилось: ", "Failed: ") + "; ".join(failed))
         self.status.setStyleSheet("" if paths and not failed else f"color: {C['orange']};")

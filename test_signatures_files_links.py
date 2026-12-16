@@ -56,7 +56,7 @@ class Signatures(unittest.TestCase):
         self.assertEqual(by_id["autostart.untrusted"].level, "medium")
         self.assertEqual([e.name for e in by_id["autostart.unsigned"].entries], ["bare.exe"])
         self.assertEqual(by_id["autostart.unsigned"].level, "low")      # unsigned is not proof of harm
-        self.assertIn("не доказывает", by_id["autostart.unsigned"].advice)
+        self.assertIn("хорошие бесплатные программы не подписаны", by_id["autostart.unsigned"].advice)
 
     def test_paths_with_quotes_are_passed_safely_and_in_chunks(self):
         with mock.patch.object(sig, "CHUNK", 2):
@@ -222,7 +222,7 @@ class Links(unittest.TestCase):
     def test_garbage_does_not_crash(self):
         for text in ("", "   ", "http://", "http://[::1", "::::", "a" * 3000):
             links.check_url(text)
-        self.assertIn("не гарантия", links.NOTE)
+        self.assertIn("может не узнать", links.NOTE)
 
 
 if __name__ == "__main__":

@@ -58,8 +58,7 @@ def as_list(value):
 def unavailable(area, title, why):
     return Finding("unavailable." + area + "." + title, area, "low",
                    tr("Часть проверки недоступна", "Part of the check is unavailable"), why,
-                   tr("Это направление проверено не полностью — отсутствие замечаний здесь не означает, что "
-                      "проблем нет.", "This area is not fully checked — no findings here does not mean no problems."))
+                   tr("Проверилось не всё. Если замечаний нет, проблемы всё равно возможны.", "Not everything was checked. There may be problems even if none are shown."))
 
 
 def run_checks(steps, areas, progress=None, cancel=None):
@@ -84,7 +83,7 @@ def run_checks(steps, areas, progress=None, cancel=None):
             found.append(Finding(f"error.{area}.{index}", area, "medium",
                                  tr("Проверка завершилась ошибкой", "The check failed"),
                                  f"{type(error).__name__}: {error}",
-                                 tr("Результат этого направления неизвестен.", "The result of this area is unknown.")))
+                                 tr("Здесь Яйцегейт ничего не узнал.", "Yaytsegate learned nothing here.")))
     progress(len(steps), len(steps), "")
     found.sort(key=lambda item: (LEVELS.index(item.level), list(areas).index(item.area), item.title))
     return found, {area: area_state(found, area, outcomes=outcomes.get(area, [])) for area in areas}
