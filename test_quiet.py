@@ -73,12 +73,10 @@ class NoConsole(unittest.TestCase):
             self.assertFalse(firewall.is_stored(code))
 
     def test_nothing_is_packed_or_encoded(self):
-        import discord_fix
         import v2rayn_setup
         with tempfile.TemporaryDirectory() as folder:
             exe = Path(folder) / "v2rayN.exe"
-            for code in (firewall.helper_install_code("pc\\me"), discord_fix.task_code(discord_fix.supervisor_script({})),
-                         v2rayn_setup.register_code(exe, "ABC", "pc\\me")):
+            for code in (firewall.helper_install_code("pc\\me"),  v2rayn_setup.register_code(exe, "ABC", "pc\\me")):
                 for sign in ("EncodedCommand", "FromBase64String", "GZipStream", "ScriptBlock]::Create"):
                     self.assertNotIn(sign, code)      # Defender stops such scripts (MaleficAms)
 

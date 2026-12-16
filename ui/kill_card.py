@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton
 
 from i18n import tr
 from interface import C, Switch, px
+from ui.busy import Spinner
 from ui.shell import Segmented, Short
 from widgets import Grouped, alert, confirm, describe, run_task, set_row, wrapped
 
@@ -32,7 +33,16 @@ def words(status, mode, state, missing=0):
             return tr("Включено. Без VPN эти программы в интернет не выйдут.",
                       "On. Without the VPN these programs can't go online."), True
     if status == "on":
-        return tr("Включено. В интернет выходит только VPN.", "On. Only the VPN reaches the internet."), True
+        text = tr("Включено. В интернет выходит только VPN.", "On. Only the VPN reaches the internet.")
+        muted = state.get("muted") or []
+        if muted:
+            names = ", ".join(f"«{name}»" for name in muted[:3])
+            rest = tr(f" и ещё {len(muted) - 3}", f" and {len(muted) - 3} more") if len(muted) > 3 else ""
+            text += tr(f" Чтобы блокировка не пропускала лишнее, Яйцегейт отключил чужие правила брандмауэра: "
+                       f"{names}{rest}. Выключишь kill switch — он включит их обратно.",
+                       f" So that nothing slips past the block, Yaytsegate turned off other firewall rules: "
+                       f"{names}{rest}. Turn the kill switch off and it turns them back on.")
+        return text, True
     if status == "firewall-off":
         return tr("Не работает: брандмауэр Windows выключен или его заменила другая программа. Включи его.",
                   "Not working: Windows Firewall is off or another program replaced it. Turn it on."), False
@@ -42,10 +52,10 @@ def words(status, mode, state, missing=0):
                   "can change it."), False
     if status == "conflict":
         names = ", ".join(f"«{name}»" for name in (state.get("conflicts") or [])[:3])
-        return tr(f"Не работает: правило другой программы пускает в интернет всех. Правило: {names}. Отключи его: "
-                  "Брандмауэр Windows → Дополнительные параметры → Правила для исходящего подключения.",
-                  f"Not working: another program's rule lets everyone online. Rule: {names}. Turn it off: Windows "
-                  "Firewall → Advanced settings → Outbound rules."), False
+        return tr(f"Не работает: правило {names} пускает в интернет всех. Яйцегейт не смог его отключить: правило "
+                  "задал администратор компьютера.",
+                  f"Not working: the rule {names} lets everyone online. Yaytsegate couldn't turn it off: the "
+                  "computer's administrator set it."), False
     return waiting
 
 
@@ -75,9 +85,16 @@ class KillCard(Grouped):
         self.add_row(set_row(tr("Кому закрывать", "Who is held"), "", self.parts))
         self.lines = []                              # the chosen programs and «Добавить», above the state
         self.state = wrapped("", "desc")
-        self.state.setContentsMargins(0, 0, 0, px(10))
-        self.state.hide()
-        self.add_row(self.state)
+        self.wait = Spinner(px(16))
+        self.wait.hide()
+        self.state_row = QFrame()
+        line = QHBoxLayout(self.state_row)
+        line.setSpacing(px(10))
+        line.addWidget(self.wait, 0, Qt.AlignmentFlag.AlignTop)
+        line.addWidget(self.state, 1)
+        self.state_row.hide()
+        self.add_row(self.state_row)
+        line.setContentsMargins(0, px(4), 0, px(10))
         self.check = QPushButton(tr("Проверить", "Check"))
         self.check.setCursor(Qt.CursorShape.PointingHandCursor)
         self.check.clicked.connect(self.probe)
@@ -122,7 +139,7 @@ class KillCard(Grouped):
             add.clicked.connect(lambda: self.add())
             self.lines.append(set_row(tr("Ещё одна программа", "One more program") if self.apps else
                                          tr("Программ в списке нет", "No programs on the list"), "", add))
-            at = self.column.indexOf(self.state)
+            at = self.column.indexOf(self.state_row)
             for index, line in enumerate(self.lines):
                 self.add_row(line, at + index)
         describe(self.row, tr(
@@ -159,7 +176,7 @@ class KillCard(Grouped):
         if self.busy:
             return
         if self.mode == "off":
-            self.state.hide()
+            self.state_row.hide()
             return
         missing = sum(not Path(app["exe"]).is_file() for app in self.apps)
         text, fine = words(self.kill.get("status", "unknown"), self.mode, self.kill.get("state") or {}, missing)
@@ -170,7 +187,8 @@ class KillCard(Grouped):
     def tell(self, text, fine=True):
         self.state.setStyleSheet("" if fine else f"color: {C['orange']};")
         self.state.setText(text)
-        self.state.show()
+        self.wait.setVisible(self.busy)
+        self.state_row.show()
 
     # -------------------------------------------------------------- what the person does
 
@@ -270,7 +288,8 @@ class KillCard(Grouped):
         parts = (self.switch, self.parts, self.check, *self.lines)
         for item in parts:
             item.setEnabled(False)
-        self.tell(tr("Меняю правила брандмауэра…", "Changing the firewall rules…"))
+        self.tell(tr("Меняю правила брандмауэра и проверяю, работает ли VPN. До 20 секунд…",
+                     "Changing the firewall rules and checking that the VPN works. Up to 20 seconds…"))
 
         def done(_status, error):
             self.busy = False
@@ -284,7 +303,7 @@ class KillCard(Grouped):
                 alert(self.owner, "Kill switch", str(error))
             elif mode == "all":
                 self.probe()
-        run_task(self.owner, lambda: firewall.set_kill(mode, apps), done)
+        run_task(self.owner, lambda: firewall.set_kill(mode, apps), done, busy=self.switch)
 
     def probe(self):
         import firewall
@@ -294,4 +313,4 @@ class KillCard(Grouped):
             self.check.setEnabled(not self.busy)
             self.kill = {"status": firewall.kill_status(), "state": firewall.last_state()}
             self.say(None if error else result)
-        run_task(self.owner, firewall.probe_direct, done)
+        run_task(self.owner, firewall.probe_direct, done, busy=self.check)

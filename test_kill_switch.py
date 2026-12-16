@@ -15,7 +15,7 @@ class KillSwitchTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         root = Path(self.temp.name)
         for name, value in (("KILL", root / "kill.json"), ("KILL_PREVIOUS", root / "previous.json"),
-                            ("STATE", root / "state.json"), ("WANTED", root / "wanted.json"),
+                            ("KILL_MUTED", root / "rules.json"), ("STATE", root / "state.json"), ("WANTED", root / "wanted.json"),
                             ("RESULT", root / "result.txt")):
             patch = mock.patch.object(firewall, name, value)
             patch.start()
@@ -67,8 +67,10 @@ class KillSwitchTests(unittest.TestCase):
         self.assertEqual(strict_gate.kill_mode(), "off")
 
     def test_a_working_vpn_that_stops_is_put_back(self):
-        answers = iter([True] + [False] * 9)
-        with self.assertRaises(OSError):
+        answers = iter([True] + [False] * 99)
+        clock = iter(range(0, 1000, 4))
+        with self.assertRaises(OSError), mock.patch.object(firewall.time, "sleep"), \
+                mock.patch.object(firewall.time, "monotonic", side_effect=lambda: next(clock)):
             self.change("all", online=lambda: next(answers))
         self.assertEqual(strict_gate.kill_mode(), "off")
         self.assertFalse(firewall.automatic.read_json(firewall.KILL)["on"])
@@ -139,6 +141,24 @@ class KillSwitchTests(unittest.TestCase):
                 mock.patch.object(firewall, "probe_direct", return_value="vpn"), \
                 mock.patch("urllib.request.build_opener", return_value=Dead()):
             self.assertFalse(firewall.online())
+
+    def test_a_dead_vpn_is_seen_at_once(self):
+        """Every way is asked at the same time: the internet is closed while we wait (20 s per look before)."""
+        class Slow:
+            def open(self, *_args, **_kw):
+                firewall.time.sleep(.3)
+                raise OSError("no answer")
+        with mock.patch("updates.vpn_port", return_value=10808), mock.patch.object(firewall, "tun_up", return_value=True), \
+                mock.patch("urllib.request.build_opener", return_value=Slow()):
+            started = firewall.time.perf_counter()
+            self.assertFalse(firewall.online())
+            self.assertLess(firewall.time.perf_counter() - started, .9)
+
+    def test_packet_tools_do_not_cut_the_vpn(self):
+        """zapret sends the VPN's packets again as System: 1.19.1 closed them and the VPN died with Discord Fix on."""
+        script = firewall.sync_script()
+        self.assertIn("Program='System'; Protocol='TCP'", script)
+        self.assertIn("Program='System'; Protocol='UDP'", script)
 
     def test_a_half_written_answer_is_waited_for(self):
         for text in ("", "\ufeff", '{"ok":tr', "{"):

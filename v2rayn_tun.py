@@ -58,6 +58,11 @@ def lock_code():
         "Get-ChildItem -LiteralPath (Split-Path $exe) -Recurse -Filter *.exe -ErrorAction SilentlyContinue | "
         "ForEach-Object { New-NetFirewallRule -DisplayName 'Yaytsegate: v2rayN while TUN starts' "
         "-Group 'YaytsegateTunSwitch' -Direction Outbound -Action Allow -Program $_.FullName | Out-Null }; "
+        # zapret (Discord Fix) sends v2rayN's packets again as "System", see firewall.YgKillSpecs
+        "New-NetFirewallRule -DisplayName 'Yaytsegate: packet tools while TUN starts' -Group 'YaytsegateTunSwitch' "
+        "-Direction Outbound -Action Allow -Program System -Protocol TCP -RemotePort 80,443,2053,2083,2087,2096,8443 | Out-Null; "
+        "New-NetFirewallRule -DisplayName 'Yaytsegate: packet tools while TUN starts' -Group 'YaytsegateTunSwitch' "
+        "-Direction Outbound -Action Allow -Program System -Protocol UDP -RemotePort 443,'19294-19344','50000-50100' | Out-Null; "
         "Set-NetFirewallProfile -All -Enabled True -DefaultOutboundAction Block; "
     )
 

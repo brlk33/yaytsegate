@@ -11,6 +11,7 @@ from functools import lru_cache
 import os
 from pathlib import Path
 import re
+import time
 
 from PySide6.QtCore import (QEasingCurve, QEvent, QObject, QPoint, QPointF, QPropertyAnimation, QRectF, QSize, Qt,
                             QTimer, QVariantAnimation, Signal)
@@ -705,6 +706,15 @@ class Switch(QCheckBox):
         self.slide.setEasingCurve(spring())
         self.slide.valueChanged.connect(self.move_knob)
         self.toggled.connect(self.glide)
+        self.busy_since = None
+        self.turn = QTimer(self, interval=16)
+        self.turn.timeout.connect(self.update)
+
+    def set_busy(self, on):
+        """A ring turns in the knob while the choice is being applied (ui.busy)."""
+        self.busy_since = time.monotonic() if on else None
+        self.turn.start() if on else self.turn.stop()
+        self.update()
 
     def move_knob(self, value):
         self.position = float(value)
@@ -755,6 +765,10 @@ class Switch(QCheckBox):
         p.drawEllipse(QRectF(1 + knob, y + 2.8, 20, 20))
         p.setBrush(QColor("#ffffff"))
         p.drawEllipse(QRectF(1 + knob, y + 2, 20, 20))
+        if self.busy_since is not None:
+            from ui import busy
+            busy.ring(p, QRectF(1 + knob + 4.5, y + 6.5, 11, 11), C["steel"] if self.tone == "steel" else C["green"], 2,
+                      self.busy_since)
         if self.hasFocus() and self.focusPolicy() != Qt.FocusPolicy.NoFocus and self.property("keyboard"):
             p.setPen(QColor(C["blue"]))
             p.setBrush(Qt.BrushStyle.NoBrush)
@@ -1479,6 +1493,9 @@ class PressFeedback(QObject):
         kind = event.type()
         if kind not in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease):
             return False
+        if kind == QEvent.Type.MouseButtonRelease and isinstance(watched, QAbstractButton):
+            from ui import busy
+            busy.CLICKED[:] = watched, time.monotonic()
         if not isinstance(watched, QWidget) or not animations_enabled():
             return False
         clickable = isinstance(watched, QAbstractButton) or watched.objectName() == "row"

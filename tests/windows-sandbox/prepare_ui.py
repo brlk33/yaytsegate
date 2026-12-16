@@ -13,29 +13,6 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 folder = pathlib.Path(sys.argv[1]).resolve()
 tun = sys.argv[sys.argv.index("--tun") + 1] if "--tun" in sys.argv else None
-if "--discord" in sys.argv:
-    # the elevated install as the app would run it, with the sandbox's own paths
-    import os
-    os.environ["LOCALAPPDATA"] = r"C:\Users\WDAGUtilityAccount\AppData\Local"
-    sys.path.insert(0, str(ROOT))
-    import discord_fix
-    shutil.copytree(ROOT / "assets" / "zapret", folder / "zapret", dirs_exist_ok=True)
-    real = discord_fix.source
-    sums = discord_fix.hashes(real())
-    discord_fix.source = lambda: pathlib.Path(r"C:\sbx\zapret")
-    discord_fix.hashes = lambda folder=None, sums=sums: sums
-    import firewall
-    firewall.current_user = lambda: "WDAGUtilityAccount"
-    (folder / "discord-install.ps1").write_text("$ErrorActionPreference='Stop'; " + discord_fix.install_code(),
-                                                encoding="utf-8-sig")
-    # Windows PowerShell 5.1 needs the BOM to read a UTF-8 script
-    (folder / "discord.ps1").write_text((HERE / "discord.ps1").read_text(encoding="utf-8"), encoding="utf-8-sig")
-    if "--discord-only" in sys.argv:
-        (folder / "only.ps1").write_text("New-Item 'C:\\sbx\\out-ui' -ItemType Directory -Force | Out-Null; "
-                                         "Add-Content 'C:\\sbx\\out-ui\\boot.txt' ('start ' + (Get-Date -Format s)); "
-                                         "Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue; "
-                                         "& 'C:\\sbx\\discord.ps1'; New-Item 'C:\\sbx\\out-ui\\finished.txt' "
-                                         "-ItemType File -Force | Out-Null", encoding="utf-8-sig")
 folder.mkdir(parents=True, exist_ok=True)
 for name in ("ui.ps1", "proxy.ps1"):
     shutil.copy(HERE / name, folder / name)

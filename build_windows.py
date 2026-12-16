@@ -90,10 +90,6 @@ def package_installer(files):
                 continue
             if rel.startswith("_internal/PySide6/translations/") and not file.stem.endswith(("_ru", "_en")):
                 continue
-            # The helper uses its own colocated copy.
-            if (rel == "_internal/cygwin1.dll" and
-                    (files / "_internal/assets/zapret/cygwin1.dll").read_bytes() == file.read_bytes()):
-                continue
             if file.is_file():
                 archive.write(file, file.relative_to(files).as_posix())
     freeze(Path(product.INSTALLER).stem, "setup_launcher.py", DIST,

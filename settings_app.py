@@ -997,8 +997,10 @@ class Window(Frameless, QWidget):
         if check is None and not data.get("installed"):
             self.home_live = False
             return ("plain", tr("Яйцегейт ещё не настроен", "Yaytsegate isn't set up yet"),
-                    tr("Сначала покажет, что собирается сделать. Ненужное можно отключить.",
-                       "It first shows what it's going to do. You can untick what you don't need."),
+                    tr("Нажми «Настроить», и Яйцегейт всё сделает сам. VPN может перезапуститься, это несколько секунд. "
+                       "Что именно настроить, можно выбрать: значок справа от кнопки.",
+                       "Press “Set up” and Yaytsegate does everything itself. The VPN may restart, that takes a few "
+                       "seconds. To choose what exactly to set up, use the icon to the right of the button."),
                     [("setup", tr("Настроить", "Set up"), "big")], "",
                     tr("Не настроено", "Not set up"), tr("Нажми «Настроить»", "Press “Set up”"))
         if data and client is None:
@@ -1020,7 +1022,7 @@ class Window(Frameless, QWidget):
             return ("attention" if code != "no-tun" else "fail",
                     tr("v2rayN нужно подтвердить", "v2rayN needs confirming") if code == "changed" else
                     tr("TUN не поднялся", "TUN is down"), text,
-                    [("setup", tr("Подтвердить", "Confirm"), "big")] if code == "changed" else
+                    [("setup_start", tr("Подтвердить", "Confirm"), "big")] if code == "changed" else
                     [("restart_vpn", tr("Перезапустить v2rayN", "Restart v2rayN"), "big")], when,
                     tr("Нужен шаг", "A step is needed") if code == "changed" else tr("Сбой VPN", "VPN failure"),
                     tr("TUN не работает", "TUN is down") if code == "no-tun" else when)
@@ -1115,7 +1117,7 @@ class Window(Frameless, QWidget):
                     tr("TUN выключили после проверки. Игры, консоль и другие программы без прокси теперь выходят "
                        "мимо VPN.", "TUN was turned off after the check. Games, the console and other "
                                                "programs without a proxy now go around the VPN."),
-                    [("setup", tr("Включить TUN", "Turn on TUN"), "big")], when,
+                    [("setup_tun", tr("Включить TUN", "Turn on TUN"), "big")], when,
                     tr("Нужен шаг", "A step is needed"), tr("TUN выключен", "TUN is off"))
         port = data.get("vpn_port")
         success = check.get("outcome", "ok") == "ok"
@@ -1189,8 +1191,11 @@ class Window(Frameless, QWidget):
         self.home_connection.set_text(note=text, tone=tone)
 
     def home_action(self, key):
-        if key == "setup":
+        if key == "choose":
             self.open_setup()
+        elif key in ("setup", "setup_tun", "setup_start"):
+            self.run_setup(chosen=self.setup_choice({"setup_tun": {"tun", "vpnstart"},
+                                                     "setup_start": {"vpnstart"}}.get(key, set())))
         elif key == "allow":   # after a refusal: the same choice again, with the one prompt it needs
             self.run_setup(chosen={"autostart", "firewall", "vpnstart", "tun", "check"} -
                            set(appearance().get("setup_declined") or ()))
@@ -1219,6 +1224,14 @@ class Window(Frameless, QWidget):
         save_appearance(home_check={"at": time.time(), "outcome": outcome, "title": title, "text": text,
                                     "action": action, "action_text": action_text,
                                     "items": [[state, item_title] for state, item_title in items], **context})
+
+    def setup_choice(self, always=()):
+        """What «Настроить» does without asking: every item but the ones unticked earlier in the list. `always`:
+        what the pressed button itself promises («Включить TUN»)."""
+        import brave_start
+        everything = {"autostart", "firewall", "vpnstart", "tun", "check"} | (
+            {"brave"} if brave_start.installed() else set())
+        return everything - set(appearance().get("setup_declined") or ()) | set(always)
 
     def open_setup(self):
         """«Настроить»: a list of what will be done, every item ticked; then only the ticked ones are done."""
@@ -1410,8 +1423,7 @@ class Window(Frameless, QWidget):
             parts, code = [], None
             if not check_only:
                 if helper != "ok" and "firewall" in chosen:
-                    import discord_fix
-                    parts += [part for part in (firewall.helper_install_code(), discord_fix.renew_code()) if part]
+                    parts.append(firewall.helper_install_code())
                 if v2rayn and "vpnstart" in chosen:
                     try:
                         code, result["info"] = v2rayn_setup.prepare(client.info.exe, tun="tun" in chosen)
@@ -2490,22 +2502,6 @@ class Window(Frameless, QWidget):
         from ui.kill_card import KillCard
         self.kill_card = KillCard(self)
         box.addWidget(self.kill_card)
-        box.addWidget(label("Discord", "section"))
-        self.discord_toggle = Switch()
-        self.discord_toggle.clicked.connect(self.switch_discord_fix)
-        self.discord_row = set_row("Discord Fix", tr("Discord и звонки в нём работают без VPN. Включить можно и из "
-                                                     "меню значка возле часов.", "Discord and its calls work without a VPN. You can "
-                                                               "also turn it on from the icon by the clock."), with_help(self.discord_toggle, tr(
-            "Некоторые провайдеры мешают Discord: он не загружается, звонки не проходят. Discord Fix меняет пакеты "
-            "Discord так, что провайдер их пропускает. Сайты, игры и VPN он не трогает.\n\nВключается вместе с "
-            "Discord. Пока открыт Minecraft, стоит на паузе, иначе не запустится лаунчер. В первый раз Windows "
-            "спросит разрешение. Сделан на основе zapret.",
-            "Some providers get in Discord's way: it won't load and calls fail. Discord Fix changes Discord's "
-            "packets so the provider lets them through. Sites, games and the VPN are untouched.\n\nIt starts with "
-            "Discord. While Minecraft is open it pauses, or the launcher won't start. The first time, Windows asks "
-            "for permission. Based on zapret."), "Discord Fix"))
-        box.addWidget(self.discord_row)
-        QTimer.singleShot(0, self.show_discord_fix)
         box.addWidget(label(tr("Другие сетевые программы", "Other network apps"), "section"))
         self.scan_toggle = Switch()
         self.scan_toggle.clicked.connect(lambda checked: (neighbors.save(scan=bool(checked)), self.snapshot.refresh()))
@@ -3480,9 +3476,6 @@ class Window(Frameless, QWidget):
                 line.addWidget(choice)
                 self.neighbor_rows.addWidget(row)
         fresh = neighbors.unseen(found)
-        import discord_fix
-        if discord_fix.is_on():   # our own Discord Fix is not a stranger to report
-            fresh = [item for item in fresh if item.key != "zapret"]
         if fresh:
             names = ", ".join(item.name for item in fresh)
             self.banner_text.setText(tr(f"Найдено: {names}. Эти программы работают мимо VPN.",
@@ -4666,39 +4659,6 @@ class Window(Frameless, QWidget):
 
     # ------------------------------------------------------------ protection
 
-    def show_discord_fix(self):
-        import discord_fix
-        try:
-            self.discord_toggle.setChecked(discord_fix.is_on())
-            describe(self.discord_row, discord_fix.describe().capitalize() if discord_fix.is_on() else tr(
-                "Discord и звонки в нём работают без VPN. Включить можно и из меню значка возле часов.",
-                "Discord and its calls work without a VPN. You can also turn it on from the icon by the clock."))
-        except RuntimeError:
-            pass
-
-    def switch_discord_fix(self, checked):
-        import discord_fix
-        if checked and discord_fix.other_fix() and not confirm(
-                self, "Discord Fix", tr("Уже работает другой Discord Fix", "Another Discord Fix is running"),
-                tr("Два сразу мешают друг другу. Выключи старый: его значок возле часов. Потом включи этот.",
-                   "Two at once get in each other's way. Turn off the old one: its icon is by the clock. Then turn "
-                   "this one on."),
-                action=tr("Всё равно включить", "Turn on anyway")):
-            self.discord_toggle.setChecked(False)
-            return
-        self.discord_toggle.setEnabled(False)
-
-        def finished(_result, error):
-            self.discord_toggle.setEnabled(True)
-            if error:
-                try:
-                    discord_fix.set_on(False, allow_prompt=False)
-                except OSError:
-                    pass
-                alert(self, "Discord Fix", str(error))
-            self.show_discord_fix()
-        run_task(self, lambda: discord_fix.set_on(checked), finished)
-
     def release_app_blocks(self):
         """Enhanced protection is off: the firewall lets the apps of the list out again (no prompt)."""
         import firewall
@@ -5810,50 +5770,6 @@ def system_tray(app, worker):
     settings = menu.addAction(icon("app"), "", open_settings)
     rules = menu.addMenu(icon("rules"), "")
     menu.addSeparator()
-    discord_action = menu.addAction("Discord Fix")
-    discord_action.setCheckable(True)
-    discord_busy = {"on": False}
-
-    def switch_discord(checked):
-        import discord_fix
-        if discord_busy["on"]:
-            return
-        if checked and discord_fix.other_fix() and not confirm(
-                None, "Discord Fix", tr("Уже работает другой Discord Fix", "Another Discord Fix is running"),
-                tr("Два сразу мешают друг другу. Выключи старый: его значок возле часов. Потом включи этот.",
-                   "Two at once get in each other's way. Turn off the old one: its icon is by the clock. Then turn "
-                   "this one on."),
-                action=tr("Всё равно включить", "Turn on anyway")):
-            discord_action.setChecked(False)
-            return
-        discord_busy["on"] = True
-
-        def work():
-            try:
-                discord_fix.set_on(checked)
-            except OSError as error:
-                discord_fix.set_on(False, allow_prompt=False) if checked else None
-                return str(error)
-            return ""
-
-        def done(error):
-            discord_busy["on"] = False
-            refresh_discord()
-            if error:
-                tray.showMessage("Discord Fix", error, QSystemTrayIcon.MessageIcon.Warning, 6000)
-            elif checked:
-                tray.showMessage("Discord Fix", tr("Discord Fix: ", "Discord Fix: ") + discord_fix.describe(),
-                                 QSystemTrayIcon.MessageIcon.Information, 3000)
-        run_task(tray, work, lambda result, error: done(str(error) if error else result))
-
-    def refresh_discord():
-        import discord_fix
-        on = discord_fix.is_on()
-        discord_action.blockSignals(True)
-        discord_action.setChecked(on)
-        discord_action.blockSignals(False)
-        discord_action.setText("Discord Fix" + (f" — {discord_fix.describe()}" if on else ""))
-    discord_action.toggled.connect(switch_discord)
     update = None
 
     def restart_for_update():
@@ -5929,7 +5845,6 @@ def system_tray(app, worker):
             QTimer.singleShot(3000, install_quietly)
 
     def translate_menu():
-        refresh_discord()
         settings.setText(tr("Открыть настройки", "Open settings"))
         off_action.setText(tr(f"Выключить {product.NAME}", f"Turn {product.NAME} off"))
         rules.setTitle(tr("Правила", "Rules"))

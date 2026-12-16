@@ -1,11 +1,13 @@
 """The window frame of the new interface: the sidebar with a sliding selection, page headers, the segmented control
 with a gliding thumb and a quiet toast. Built from ui.tokens; motion from ui.motion."""
+import time
+
 from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout,
                                QWidget)
 
-from ui import icons, motion, tokens
+from ui import busy, icons, motion, tokens
 from ui.components import color_q, font
 from ui.tokens import MOTION, RADIUS
 
@@ -169,9 +171,24 @@ class StatusDot(QWidget):
         self.state = "plain"
         self.setFixedSize(side, side)
 
+        self.since = 0.0
+        self.turn = QTimer(self, interval=16)
+        self.turn.timeout.connect(self.update)
+
     def set_state(self, state):
+        if state == "working" and self.state != "working":
+            self.since = time.monotonic()
         self.state = state
+        self.turn.start() if state == "working" and self.isVisible() else self.turn.stop()
         self.update()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.set_state(self.state)
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self.turn.stop()
 
     def paintEvent(self, event):
         p = QPainter(self)
@@ -196,8 +213,7 @@ class StatusDot(QWidget):
         p.setPen(pen)
         x, y = r.center().x(), r.center().y()
         if self.state == "working":
-            for step in (-1, 0, 1):
-                p.drawPoint(QPointF(x + step * side * .22, y))
+            busy.ring(p, r.adjusted(side * .26, side * .26, -side * .26, -side * .26), ink, max(1.5, side * .09), self.since)
             return
         p.drawLine(QPointF(x, y - side * .24), QPointF(x, y + side * .05))
         p.drawPoint(QPointF(x, y + side * .25))

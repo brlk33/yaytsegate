@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QProgressBar, QPushB
 from i18n import tr
 from interface import C, Switch, px
 from ui import icons, motion
+from ui.components import color_q
 from ui.egg import Egg
 
 
@@ -148,7 +149,7 @@ class StepIcon(QWidget):
             p.drawEllipse(r)
             return
         if self.state == "run":
-            p.setPen(QPen(QColor(C["line2"]), 2))
+            p.setPen(QPen(color_q("line2"), 2))
             p.drawEllipse(r)
             pen = QPen(QColor(C["blue"]), 2)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
@@ -232,6 +233,37 @@ class StepList(QWidget):
         super().resizeEvent(event)
         if event.oldSize().width() != event.size().width():
             self.fit_rows()
+
+
+class Gear(QPushButton):
+    """The quiet icon next to the main button: opens the list of what exactly will be done."""
+
+    def __init__(self):
+        super().__init__(objectName="gear")
+        self.setFixedSize(px(32), px(32))
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip(tr("Выбрать, что настроить", "Choose what to set up"))
+        self.setAccessibleName(self.toolTip())
+
+    def enterEvent(self, event):
+        super().enterEvent(event)
+        self.update()
+
+    def leaveEvent(self, event):
+        super().leaveEvent(event)
+        self.update()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        active = self.underMouse() or self.hasFocus()
+        if active:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(color_q("hover"))
+            p.drawRoundedRect(QRectF(self.rect()), px(9), px(9))
+        side = px(18)
+        icons.paint(p, "settings", QRectF((self.width() - side) / 2, (self.height() - side) / 2, side, side),
+                    C["text2"] if active else C["text3"], 1.5)
 
 
 class Hero(QFrame):
@@ -321,6 +353,13 @@ class Hero(QFrame):
             button.setEnabled(not busy_text)
             button.clicked.connect(lambda _c=False, k=action_key: self.action.emit(k))
             self.buttons.insertWidget(1 + index, button)
+        if actions and not busy_text:
+            choose = Gear()
+            choose.clicked.connect(lambda: self.action.emit("choose"))
+            balance = QWidget()             # the main button stays in the middle of the card
+            balance.setFixedSize(choose.size())
+            self.buttons.insertWidget(1, balance)
+            self.buttons.insertWidget(2 + len(actions), choose, 0, Qt.AlignmentFlag.AlignVCenter)
         self.when.setText(when)
 
     def resizeEvent(self, event):

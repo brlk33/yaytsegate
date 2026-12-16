@@ -358,19 +358,32 @@ class Task(QThread):
 TASKS = set()
 
 
-def run_task(parent, work, finished):
-    """Run `work` in a thread and call `finished(result, error)` on the interface thread."""
+CHAIN = []      # the button of the task whose `finished` runs now: a task started from there goes on with its ring
+
+
+def run_task(parent, work, finished, busy=None):
+    """Run `work` in a thread and call `finished(result, error)` on the interface thread. The clicked button or
+    switch (or `busy`) shows a ring while it lasts."""
+    from ui import busy as rings
+    button = busy or (CHAIN[-1] if CHAIN else rings.clicked())
     task = Task(QApplication.instance(), work)  # outlives a window that is rebuilt or closed
     TASKS.add(task)  # keep the Python wrapper alive while the thread runs
 
     def done(result, error):
+        TASKS.discard(task)
+        if button is not None:
+            rings.end(button)
+            CHAIN.append(button)
         try:
             finished(result, error)
         except RuntimeError:  # the window that asked is already gone
             pass
         finally:
-            TASKS.discard(task)
+            if button is not None:
+                CHAIN.remove(button)
     task.done.connect(done)
+    if button is not None:
+        QTimer.singleShot(0 if CHAIN else rings.DELAY, lambda: task in TASKS and rings.begin(button))
     task.finished.connect(task.deleteLater)
     task.start()
     return task
