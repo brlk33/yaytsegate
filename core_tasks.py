@@ -153,6 +153,8 @@ def clock_match(port):
     import clock
     import leak_check
     info = leak_check.exit_info(int(port), timeout=10)
+    if info.get("offset") is None:
+        raise OSError("the time zone is unknown")
     if not leak_check.zone_mismatch(info.get("offset")):
         answer("same " + info.get("zone", ""))
         return

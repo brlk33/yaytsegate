@@ -1,18 +1,17 @@
 """The computer's clock and the VPN country: a picture «было → станет», the question before the first change, and
-the card on Home while the clock is moved (clock.py does the work, core/src/taskclock.rs keeps the person's own
+one message about it (clock.py does the work, core/src/taskclock.rs keeps the person's own
 time on the taskbar).
 
 privacy.json "zone_follow": "" not asked yet, "on" the clock follows the VPN for the sites on the list, "off" never,
 "apps" only for the programs the person turned it on for.
 """
-from PySide6.QtCore import QDateTime, QPointF, QRectF, QSize, Qt, QTimer, QTimeZone, Signal
+from PySide6.QtCore import QDateTime, QPointF, QRectF, QSize, Qt, QTimer, QTimeZone
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QSizePolicy, QWidget
 
 import privacy_guard
 from i18n import tr
 from interface import C, px
-from ui.text import Paragraph
 
 HEIGHT = 178
 
@@ -24,7 +23,7 @@ def zone_id(name):
 
 
 def facts():
-    """("moved" / "ask" / "", own zone name, VPN zone name, country) for Home."""
+    """("moved" / "ask" / "", own zone name, VPN zone name, country)."""
     data = privacy_guard.settings()
     seen = data.get("zone_seen") or {}
     if data.get("zone_backup"):
@@ -159,69 +158,30 @@ def ask(parent, iana, country="", why=""):
         parent, tr("Часы компьютера", "The computer's clock"),
         tr("Часы компьютера переведутся", "The computer's clock will move"),
         (why + " " if why else "") + tr(
-            "Новое время увидят сайты и все программы: календарь, будильник, почта. Вернуть своё можно на главной.",
-            "Sites and every program will see the new time: the calendar, alarms, mail. You can bring yours back on "
-            "Home."),
+            "Новое время увидят сайты и все программы: календарь, будильник, почта. Вернуть своё можно в настройках.",
+            "Sites and every program will see the new time: the calendar, alarms, mail. You can bring yours back in "
+            "Settings."),
         extra=Picture(there=iana, country=country),
         actions=(("no", tr("Не переводить", "Leave it")), ("yes", tr("Перевести", "Move it"))), default="yes") == "yes"
 
 
-class TimeCard(QFrame):
-    """On Home: the question before the first change, or the fact that the clock is moved now."""
-    chosen = Signal(str)          # "on", "off" or "back"
-
-    def __init__(self):
-        super().__init__(objectName="card")
-        self.column = QVBoxLayout(self)
-        self.column.setContentsMargins(px(24), px(22), px(24), px(20))
-        self.column.setSpacing(px(8))
-        self.shown = None
-        self.hide()
-        self.looking = QTimer(self, interval=3000)       # the background program moves the clock too
-        self.looking.timeout.connect(lambda: self.refresh() if self.parent() and self.parentWidget().isVisible() else None)
-        self.looking.start()
-
-    def refresh(self):
-        found = facts()
-        if found == self.shown:
-            return
-        self.shown = found
-        while self.column.count():
-            item = self.column.takeAt(0)
-            if item.widget():
-                item.widget().hide()
-                item.widget().deleteLater()
-        kind, own, there, country = found
-        self.setVisible(bool(kind))
-        if not kind:
-            return
-        moved = kind == "moved"
-        title = Paragraph(tr("Часы компьютера переведены", "The computer's clock is moved") if moved else
-                          tr("Переводить часы под страну VPN?", "Move the clock to the VPN country?"),
-                          objectName="cardTitle")
-        text = Paragraph(tr(
-            "Сайты и программы видят время страны VPN. Ваше время осталось на панели задач.",
-            "Sites and programs see the VPN country's time. Your own time stays on the taskbar.") if moved else tr(
-            "Адрес у вас из одной страны, а часы из другой: так сайт замечает VPN. Когда вы откроете сайт из списка, "
-            "Яйцегейт переведёт часы компьютера и сообщит об этом. Через 15 минут после последнего сайта вернёт назад.",
-            "Your address is from one country and your clock from another: that's how a site notices a VPN. When you "
-            "open a site from your list, Yaytsegate moves the computer's clock and tells you. 15 minutes after the "
-            "last site it puts the clock back."), objectName="desc")
-        buttons = QWidget()
-        line = QHBoxLayout(buttons)
-        line.setContentsMargins(0, 0, 0, 0)
-        line.setSpacing(px(8))
-        line.addStretch()
-        for key, words, look in ((("back", tr("Вернуть моё время", "Bring my time back"), ""),) if moved else
-                                 (("off", tr("Не переводить", "Leave it"), ""),
-                                  ("on", tr("Переводить", "Move it"), "primary"))):
-            button = QPushButton(words, objectName=look)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.clicked.connect(lambda _=False, key=key: self.chosen.emit(key))
-            line.addWidget(button)
-        self.column.addWidget(title)
-        self.column.addWidget(text)
-        self.column.addSpacing(px(14))
-        self.column.addWidget(Picture(own, there, country, moved))
-        self.column.addSpacing(px(10))
-        self.column.addWidget(buttons)
+def tell(parent, own="", there="", country="", moved=False):
+    """Once in the program's life: the clock moves now and then, here is how. True for «Вернуть моё время»."""
+    from widgets import show_dialog
+    details = tr(
+        "Сайты и программы видят время страны VPN. Ваше время осталось на панели задач. Через 15 минут после "
+        "последнего сайта из списка часы вернутся сами.",
+        "Sites and programs see the VPN country's time. Your own time stays on the taskbar. 15 minutes after the last "
+        "site on the list the clock goes back by itself.") if moved else tr(
+        "Когда вы откроете сайт из списка, Яйцегейт переведёт часы и сообщит об этом. Через 15 минут после последнего "
+        "сайта вернёт назад. Ваше время останется на панели задач.",
+        "When you open a site from your list, Yaytsegate moves the clock and tells you. 15 minutes after the last site "
+        "it puts the clock back. Your own time stays on the taskbar.")
+    details += " " + tr("Отключить это можно в настройках.", "You can turn this off in Settings.")
+    return show_dialog(
+        parent, tr("Часы компьютера", "The computer's clock"),
+        tr("Часы компьютера переведены", "The computer's clock is moved") if moved else
+        tr("Часы будут переводиться под страну VPN", "The clock will follow the VPN country"), details,
+        extra=Picture(own, there, country, moved) if moved or there else None,
+        actions=((("back", tr("Вернуть моё время", "Bring my time back")),) if moved else ())
+        + (("ok", tr("Понятно", "Got it")),), default="ok") == "back"

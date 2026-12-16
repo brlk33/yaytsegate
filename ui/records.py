@@ -1,5 +1,5 @@
-"""Сайты и приложения (docs/design/v2/HANDOFF.md, section 7): a card index. A short two-line record opens in place
-into a card with fields; changes are saved at once. One record is open at a time.
+"""Сайты и приложения (docs/design/v2/HANDOFF.md, section 7): a list of short two-line records. A press
+opens a card over the window with the record's fields; changes are saved at once. One card is open at a time.
 
 The window gives each record an `Entry` and the choices (servers, browsers); every change comes back as a signal
 and the window stores it (settings_app.Window.change_record), so this module never writes files itself.
@@ -7,13 +7,13 @@ and the window stores it (settings_app.Window.change_record), so this module nev
 from dataclasses import dataclass, field
 import hashlib
 
-from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QSizePolicy, QVBoxLayout, QWidget)
 
 from i18n import tr
-from interface import C, Select, px
+from interface import C, Dialog, Select, px
 from ui import icons, motion
 from ui.components import semibold
 from ui.shell import Short
@@ -150,34 +150,21 @@ class Routes(QWidget):
 
 
 class Arrow(QWidget):
-    """The chevron of a record: it turns together with the unfolding card."""
+    """The chevron of a record: there is a card behind it."""
 
     def __init__(self):
         super().__init__()
         self.setFixedSize(px(16), px(16))
-        self.angle, self.open = 0.0, False
-
-    def turn(self, open_):
-        if open_ != self.open:
-            self.open = open_
-            motion.tween(self, self.angle, 90.0 if open_ else 0.0, motion.MOTION["expand"], self._set)
-
-    def _set(self, value):
-        self.angle = float(value)
-        self.update()
 
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        side = self.width()
-        p.translate(side / 2, side / 2)
-        p.rotate(self.angle)
-        icons.paint(p, "chevron", QRectF(-side / 2, -side / 2, side, side), C["text3"], 1.8)
+        icons.paint(p, "chevron", QRectF(self.rect()), C["text3"], 1.8)
 
 
 class SiteRecord(QFrame):
-    """One record: icon, name and chips; opens in place into the card."""
-    toggled = Signal(str)            # the record's id: open me (or close me)
+    """One record: icon, name and chips. A press opens its card."""
+    pressed = Signal(str)            # the record's id
 
     def __init__(self, entry, catalog):
         super().__init__(objectName="record")
@@ -188,8 +175,7 @@ class SiteRecord(QFrame):
         self.column.setSpacing(0)
         self.head = QWidget()
         self.head.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.head.mouseReleaseEvent = lambda event: self.toggled.emit(self.entry.rule.id)
-        self.head.enterEvent = lambda event: QTimer.singleShot(60, self.prepare)
+        self.head.mouseReleaseEvent = lambda event: self.pressed.emit(self.entry.rule.id)
         head = QHBoxLayout(self.head)
         head.setContentsMargins(px(14), px(16), px(14), px(16))
         head.setSpacing(px(12))
@@ -207,10 +193,6 @@ class SiteRecord(QFrame):
         head.addWidget(self.arrow, 0, Qt.AlignmentFlag.AlignVCenter)
         self.head.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)     # never stretched
         self.column.addWidget(self.head)
-        self.body = None
-        self.open = False
-        self.details_open = False
-        self.cleaning_open = False
         self.fill_head()
 
     def fill_head(self):
@@ -240,50 +222,90 @@ class SiteRecord(QFrame):
         if rule.kind == "app":
             self.chips.addWidget(Chip(tr("Приложение", "App"), "app", symbol="app"))
         self.chips.addStretch()
-        self.paint_arrow()
 
-    def paint_arrow(self):
-        self.arrow.turn(self.open)
+    def update_entry(self, entry):
+        self.entry = entry
+        self.fill_head()
+
+    def leave(self, done):
+        """Delete: the record fades (180 ms) and is gone."""
+        if not motion.enabled():
+            done()
+            return
+        from PySide6.QtWidgets import QGraphicsOpacityEffect
+        effect = QGraphicsOpacityEffect(self)
+        self.setGraphicsEffect(effect)
+        motion.tween(self, 1.0, 0.0, 180, effect.setOpacity, done=done)
+
+
+class RecordCard(Dialog):
+    """A record's own card over the window: every field in one place, the buttons pinned below. It blocks nothing:
+    a press beside it closes it."""
+
+    def __init__(self, entry, catalog):
+        super().__init__(catalog.window())
+        self.entry, self.catalog = entry, catalog
+        self.details_open = False
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        self.dismiss = True
+        self.setMinimumWidth(px(560))
+        self.resize(px(560), 0)
+        box = self.content()
+        box.setContentsMargins(px(14), 0, px(14), px(6))
+        box.setSpacing(0)
+        head = QHBoxLayout()
+        head.setContentsMargins(px(14), 0, px(14), px(18))
+        head.setSpacing(px(14))
+        self.tile = IconTile(entry.picture, entry.rule.name, 48, 13)
+        head.addWidget(self.tile, 0, Qt.AlignmentFlag.AlignVCenter)
+        words = QVBoxLayout()
+        words.setSpacing(px(4))
+        self.name = Short(objectName="sheetTitle")
+        words.addWidget(self.name)
+        self.about = QLabel(objectName="desc")
+        words.addWidget(self.about)
+        head.addLayout(words, 1)
+        box.addLayout(head)
+        self.fields = None
+        self.build_body()
+        foot = QHBoxLayout()
+        foot.setSpacing(px(8))
+        foot.setContentsMargins(px(28), px(14), px(28), px(22))
+        remove = QPushButton(tr("Удалить", "Delete"), objectName="danger")
+        remove.setCursor(Qt.CursorShape.PointingHandCursor)
+        remove.clicked.connect(lambda: catalog.remove.emit(entry.rule.id))
+        foot.addWidget(remove)
+        foot.addStretch(1)
+        launch = QPushButton(tr("Открыть", "Open"), objectName="primary")
+        launch.setCursor(Qt.CursorShape.PointingHandCursor)
+        launch.clicked.connect(lambda: (catalog.launch.emit(entry.rule.id), self.close()))
+        launch.setDefault(True)
+        foot.addWidget(launch)
+        self.footer(foot)
 
     def update_entry(self, entry):
         def fields(e):
-            return (e.rule, [a for a, _ in e.apps], e.browser_name, e.cookies, e.access,
+            return (e.rule, e.blocked, [a for a, _ in e.apps], e.browser_name, e.cookies, e.access,
                     e.suggestion, e.needs_windows, e.conflicts, e.choices)
-        rebuild = self.body is not None and fields(self.entry) != fields(entry)
+        rebuild = fields(self.entry) != fields(entry)
         self.entry = entry
-        self.fill_head()
         if rebuild:
-            self.body.hide()
-            self.column.removeWidget(self.body)
-            self.body.deleteLater()
-            self.body = None
-            if self.open:
-                self.build_body()
-                self.body.show()
-
-    def set_open(self, open_):
-        if open_ == self.open:
-            return
-        self.open = open_
-        self.paint_arrow()
-        if open_:
-            if self.body is None:
-                self.build_body()
-            motion.expand(self.body, True)
-        elif self.body is not None:
-            motion.expand(self.body, False)
-
-    def prepare(self):
-        """Build the card's fields while the pointer rests on it, so a click only animates."""
-        import shiboken6
-        if self.body is None and not self.open and shiboken6.isValid(self):
             self.build_body()
-            self.body.hide()
+
+    def fill_head(self):
+        entry, rule = self.entry, self.entry.rule
+        name = _site(rule) if rule.kind == "site" else rule.name
+        self.setWindowTitle(name)
+        self.name.setText(name)
+        self.tile.set_picture(entry.picture, name)
+        self.about.setText(tr("Открывается без VPN", "Opens without the VPN") if rule.route == "direct" else
+                           tr("Открывается только через VPN", "Opens only through the VPN"))
 
     def build_body(self):
         entry, catalog, rule = self.entry, self.catalog, self.entry.rule
-        self.body = QWidget()
-        column = QVBoxLayout(self.body)
+        self.fill_head()
+        old, self.fields = self.fields, QWidget()
+        column = QVBoxLayout(self.fields)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(0)
 
@@ -298,6 +320,7 @@ class SiteRecord(QFrame):
             grid.setContentsMargins(px(14), px(16), px(14), px(16))
             grid.setSpacing(px(12))
             title = QHBoxLayout()
+            title.setContentsMargins(0, px(7), 0, 0)
             title.setSpacing(px(6))
             if dot:
                 yolk = QLabel()
@@ -384,9 +407,6 @@ class SiteRecord(QFrame):
             bind.setCursor(Qt.CursorShape.PointingHandCursor)
             bind.clicked.connect(lambda: catalog.bind.emit(rule.id))
             right.addWidget(bind, 0, Qt.AlignmentFlag.AlignLeft)
-        else:
-            right = field_row(tr("Сайт", "Site"))
-            hint(tr("Настройки приложения лежат в карточке сайта.", "The app's settings are in the site's card."))
 
         if rule.kind == "site" or rule.route != "direct":
             line()
@@ -401,10 +421,7 @@ class SiteRecord(QFrame):
             outer.addWidget(panel)
 
             def toggle_details(on):
-                if on != self.details_open:
-                    motion.expand(panel, on)
-                else:
-                    panel.setVisible(on)
+                panel.setVisible(on)        # at once: the card would otherwise change its size on every frame
                 self.details_open = on
                 details.setText(tr("Скрыть подробности", "Hide details") if on else tr("Подробнее", "Details"))
             details.clicked.connect(lambda: toggle_details(not self.details_open))
@@ -497,32 +514,13 @@ class SiteRecord(QFrame):
             fresh.setVisible(rule.clean_before)     # rare: shown to the one who uses it, to turn it off
         if rule.kind == "site" or rule.route != "direct":
             column = outer
-        line()
-        foot = QHBoxLayout()
-        foot.setSpacing(px(8))
-        foot.setContentsMargins(px(14), px(10), px(14), px(12))
-        foot.addStretch(1)
-        launch = QPushButton(tr("Открыть", "Open"))
-        launch.setCursor(Qt.CursorShape.PointingHandCursor)
-        launch.clicked.connect(lambda: catalog.launch.emit(rule.id))
-        foot.addWidget(launch)
-        remove = QPushButton(tr("Удалить", "Delete"), objectName="danger")
-        remove.setCursor(Qt.CursorShape.PointingHandCursor)
-        remove.clicked.connect(lambda: catalog.remove.emit(rule.id))
-        foot.addWidget(remove)
-        column.addLayout(foot)
-        self.column.addWidget(self.body)
-        self.body.hide()
-
-    def leave(self, done):
-        """Delete: the record fades (180 ms) and is gone."""
-        if not motion.enabled():
-            done()
-            return
-        from PySide6.QtWidgets import QGraphicsOpacityEffect
-        effect = QGraphicsOpacityEffect(self)
-        self.setGraphicsEffect(effect)
-        motion.tween(self, 1.0, 0.0, 180, effect.setOpacity, done=done)
+        place = self.content()
+        if old is not None:
+            place.replaceWidget(old, self.fields)
+            old.hide()
+            old.deleteLater()
+        else:
+            place.addWidget(self.fields)
 
 
 def _site(rule):
@@ -569,7 +567,7 @@ class Catalog(QWidget):
         from interface import SearchField
         self.servers, self.browsers = [], []
         self.entries, self.records = [], {}
-        self.open_id = None
+        self.card = None                 # the open record's card
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(px(12))
@@ -630,9 +628,6 @@ class Catalog(QWidget):
     def show_entries(self, entries, open_id=None):
         self.entries = list(entries)
         if open_id is not None:
-            if self.open_id != open_id and self.open_id in self.records:
-                self.records[self.open_id].set_open(False)
-            self.open_id = open_id
             selected = next((e for e in self.entries if e.rule.id == open_id), None)
             if selected and not self.visible(selected):
                 self.search.blockSignals(True)
@@ -647,13 +642,19 @@ class Catalog(QWidget):
             record = self.records.get(entry.rule.id)
             if record is None:
                 record = SiteRecord(entry, self)
-                record.toggled.connect(self.toggle)
+                record.pressed.connect(self.open_card)
                 self.records[entry.rule.id] = record
             else:
                 record.update_entry(entry)
         self.render()
-        if open_id is not None and open_id in self.records:
-            self.records[open_id].set_open(True)
+        if self.card is not None:
+            entry = next((entry for entry in self.entries if entry.rule.id == self.card.entry.rule.id), None)
+            if entry is None:
+                self.close_card()
+            else:
+                self.card.update_entry(entry)
+        if open_id is not None and open_id in self.records and self.window().isVisible():
+            self.open_card(open_id)
 
     def show_add(self, on=True, text=""):
         if on:
@@ -673,6 +674,7 @@ class Catalog(QWidget):
                                      "For example, spotify.com. You choose the connection and browser later."))
 
     def leave(self, rule_id, done):
+        self.close_card()
         record = self.records.get(rule_id)
         if record is None:
             done()
@@ -686,13 +688,25 @@ class Catalog(QWidget):
         if text:
             self.add.emit(text)
 
-    def toggle(self, rule_id):
-        opening = self.open_id != rule_id
-        if self.open_id in self.records:
-            self.records[self.open_id].set_open(False)
-        self.open_id = rule_id if opening else None
-        if opening:
-            self.records[rule_id].set_open(True)
+    def open_card(self, rule_id):
+        if self.card is not None:
+            if self.card.entry.rule.id == rule_id:
+                return
+            self.close_card()
+        entry = next(entry for entry in self.entries if entry.rule.id == rule_id)
+        card = self.card = RecordCard(entry, self)
+
+        def closed(_result):
+            if self.card is card:
+                self.card = None
+        card.finished.connect(closed)
+        self.destroyed.connect(card.reject)         # the window was rebuilt in another theme or size
+        card.show()
+
+    def close_card(self):
+        card, self.card = self.card, None
+        if card is not None:
+            card.close()
 
     def visible(self, entry):
         rule = entry.rule

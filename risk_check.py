@@ -26,6 +26,8 @@ def refresh(port):
         info = leak_check.exit_info(port, timeout=10)
     except (OSError, ValueError):
         return
+    if info.get("offset") is None:       # the country without its time: nothing new about the clock
+        return
     hours = leak_check.zone_mismatch(info.get("offset"))
     zone = {"hours": hours, "iana": info.get("zone", ""), "country": info.get("country", "")} if hours else None
     with LOCK:
@@ -35,7 +37,7 @@ def refresh(port):
 
 
 def remember():
-    """For the card on Home (ui/timecard.py): which zone the VPN's exit is in while the clock shows another one."""
+    """For the question about the clock (ui/timecard.py): which zone the VPN's exit is in while the clock shows another one."""
     import privacy_guard
     with LOCK:
         zone, checked = STATE["zone"], STATE["checked"]

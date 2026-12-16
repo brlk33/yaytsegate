@@ -577,6 +577,7 @@ class Dialog(Frameless, QDialog):
     """A rounded card over the window: the window behind goes a little darker, the card rises in. No title strip,
     just a small close cross; drag it by its top edge."""
     resizable = False
+    dismiss = False             # a press on the window behind closes it (only for one that isn't modal)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -693,6 +694,7 @@ class Dialog(Frameless, QDialog):
         if host is not None and host.isVisible() and not isinstance(host, Dialog) and self.veil is None:
             from ui.soft import Veil
             self.veil = Veil(host)
+            self.veil.press = self.reject if self.dismiss else None
         reveal(self)
 
     def hideEvent(self, event):

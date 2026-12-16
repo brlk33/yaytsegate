@@ -5,6 +5,7 @@ Results are items (state, title, detail, fix): state is "ok", "warn" or "bad"; f
 the window can offer ("guard" turns on the browser protection, "strict" opens Protection).
 """
 from datetime import datetime
+from http.client import HTTPException
 import json
 import socket
 from urllib.request import ProxyHandler, Request, build_opener
@@ -18,8 +19,36 @@ EXIT = ENV / "exit-info.json"
 SERVICE = "https://ipwho.is/"
 
 
+SPARE = "https://www.cloudflare.com/cdn-cgi/trace"     # when ipwho.is is silent: the address and the country only
+
+
+class NoAnswer(OSError):
+    """No site answered through the VPN. The words are for the person, the cause goes to the log."""
+
+
+def silent_text():
+    return tr("Сайты не ответили через VPN. Подождите минуту и проверьте ещё раз. Если не поможет, выберите другой "
+              "сервер.",
+              "Sites didn't answer through the VPN. Wait a minute and check again. If that doesn't help, choose "
+              "another server.")
+
+
 def exit_info(port, timeout=12):
+    """What sites see. One silent site says nothing about the VPN: ipwho.is gets a second try, then a spare site is
+    asked (it knows no time zone: "offset" is None then). Raises NoAnswer when nobody answered."""
     opener = build_opener(ProxyHandler({"http": f"http://127.0.0.1:{port}", "https": f"http://127.0.0.1:{port}"}))
+    causes = []
+    for ask, wait in ((_full, min(timeout, 6)), (_full, min(timeout, 5)), (_spare, min(timeout, 6))):
+        try:
+            return ask(opener, wait)
+        except (OSError, ValueError, HTTPException) as error:
+            causes.append(error)
+            if isinstance(getattr(error, "reason", error), ConnectionRefusedError):
+                break               # nothing listens at the port: asking again changes nothing
+    raise NoAnswer(silent_text()) from causes[0]
+
+
+def _full(opener, timeout):
     request = Request(SERVICE, headers={"User-Agent": product.APP_ID})
     with opener.open(request, timeout=timeout) as response:
         data = json.loads(response.read(64 * 1024))
@@ -29,6 +58,26 @@ def exit_info(port, timeout=12):
     return {"ip": data.get("ip", ""), "country": data.get("country", ""), "code": data.get("country_code", ""),
             "zone": zone.get("id", ""), "offset": zone.get("offset"),
             "city": data.get("city", ""), "lat": data.get("latitude"), "lon": data.get("longitude")}
+
+
+def _spare(opener, timeout):
+    request = Request(SPARE, headers={"User-Agent": product.APP_ID})
+    with opener.open(request, timeout=timeout) as response:
+        rows = dict(line.split("=", 1) for line in response.read(8192).decode("utf-8", "replace").splitlines()
+                    if "=" in line)
+    if not rows.get("ip"):
+        raise OSError("cloudflare.com")
+    from PySide6.QtCore import QLocale
+    code = rows.get("loc", "")
+    place = QLocale.territoryToString(QLocale.codeToTerritory(code)) if code else ""
+    return {"ip": rows["ip"], "country": place or code, "code": code, "zone": "", "offset": None,
+            "city": "", "lat": None, "lon": None}
+
+
+def about_vpn(row):
+    """The row says that the VPN is off or silent: a matter of the connection, not a leak."""
+    return row[0] == "bad" and row[1] in (tr("VPN не отвечает", "The VPN does not answer"),
+                                          tr("VPN не подключён", "The VPN is not connected"))
 
 
 def local_offset():
@@ -83,14 +132,20 @@ def run(port, selected=None, *, strict=False, firewall=False, fetch=None):
     else:
         try:
             info = (fetch or exit_info)(port)
-            if selected:
+            if selected and info.get("offset") is not None:
                 remember_exit(selected, info)
             items.append(("ok", tr(f"Сайты видят: {info['country']}", f"Sites see: {info['country']}"),
                           tr(f"Они получают адрес VPN {info['ip']}, а не ваш.",
                              f"They get the VPN's address {info['ip']}, not yours."), None))
         except (OSError, ValueError) as error:
-            items.append(("bad", tr("VPN не отвечает", "The VPN does not answer"), str(error), None))
-    if info:
+            import diagnostics
+            diagnostics.log("leak check", f"exit: {type(error.__cause__ or error).__name__}")
+            items.append(("bad", tr("VPN не отвечает", "The VPN does not answer"), silent_text(), None))
+    if info and info.get("offset") is None:
+        items.append(("ok", tr("Часовой пояс пока не проверен", "The time zone isn't checked yet"),
+                      tr("Сайт, который его знает, не ответил. Проверьте позже.",
+                         "The site that knows it didn't answer. Check later."), None))
+    elif info:
         hours = zone_mismatch(info.get("offset"))
         if hours:
             items.append(("warn", tr(f"Часовой пояс отличается на {hours} ч", f"The time zone differs by {hours} h"),

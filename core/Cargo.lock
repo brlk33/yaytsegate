@@ -301,6 +301,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "windows",
+ "windows-numerics",
 ]
 
 [[package]]

@@ -1,4 +1,5 @@
 """The soft surfaces and the simpler structure (1.20.0)."""
+from dataclasses import replace
 import os
 import unittest
 
@@ -31,18 +32,28 @@ class Records(unittest.TestCase):
         self.catalog.show()
         self.catalog.show_entries([entry("a.example"), entry("b.example")])
 
-    def test_list_follows_a_record_while_it_unfolds(self):
-        self.catalog.render()           # a repeated render must not break the link between the list and the record
-        self.catalog.search.setText("a.")
-        self.catalog.search.clear()
-        self.catalog.toggle("a.example")
+    def test_a_record_opens_in_its_own_card(self):
+        height = self.catalog.records["a.example"].height()
+        self.catalog.open_card("a.example")
         spin()
-        record = self.catalog.records["a.example"]
-        head = record.head.height()
-        for height in (200, 90, 10):
-            record.body.setMaximumHeight(height)
-            spin()
-            self.assertEqual((record.head.height(), record.height()), (head, head + height))
+        first = self.catalog.card
+        self.assertTrue(first.isVisible())
+        self.assertEqual(self.catalog.records["a.example"].height(), height)        # the list stays as it was
+        changed = entry("a.example")
+        changed.rule = replace(changed.rule, route="direct")
+        self.catalog.show_entries([changed, entry("b.example")])
+        self.assertIs(self.catalog.card, first)                  # a change keeps the same card
+        self.assertEqual(first.entry.rule.route, "direct")
+        self.catalog.open_card("b.example")
+        spin()
+        self.assertEqual(self.catalog.card.entry.rule.id, "b.example")
+        self.catalog.card.veil.press()                           # a press beside it
+        spin()
+        self.assertIsNone(self.catalog.card)
+        self.catalog.open_card("a.example")
+        self.catalog.show_entries([entry("b.example")])          # the record is gone, so is the card
+        self.assertIsNone(self.catalog.card)
+        spin()
 
     def test_one_list_without_filters(self):
         self.assertFalse(hasattr(self.catalog, "filters"))

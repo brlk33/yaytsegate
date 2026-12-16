@@ -899,11 +899,10 @@ class Window(Frameless, QWidget):
         self.hero = Hero()
         self.hero.action.connect(self.home_action)
         box.addWidget(self.hero)
-        from ui.timecard import TimeCard
-        self.time_card = TimeCard()
-        self.time_card.chosen.connect(self.time_choice)
-        box.addWidget(self.time_card)
-        self.time_card.refresh()
+        if not privacy_guard.settings()["clock_told"]:
+            self.clock_watch = QTimer(page, interval=3000)      # the background program moves the clock
+            self.clock_watch.timeout.connect(self.clock_news)
+            self.clock_watch.start()
         box.addWidget(label(tr("Ваш VPN", "Your VPN"), "section"))
         self.home_connection = LinkRow(tr("Сервер", "Server"), tr("Ещё не проверен", "Not checked yet"), chevron=True)
         self.home_connection.clicked.connect(lambda: self.select_page(SERVERS_PAGE))
@@ -932,12 +931,36 @@ class Window(Frameless, QWidget):
         box.addStretch()
         regroup(box)
 
+    def clock_news(self):
+        """One message in the program's life: the clock moves with the VPN country. Home stays for the VPN."""
+        if (not self.isActiveWindow() or self.isMinimized() or QApplication.activeModalWidget() is not None
+                or QApplication.activePopupWidget() is not None or getattr(self, "setup_busy", False)):
+            return
+        from ui import timecard
+        data = privacy_guard.settings()
+        kind, own, there, country = timecard.facts()
+        if data["clock_told"]:
+            self.clock_watch.stop()
+        elif kind == "ask":
+            self.clock_watch.stop()
+            privacy_guard.update(clock_told=True)
+            self.time_choice("on" if timecard.ask(self, there, country, tr(
+                "Адрес у вас из одной страны, а часы из другой: так сайт замечает VPN.",
+                "Your address is from one country and your clock from another: that's how a site notices a VPN."))
+                else "off")
+        elif kind == "moved" or data["zone_follow"] == "on" and appearance().get("setup_told"):
+            self.clock_watch.stop()
+            privacy_guard.update(clock_told=True)
+            if timecard.tell(self, own, there, country, kind == "moved"):
+                self.time_choice("back")
+
     def time_choice(self, key):
-        """The card on Home: let the clock follow the VPN, never do it, or bring the person's own time back."""
+        """Let the clock follow the VPN, never do it, or bring the person's own time back."""
         import clock
+        if key == "off" and clock.changed():
+            key = "back"
         if key != "back":
             privacy_guard.update(zone_follow=key)
-            self.time_card.refresh()
             self.follow_row_sync()
             self.notify(tr("Готово. Когда часы переведутся, Яйцегейт сообщит.",
                            "Done. Yaytsegate tells you when the clock moves.") if key == "on" else
@@ -951,7 +974,6 @@ class Window(Frameless, QWidget):
             privacy_guard.update(zone_follow="off")
 
         def done(_result, error):
-            self.time_card.refresh()
             self.follow_row_sync()
             if error:
                 alert(self, tr("Часы компьютера", "The computer's clock"), str(error))
@@ -1058,6 +1080,11 @@ class Window(Frameless, QWidget):
                     [("check", tr("Проверить", "Check"), "big")], when,
                     tr("Можно проверить", "Ready to check"), tr("Нажмите «Проверить»", "Press “Check”"))
         outcome = check.get("outcome", "ok")
+        if outcome == "leak" and check.get("title") == tr("VPN не отвечает", "The VPN does not answer"):
+            import leak_check       # saved by 1.21.0: it took one silent site for a leak and kept the raw error
+            check = dict(check, text=leak_check.silent_text(), action="check",
+                         action_text=tr("Проверить снова", "Check again"))
+            outcome = "fail"
         if outcome == "fail":
             return ("fail", check.get("title") or tr("VPN не отвечает", "The VPN doesn't answer"),
                     check.get("text", ""), [(check.get("action") or "servers",
@@ -1292,7 +1319,7 @@ class Window(Frameless, QWidget):
             return
         save_appearance(setup_declined=sorted({key for key, *_words in entries} - chosen))
         privacy_guard.update(zone_follow="on" if "clock" in chosen else "off")
-        self.time_card.refresh()
+        save_appearance(setup_told=True)
         self.follow_row_sync()
         self.select_page(HOME_PAGE)
         picked = None
@@ -1772,7 +1799,10 @@ class Window(Frameless, QWidget):
             else:
                 bad = [item for item in items if item[0] == "bad"]
                 warn = [item for item in items if item[0] == "warn"]
-                if bad:
+                import leak_check
+                if bad and leak_check.about_vpn(bad[0]):
+                    problem(1, "fail", bad[0][1], bad[0][2], "check", tr("Проверить снова", "Check again"))
+                elif bad:
                     problem(2, "leak", bad[0][1], bad[0][2] or "", "leaks", "")
                 elif warn:
                     problem(3, "attention", warn[0][1], warn[0][2] or "", "leaks",
@@ -5156,7 +5186,11 @@ class Window(Frameless, QWidget):
         if not isinstance(count, int) or count < 0:
             count = 0
         rows = (check.get("items") or [])[:count] + [[row[0], row[1]] for row in items]
-        if bad or warn:
+        import leak_check
+        if bad and leak_check.about_vpn(bad):
+            changes = dict(outcome="fail", title=bad[1], text=bad[2] or "", action="check",
+                           action_text=tr("Проверить снова", "Check again"))
+        elif bad or warn:
             row = bad or warn
             changes = dict(outcome="leak" if bad else "attention", title=row[1], text=row[2] or "",
                            action="leaks", action_text=tr("Проверить настройки", "Review settings"))
@@ -5229,7 +5263,6 @@ class Window(Frameless, QWidget):
                 alert(self, tr("Часовой пояс", "Time zone"), str(error))
                 return
             privacy_guard.update(zone_mode="windows")
-            self.time_card.refresh()
             done(tr("Часы переведены. Ваше время осталось на панели задач.",
                     "The clock is moved. Your own time stays on the taskbar."))
 

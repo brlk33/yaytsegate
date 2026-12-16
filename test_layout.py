@@ -70,6 +70,7 @@ def probe(width, height, scale, language, theme, shots):
     import time
     from types import SimpleNamespace
     from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QPushButton
     import settings_app as s
     import routing_rules as r
     from catalog import Profile
@@ -160,15 +161,22 @@ def probe(width, height, scale, language, theme, shots):
     look("place", place)
     window.select_page(1)
     for rule in rules:
-        window.catalog.toggle(rule.id)
-        spin(420)
-        look("record-" + rule.name[:8], window)
+        start = time.perf_counter()
+        window.catalog.open_card(rule.id)
+        worst = max(1000 * (time.perf_counter() - start), spin(420))
+        print(f"time card {worst:5.0f} ms", flush=True)
+        look("record-" + rule.name[:8], window.catalog.card)
+        next(b for b in window.catalog.card.findChildren(QPushButton) if b.text() in ("Подробнее", "Details")).click()
+        spin(200)
+        look("record-all-" + rule.name[:8], window.catalog.card)
+        window.catalog.close_card()
     window.catalog.show_add(True)
     spin(350)
     look("add", window)
     for _ in range(7):                      # opened and closed faster than the animation
-        window.catalog.toggle(rules[0].id)
+        window.catalog.open_card(rules[0].id)
         spin(40)
+        window.catalog.close_card()
     spin(500)
     look("record-fast", window)
     window.sidebar.search.setText("брау" if language == "ru" else "brow")

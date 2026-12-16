@@ -45,6 +45,7 @@ def surface(p, rect, radius, spread, opacity=1.0):
         while len(_DRAWN) > 8:
             _DRAWN.popitem(last=False)
     _DRAWN.move_to_end(key)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)        # whatever is drawn on the surface next is smooth too
     before = p.opacity()
     p.setOpacity(before * opacity)
     p.drawPixmap(QPointF(rect.left() - reach, rect.top() - reach), picture)
@@ -75,7 +76,7 @@ class Veil(QWidget):
 
     def __init__(self, host):
         super().__init__(host)
-        self.amount = 0.0
+        self.amount, self.press = 0.0, None      # press: what a click beside the dialog does
         self.setGeometry(host.rect())
         host.installEventFilter(self)
         self.show()
@@ -90,6 +91,11 @@ class Veil(QWidget):
         if event.type() == QEvent.Type.Resize:
             self.setGeometry(watched.rect())
         return False
+
+    def mousePressEvent(self, event):
+        event.accept()
+        if self.press is not None:
+            self.press()
 
     def leave(self):
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
@@ -107,7 +113,7 @@ class Menu(QMenu):
 
     def __init__(self, *args):
         super().__init__(*args)
-        self.room, self.inset = px(22), px(5)        # for the shadow; between the edge and the rows
+        self.room, self.inset = px(22), px(6)        # for the shadow; between the edge and the rows
         self.current = None
         self.setWindowFlags(self.windowFlags() | Qt.WindowType.FramelessWindowHint |
                             Qt.WindowType.NoDropShadowWindowHint)
@@ -173,7 +179,7 @@ class Menu(QMenu):
         p = QPainter(self)
         room = self.room
         card = QRectF(self.rect()).adjusted(room, room, -room, -room)
-        surface(p, card, px(11), room * .95)
+        surface(p, card, px(15), room * .95)
         p.setClipRect(card.adjusted(0, self.inset / 2, 0, -self.inset / 2))
         p.setFont(self.font())
         left, active = self._text_at(), self.activeAction()
@@ -190,7 +196,7 @@ class Menu(QMenu):
             if lit:
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(color_q("accent"))
-                p.drawRoundedRect(r, px(6), px(6))
+                p.drawRoundedRect(r, px(9), px(9))      # the card's corner less the gap: both curves run together
             ink = QColor("#FFFFFF") if lit else color_q("text" if action.isEnabled() else "text3")
             if action is self.current or action.isCheckable() and action.isChecked():
                 side = px(13)

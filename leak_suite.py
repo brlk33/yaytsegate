@@ -37,6 +37,8 @@ TUN_WORDS = ("tun", "wintun", "tap", "wireguard", "v2ray", "sing-box", "singbox"
 
 SERVICES = {
     "ipwho.is": ("через VPN: видит только адрес VPN-сервера", "through the VPN: sees the VPN server's address only"),
+    "cloudflare.com": ("через VPN, если ipwho.is молчит: видит только адрес VPN-сервера",
+                       "through the VPN when ipwho.is is silent: sees the VPN server's address only"),
     "api.ipify.org": ("по запросу от каждой консольной программы: адрес, с которым она вышла, и её название",
                       "one request per console program: the address it went out with and its name"),
     "stun.cloudflare.com": ("один запрос, как у звонков и игр: адрес, с которого он пришёл",

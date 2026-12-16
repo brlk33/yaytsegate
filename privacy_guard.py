@@ -150,7 +150,7 @@ DEFAULTS = {"browser_guard": False, "browser_strict": False, "windows_privacy": 
             "block_trackers": False, "clean_links": True, "private_browser": "", "daily_browser": "", "stealth_browser": "",
             "private_options": {}, "guide_done": False, "light": False, "local_ai": False,
             "warn_risks": True, "guide_step": 0, "brave_new_tab": False, "place": {}, "place_salt": "",
-            "zone_follow": "", "zone_seen": {}, "own_clock": True}
+            "zone_follow": "", "zone_seen": {}, "own_clock": True, "clock_told": False}
 
 
 def settings():

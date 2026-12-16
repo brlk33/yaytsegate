@@ -7,7 +7,12 @@ use std::time::{Duration, SystemTime};
 use windows::core::{w, BOOL, PCWSTR};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, SYSTEMTIME, WPARAM};
 use windows::Win32::Globalization::{GetDateFormatEx, GetTimeFormatEx, DATE_SHORTDATE, TIME_NOSECONDS};
+use windows::Win32::Graphics::Direct2D::Common::{D2D1_ALPHA_MODE_IGNORE, D2D1_COLOR_F, D2D1_PIXEL_FORMAT};
+use windows::Win32::Graphics::Direct2D::*;
+use windows::Win32::Graphics::DirectWrite::*;
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::*;
+use windows_numerics::Vector2;
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
 use windows::Win32::System::SystemInformation::{GetLocalTime, GetSystemTime};
@@ -58,6 +63,33 @@ pub fn words(time: &SYSTEMTIME) -> (String, String) {
 pub fn covered(width: i32, words: i32, scale: f32) -> i32 {
     let padding = (14.0 * scale).round() as i32;
     if width > words + padding + (14.0 * scale) as i32 { words + padding } else { width }
+}
+
+/// What the letters are drawn with.
+struct Pen {
+    letters: IDWriteFactory,
+    target: ID2D1DCRenderTarget,
+    family: PCWSTR,
+}
+
+impl Pen {
+    fn new() -> windows::core::Result<Self> {
+        unsafe {
+            let letters: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+            let factory: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+            let target = factory.CreateDCRenderTarget(&D2D1_RENDER_TARGET_PROPERTIES {
+                pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_IGNORE },
+                dpiX: 96.0, dpiY: 96.0, ..Default::default() })?;
+            let mut fonts = None;
+            letters.GetSystemFontCollection(&mut fonts, false)?;
+            let mut there = BOOL(0);
+            if let Some(fonts) = fonts {
+                fonts.FindFamilyName(w!("Segoe UI Variable Small"), &mut 0, &mut there)?;
+            }
+            let family = if there.as_bool() { w!("Segoe UI Variable Small") } else { w!("Segoe UI") };
+            Ok(Self { letters, target, family })
+        }
+    }
 }
 
 struct Face {
@@ -165,7 +197,7 @@ impl Face {
     }
 
     /// One look: where the clock is now, what stands behind it, what time it is.
-    fn refresh(&mut self, automation: &IUIAutomation, zone: &DYNAMIC_TIME_ZONE_INFORMATION) {
+    fn refresh(&mut self, automation: &IUIAutomation, pen: &Pen, zone: &DYNAMIC_TIME_ZONE_INFORMATION) {
         let bar = rect(self.bar);
         let Some(shown) = time_in(zone).map(|time| words(&time)) else { return };
         let out = self.slid_out(bar);
@@ -186,7 +218,9 @@ impl Face {
             return;
         }
         (self.column, self.place, self.shown) = (column, place, shown);
-        self.draw();
+        if self.draw(pen).is_err() {
+            self.shown = Default::default();      // tried again at the next look
+        }
     }
 
     /// Fully on the screen: not hidden and not on its way.
@@ -219,61 +253,69 @@ impl Face {
         }
     }
 
-    fn draw(&self) {
+    /// Drawn by DirectWrite with the font and smoothing of Windows' own clock: GDI letters looked jagged beside it.
+    fn draw(&self, pen: &Pen) -> windows::core::Result<()> {
         unsafe {
             let scale = GetDpiForWindow(self.bar).max(96) as f32 / 96.0;
             let (full, height) = (self.place.right - self.place.left, self.place.bottom - self.place.top);
-            let screen = GetDC(None);
-            let memory = CreateCompatibleDC(Some(screen));
-            let font = CreateFontW(-(12.0 * scale).round() as i32, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET,
-                                   OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0,
-                                   w!("Segoe UI Variable Text"));
-            let old_font = SelectObject(memory, font.into());
-            let wide_of = |line: &str| {
-                let mut size = SIZE::default();
-                let _ = GetTextExtentPoint32W(memory, &wide(line), &mut size);
-                size
+            let format = pen.letters.CreateTextFormat(pen.family, None, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+                                                      DWRITE_FONT_STRETCH_NORMAL, 12.0 * scale, w!(""))?;
+            format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
+            let line = |words: &str| pen.letters.CreateTextLayout(&wide(words), &format, 1000.0, 100.0);
+            let wide_of = |layout: &IDWriteTextLayout| {
+                let mut size = DWRITE_TEXT_METRICS::default();
+                layout.GetMetrics(&mut size).map(|_| size)
             };
             let windows = words(&GetLocalTime());        // the words that have to be covered
-            let widest = [&windows.0, &windows.1, &self.shown.0, &self.shown.1].iter().map(|l| wide_of(l).cx).max().unwrap_or(0);
-            let width = covered(full, widest, scale);
-            if let Some((bitmap, pixels)) = canvas(memory, width, height) {
+            let mut widest = 0.0f32;
+            for text in [&windows.0, &windows.1, &self.shown.0, &self.shown.1] {
+                widest = widest.max(wide_of(&line(text)?)?.width);
+            }
+            let width = covered(full, widest.ceil() as i32, scale);
+            let screen = GetDC(None);
+            let memory = CreateCompatibleDC(Some(screen));
+            let result = (|| {
+                let (bitmap, pixels) = canvas(memory, width, height).ok_or_else(windows::core::Error::from_thread)?;
                 let before = SelectObject(memory, bitmap.into());
                 let area = std::slice::from_raw_parts_mut(pixels, (width * height) as usize);
-                let light = light_taskbar();
-                // the words are drawn white on black first: their brightness is the coverage
-                area.fill(0);
-                SetBkMode(memory, TRANSPARENT);
-                SetTextColor(memory, COLORREF(0x00FF_FFFF));
-                let line = (16.0 * scale).round() as i32;
-                let top = (height - 2 * line) / 2;
-                for (number, words) in [&self.shown.0, &self.shown.1].into_iter().enumerate() {
-                    let size = wide_of(words);
-                    let x = width - (7.0 * scale).round() as i32 - size.cx;
-                    let _ = TextOutW(memory, x, top + line * number as i32 + (line - size.cy) / 2, &wide(words));
-                }
-                let _ = GdiFlush();
-                let ink: u32 = if light { 0x1A } else { 0xFF };
                 for (index, pixel) in area.iter_mut().enumerate() {
-                    let cover = (*pixel >> 8) & 0xFF;
-                    let back = self.column[index / width as usize];
-                    let mix = |shift: u32| (((back >> shift) & 0xFF) * (255 - cover) + ink * cover) / 255;
-                    *pixel = 0xFF00_0000 | mix(16) << 16 | mix(8) << 8 | mix(0);
+                    *pixel = self.column[index / width as usize];
+                }
+                let drawn = (|| {
+                    let all = RECT { left: 0, top: 0, right: width, bottom: height };
+                    pen.target.BindDC(memory, &all)?;
+                    let ink = if light_taskbar() { 0x1B as f32 / 255.0 } else { 1.0 };
+                    let brush = pen.target.CreateSolidColorBrush(&D2D1_COLOR_F { r: ink, g: ink, b: ink, a: 1.0 }, None)?;
+                    pen.target.BeginDraw();
+                    pen.target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+                    let step = 16.0 * scale;
+                    let top = ((height as f32 - 2.0 * step) / 2.0).round();
+                    for (number, text) in [&self.shown.0, &self.shown.1].into_iter().enumerate() {
+                        let layout = line(text)?;
+                        let size = wide_of(&layout)?;
+                        let origin = Vector2 { X: width as f32 - 7.0 * scale - size.width,
+                                               Y: top + step * number as f32 + (step - size.height) / 2.0 };
+                        pen.target.DrawTextLayout(origin, &layout, &brush, D2D1_DRAW_TEXT_OPTIONS_NONE);
+                    }
+                    pen.target.EndDraw(None, None)
+                })();
+                let _ = GdiFlush();
+                for pixel in area.iter_mut() {
+                    *pixel |= 0xFF00_0000;
                 }
                 let (origin, at) = (POINT::default(), POINT { x: self.place.left, y: self.place.top });
                 let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, SourceConstantAlpha: 255,
                                             AlphaFormat: AC_SRC_ALPHA as u8, ..Default::default() };
-                let _ = UpdateLayeredWindow(self.window, Some(screen), Some(&at), Some(&SIZE { cx: width, cy: height }),
-                                            Some(memory), Some(&origin), COLORREF(0), Some(&blend), ULW_ALPHA);
-                let _ = SetWindowPos(self.window, Some(HWND_TOP), 0, 0, 0, 0,
-                                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                let shown = drawn.and_then(|_| UpdateLayeredWindow(self.window, Some(screen), Some(&at),
+                    Some(&SIZE { cx: width, cy: height }), Some(memory), Some(&origin), COLORREF(0), Some(&blend), ULW_ALPHA));
                 SelectObject(memory, before);
                 let _ = DeleteObject(bitmap.into());
-            }
-            SelectObject(memory, old_font);
-            let _ = DeleteObject(font.into());
+                shown
+            })();
             let _ = DeleteDC(memory);
             ReleaseDC(None, screen);
+            result?;
+            SetWindowPos(self.window, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW)
         }
     }
 }
@@ -304,6 +346,7 @@ pub fn run(data: PathBuf, until: Option<Duration>) {
     let (mut stamp, mut zone): (Option<SystemTime>, Option<DYNAMIC_TIME_ZONE_INFORMATION>) = (None, None);
     let mut faces: Vec<Face> = Vec::new();
     let mut automation: Option<IUIAutomation> = None;
+    let mut pen: Option<Pen> = None;
     while until.is_none_or(|time| began.elapsed() < time) {
         let now = std::fs::metadata(&file).and_then(|meta| meta.modified()).ok();
         if now != stamp {
@@ -323,9 +366,10 @@ pub fn run(data: PathBuf, until: Option<Duration>) {
                 let class = WNDCLASSW { lpfnWndProc: Some(procedure), lpszClassName: w!("YaytsegateClock"), ..Default::default() };
                 RegisterClassW(&class);
                 automation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok();
+                pen = Pen::new().ok();
             }
         }
-        if let Some(automation) = &automation {
+        if let (Some(automation), Some(pen)) = (&automation, &pen) {
             faces.retain(Face::alive);       // Explorer started again: its windows and ours are gone
             for bar in bars() {
                 if !faces.iter().any(|face| face.bar == bar) {
@@ -333,7 +377,7 @@ pub fn run(data: PathBuf, until: Option<Duration>) {
                 }
             }
             for face in &mut faces {
-                face.refresh(automation, &own);
+                face.refresh(automation, pen, &own);
             }
         }
         for _ in 0..10 {

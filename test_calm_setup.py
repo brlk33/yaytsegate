@@ -73,6 +73,19 @@ class Clock(unittest.TestCase):
         self.assertEqual(self.facts(zone_seen=far, zone_follow="on"), "")
         self.assertEqual(self.facts(zone_backup="Russian Standard Time", zone_follow="on"), "moved")
 
+    def test_one_message_and_never_again(self):
+        data = dict(privacy_guard.DEFAULTS, zone_backup="Russian Standard Time", zone_follow="on")
+        window = mock.Mock()
+        window.isActiveWindow.return_value, window.isMinimized.return_value, window.setup_busy = True, False, False
+        with mock.patch.object(privacy_guard, "settings", side_effect=lambda: dict(data)), \
+                mock.patch.object(privacy_guard, "update", side_effect=data.update), \
+                mock.patch.object(timecard, "tell", return_value=False) as tell:
+            settings_app.Window.clock_news(window)
+            settings_app.Window.clock_news(window)
+        tell.assert_called_once()
+        self.assertTrue(data["clock_told"])
+        window.time_choice.assert_not_called()
+
     def test_windows_names_are_understood(self):
         self.assertEqual(timecard.city(timecard.zone_id("Russian Standard Time")), "Moscow")
         self.assertEqual(timecard.city(timecard.zone_id("Europe/Helsinki")), "Helsinki")
