@@ -117,7 +117,7 @@ def create(folder, passphrase, *, work=file_crypto.DEFAULT_WORK):
     """Make a new vault in an empty (or missing) folder and return it unlocked."""
     folder = Path(folder)
     if folder.exists() and any(folder.iterdir()):
-        raise file_crypto.CryptoError(tr("Выбери для хранилища пустую папку.", "Choose an empty folder for the "
+        raise file_crypto.CryptoError(tr("Выберите для хранилища пустую папку.", "Choose an empty folder for the "
                                                                                      "vault."))
     if not passphrase or len(passphrase) < 8:
         raise file_crypto.CryptoError(tr("Пароль должен быть от 8 знаков. Фразу из нескольких слов запомнить проще, "
@@ -185,7 +185,7 @@ class Vault:
 
     def _need(self):
         if self.locked:
-            raise Locked(tr("Хранилище закрыто. Введи пароль.", "The vault is closed. Enter the password."))
+            raise Locked(tr("Хранилище закрыто. Введите пароль.", "The vault is closed. Enter the password."))
         self.touch()
 
     # ---------------------------------------------------------------- index
@@ -338,9 +338,9 @@ class Vault:
 
 def limits_text():
     return tr(
-        "Запомни пароль: без него файлы не вернуть никому.\nПока хранилище открыто, файлы в нём может прочитать "
-        "любая твоя программа. Оно закроется само, когда ты отойдёшь от компьютера.\nОригиналы останутся на месте. "
-        "Удаляй их, когда проверишь, что файл из хранилища открывается.\nДелай копию папки хранилища на другом "
+        "Запомните пароль: без него файлы не вернуть никому.\nПока хранилище открыто, файлы в нём может прочитать "
+        "любая ваша программа. Оно закроется само, когда вы отойдёте от компьютера.\nОригиналы останутся на месте. "
+        "Удаляйте их, когда проверите, что файл из хранилища открывается.\nДелайте копию папки хранилища на другом "
         "диске. Она зашифрована, и прочитать её не смогут.",
         "Remember the password: no one can bring the files back without it.\nWhile the vault is open, any program of "
         "yours can read the files in it. It closes by itself when you step away.\nThe originals stay in place. "

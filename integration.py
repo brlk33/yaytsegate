@@ -47,7 +47,7 @@ def ps(code, stage=None, timeout=53):
                                 capture_output=True, encoding="utf-8", errors="replace", timeout=timeout,
                                 creationflags=subprocess.CREATE_NO_WINDOW)
     except subprocess.TimeoutExpired as error:
-        raise OSError(f"{stage}\n" + tr(f"Windows не ответила за {timeout} секунд. Попробуй ещё раз.", f"Windows didn't answer within "
+        raise OSError(f"{stage}\n" + tr(f"Windows не ответила за {timeout} секунд. Попробуйте ещё раз.", f"Windows didn't answer within "
                                                                                      f"{timeout} seconds. Try again.")) from error
     except OSError as error:
         message = tr("Не удалось запустить PowerShell.", "Could not start PowerShell.")
@@ -66,7 +66,7 @@ def error_detail(result):
         except ValueError:
             continue
         if note.get("native") == 1223:
-            return tr("Ты не дал разрешение Windows (1223).", "You didn't give Windows permission (1223).")
+            return tr("Вы не дали разрешение Windows (1223).", "You didn't give Windows permission (1223).")
         suffix = " · ".join(str(note[key]) for key in ("hresult", "id") if note.get(key))
         return f"{note['message']}\n{suffix}".strip()
     lines = [line.strip() for line in result.stderr.splitlines() if line.strip()
@@ -177,20 +177,20 @@ def ours(task_exe, exe):
 def prepare_global(exe):
     exe = exe.resolve()
     if exe.name.casefold() != product.EXECUTABLE.casefold() or not exe.is_file():
-        raise ValueError(tr("Файл программы не нашёлся. Переустанови Яйцегейт.", "The program's file wasn't found. Reinstall "
+        raise ValueError(tr("Файл программы не нашёлся. Переустановите Яйцегейт.", "The program's file wasn't found. Reinstall "
                                                                      "Yaytsegate."))
     current = state()
     registered = inspect_task()
     if unfinished(current):
-        raise RuntimeError(tr("Настройка уже идёт. Подожди минуту и попробуй снова.",
+        raise RuntimeError(tr("Настройка уже идёт. Подождите минуту и попробуйте снова.",
                               "Setup is already running. Wait a minute and try again."))
     if current and not current.get("ready"):
         current = None   # cut off earlier: start over, the task below is checked on its own
     if registered and (registered["count"] != 1 or registered["args"] != "--background" or
                        not (ours(registered["exe"], exe) or current and
                             Path(registered["exe"]).resolve() == Path(current["exe"]).resolve())):
-        raise RuntimeError(tr("В Планировщике Windows уже есть чужая задача с таким же именем. Переименуй её и "
-                              "попробуй снова.",
+        raise RuntimeError(tr("В Планировщике Windows уже есть чужая задача с таким же именем. Переименуйте её и "
+                              "попробуйте снова.",
                               "Task Scheduler already has someone else's task with this name. Rename it and try "
                               "again."))
     if current and registered and registered["running"] and Path(current["exe"]).resolve() == exe:
@@ -269,7 +269,7 @@ def connection_report():
         lines.append(str(error))
     strict = details.get("strict") or {}
     if strict_gate.enabled():
-        lines.append(tr("Усиленная защита · порт ", "Enhanced protection · port ") + str(strict.get("port", "—")))
+        lines.append(tr("Kill switch для сайтов · порт ", "The kill switch for sites · port ") + str(strict.get("port", "—")))
         if strict.get("last_block"):
             lines.append(tr("Последняя блокировка · ", "Last block · ") + strict["last_block"])
     lines.append(tr("Автопереключение · ", "Auto-switching · ") +

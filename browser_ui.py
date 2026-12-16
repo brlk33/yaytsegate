@@ -1,17 +1,17 @@
-"""The three browsers in the window: a card per job, install on any drive, fine-tuning of the private one."""
-from PySide6.QtCore import QFileInfo, QSize, Qt, Signal
-from PySide6.QtGui import QCursor, QIcon
-from PySide6.QtWidgets import (QBoxLayout, QFileDialog, QFileIconProvider, QFrame, QHBoxLayout, QLabel, QPushButton, QToolTip,
-                               QVBoxLayout, QWidget)
+"""Browsers in the window: one card per job, a choice of browsers for it, fine-tuning of the private one."""
+import os
 
-from pathlib import Path
+from PySide6.QtCore import QFileInfo, QSize, Qt, Signal
+from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import (QBoxLayout, QFileIconProvider, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout,
+                               QWidget)
 
 import browser_roles
 import privacy_guard
 import product
-from i18n import language, tr
-from interface import C, Select, Switch, icon, px, tile
-from widgets import alert, label, run_task, set_row, show_dialog, wrapped
+from i18n import tr
+from interface import C, Switch, icon, px, tile
+from widgets import Grouped, alert, label, run_task, set_row, show_dialog, wrapped
 
 TIER_ICONS = {"daily": "globe", "private": "lock", "stealth": "eye"}
 
@@ -25,179 +25,226 @@ def best_drive(found_drives):
     if not found_drives:
         return None
     system = next((item for item in found_drives if item[0].upper().startswith(
-        (__import__("os").environ.get("SystemDrive", "C:")).upper())), None)
+        (os.environ.get("SystemDrive", "C:")).upper())), None)
     if system and system[1] >= 3:
         return system[0]
     return max(found_drives, key=lambda item: item[1])[0]
 
 
-class Shrinkable(QWidget):
-    """Asks for its full width but lets the row get narrower, so the row can decide to stack instead."""
-    def minimumSizeHint(self):
-        return QSize(0, super().minimumSizeHint().height())
+def place_browser(name):
+    """Install a browser from its developer (winget), on the drive with room. Slow: call off the interface thread."""
+    offer = browser_roles.offer(name)
+    if offer is None:
+        raise OSError(tr(f"{name} не установлен.", f"{name} isn't installed."))
+    folder = browser_roles.folder_for(name, best_drive(browser_roles.drives())) if offer.any_folder else None
+    browser_roles.install(offer, folder)
+    return browser_roles.installed(fresh=True)
 
+
+def badge(exe, symbol, size=36):
+    mark = QLabel()
+    mark.setFixedSize(px(size), px(size))
+    mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    mark.setPixmap(tile(QFileIconProvider().icon(QFileInfo(exe)), px(size)) if exe else
+                   icon(symbol).pixmap(px(22), px(22)))
+    mark.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+    return mark
+
+
+# ------------------------------------------------------------------ the choice
+
+class Option(QFrame):
+    """One browser in the list: a round tick, the name with what is said about it, the reason under it."""
+    picked = Signal(str)
+
+    def __init__(self, name, exe, recommended, reason):
+        super().__init__(objectName="setRow")
+        from ui.setup_sheet import Tick
+        self.name = name
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        line = QHBoxLayout(self)
+        line.setContentsMargins(0, px(14), 0, px(14))
+        line.setSpacing(px(14))
+        self.tick = Tick()
+        self.tick.setAccessibleName(name or tr("Не выбирать", "None"))
+        self.tick.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        line.addWidget(self.tick, 0, Qt.AlignmentFlag.AlignVCenter)
+        line.addWidget(badge(exe, "globe" if name else "dot", 28), 0, Qt.AlignmentFlag.AlignVCenter)
+        words = QVBoxLayout()
+        words.setSpacing(px(4))
+        words.addWidget(label(name or tr("Не выбирать", "None"), "setLabel"))
+        if reason:
+            words.addWidget(wrapped(reason, "desc"))
+        line.addLayout(words, 1)
+        note = tr("Советуем", "Recommended") if recommended else tr("Установлен", "Installed") if exe else ""
+        if note:
+            mark = label(note, "desc")
+            if recommended:
+                mark.setStyleSheet(f"color: {C['green']};")
+            line.addWidget(mark, 0, Qt.AlignmentFlag.AlignVCenter)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+            self.picked.emit(self.name)
+
+
+class RolePicker(Grouped):
+    """The browsers that fit one job; exactly one is ticked."""
+
+    def __init__(self, tier, found, chosen=None, optional=False):
+        super().__init__()
+        self.tier = tier
+        self.rows = {}
+        names = dict(found)
+        for name, recommended, reason in browser_roles.choices(tier, [item for item, _exe in found]):
+            self.add_row(Option(name, names.get(name), recommended, reason))
+        if optional:
+            self.add_row(Option("", None, False, tr("Выбрать можно потом, в разделе «Браузеры».",
+                                                    "You can choose later, in “Browsers”.")))
+        start = chosen if chosen in self.rows else "" if optional else next(iter(self.rows), "")
+        self.value = None
+        self.choose(start, settle=True)
+
+    def add_row(self, row):
+        row.picked.connect(self.choose)
+        self.rows[row.name] = row
+        self.add(row)
+
+    def choose(self, name, settle=False):
+        self.value = name
+        for key, row in self.rows.items():
+            row.tick.settle(key == name) if settle else row.tick.setChecked(key == name)
+
+
+def pick_dialog(window, tiers, found, start=None):
+    """Ask which browsers to use. {tier: name} or None for «Отмена»."""
+    data = privacy_guard.settings()
+    holder = QWidget()
+    column = QVBoxLayout(holder)
+    column.setContentsMargins(0, 0, 0, 0)
+    column.setSpacing(px(10))
+    pickers = {}
+    for key in tiers:
+        if len(tiers) > 1:
+            column.addWidget(label(browser_roles.tier_text(key)[0], "section"))
+        current = (start or {}).get(key) or data.get(f"{key}_browser") or \
+            (browser_roles.tier(key).browser if key != "stealth" else "")
+        pickers[key] = RolePicker(key, found, current, optional=key == "stealth")
+        column.addWidget(pickers[key])
+    single = tiers[0] if len(tiers) == 1 else None
+    title = browser_roles.tier_text(single)[0] if single else tr("Выберите браузеры", "Choose your browsers")
+    text = browser_roles.tier_text(single)[1] + "." if single else tr(
+        "Один для почты и соцсетей, второй для того, что не хочется связывать с собой. Так сайтам сложнее понять, "
+        "что это вы.",
+        "One for mail and social networks, another for what you'd rather not tie to yourself. Sites find it harder to "
+        "tell it's you.")
+    answer = show_dialog(window, tr("Браузеры", "Browsers"), title, text + " " + tr(
+        "Если браузера нет, Яйцегейт скачает его у разработчика.",
+        "If a browser is missing, Yaytsegate downloads it from its developer."), extra=holder,
+        actions=(("cancel", tr("Отмена", "Cancel")), ("yes", tr("Выбрать", "Choose"))), default="yes")
+    return {key: picker.value for key, picker in pickers.items()} if answer == "yes" else None
+
+
+# ------------------------------------------------------------------ the cards
 
 class TierCard(QFrame):
     changed = Signal()
 
     def __init__(self, owner, tier, found):
         super().__init__(objectName="card")
-        self.owner = owner
-        self.tier = tier
-        row = QHBoxLayout(self)
-        row.setContentsMargins(px(14), px(12), px(12), px(12))
-        row.setSpacing(px(12))
-        badge = QLabel()
-        badge.setFixedSize(px(34), px(34))
-        badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        badge.setPixmap(icon(TIER_ICONS[tier.key]).pixmap(px(22), px(22)))
-        row.addWidget(badge, 0, Qt.AlignmentFlag.AlignTop)
-        text = QVBoxLayout()
-        text.setSpacing(2)
-        title, line = browser_roles.tier_text(tier.key)
-        text.addWidget(label(title, "setLabel"))
-        self.note = wrapped(line, "desc")
-        text.addWidget(self.note)
-        self.done_list = QVBoxLayout()
-        self.done_list.setContentsMargins(0, px(6), 0, 0)
-        self.done_list.setSpacing(px(3))
-        text.addLayout(self.done_list)
-        text.addStretch()
-        self.body = QBoxLayout(QBoxLayout.Direction.LeftToRight)
-        self.body.setSpacing(px(10))
-        self.body.addLayout(text, 1)
-        self.holder = Shrinkable()
-        self.controls = QVBoxLayout(self.holder)
-        self.controls.setContentsMargins(0, 0, 0, 0)
-        self.controls.setSpacing(px(6))
-        self.body.addWidget(self.holder)
-        row.addLayout(self.body, 1)
-        self.stacked = False
+        self.owner, self.tier, self.found = owner, tier, found
+        self.busy = ""
+        self.row = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
+        self.row.setContentsMargins(px(20), px(18), px(20), px(18))
+        self.row.setSpacing(px(16))
         self.fill(found)
 
+    def fill(self, found):
+        self.found = found
+        while self.row.count():
+            item = self.row.takeAt(0)
+            if item.widget():
+                item.widget().hide()
+                item.widget().deleteLater()
+        names = dict(found)
+        chosen = privacy_guard.settings().get(f"{self.tier.key}_browser") or ""
+        exe = names.get(chosen)
+        title, line = browser_roles.tier_text(self.tier.key)
+        left = QWidget()
+        head = QHBoxLayout(left)
+        head.setContentsMargins(0, 0, 0, 0)
+        head.setSpacing(px(14))
+        head.addWidget(badge(exe, TIER_ICONS[self.tier.key]), 0, Qt.AlignmentFlag.AlignTop)
+        words = QVBoxLayout()
+        words.setSpacing(px(4))
+        words.addWidget(label(title, "setLabel"))
+        words.addWidget(wrapped(self.busy or (f"{chosen}. {line}" if exe else line), "desc"))
+        if exe and not self.busy:
+            from ui.home import CheckList
+            steps = browser_roles.configured(self.tier.key, chosen, exe)
+            if steps:
+                words.addWidget(CheckList(steps))
+        words.addStretch()
+        head.addLayout(words, 1)
+        self.row.addWidget(left, 1)
+        right = QWidget()
+        buttons = QHBoxLayout(right)
+        buttons.setContentsMargins(0, 0, 0, 0)
+        buttons.setSpacing(px(8))
+        if exe and self.tier.key == "private" and browser_roles.policy_name(chosen):
+            tune = QPushButton(tr("Настроить", "Set up"), objectName="quiet")
+            tune.clicked.connect(lambda: (options_dialog(self.owner), self.fill(self.found)))
+            buttons.addWidget(tune)
+        change = QPushButton(tr("Сменить", "Change") if exe else tr("Выбрать", "Choose"))
+        change.clicked.connect(self.choose)
+        change.setEnabled(not self.busy)
+        buttons.addWidget(change)
+        for button in right.findChildren(QPushButton):
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.right = right
+        self.row.addWidget(right, 0, Qt.AlignmentFlag.AlignVCenter)
+
+    def minimumSizeHint(self):
+        return QSize(0, super().minimumSizeHint().height())
+
     def resizeEvent(self, event):
-        """Buttons move under the text when the row is too narrow for both (small window, large fonts)."""
-        needed = px(34) + px(36) + px(200) + self.holder.sizeHint().width()
-        stacked = event.size().width() < needed
-        direction = QBoxLayout.Direction.TopToBottom if stacked else QBoxLayout.Direction.LeftToRight
-        self.stacked = stacked
-        if self.body.direction() != direction:
-            self.body.setDirection(direction)
-            for index in range(self.controls.count()):
-                self.controls.setAlignment(self.controls.itemAt(index).widget() or self.controls.itemAt(index).layout(),
-                                           Qt.AlignmentFlag.AlignLeft if stacked else Qt.AlignmentFlag.AlignRight)
+        """Buttons move under the text when the row is too narrow for both."""
+        narrow = event.size().width() < px(300) + self.right.sizeHint().width()
+        direction = QBoxLayout.Direction.TopToBottom if narrow else QBoxLayout.Direction.LeftToRight
+        if self.row.direction() != direction:
+            self.row.setDirection(direction)
+            self.row.setAlignment(self.right, Qt.AlignmentFlag.AlignLeft if narrow else Qt.AlignmentFlag.AlignVCenter)
         super().resizeEvent(event)
 
-    def clear(self):
-        while self.controls.count():
-            item = self.controls.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
-            elif item.layout():
-                while item.layout().count():
-                    child = item.layout().takeAt(0)
-                    if child.widget():
-                        child.widget().deleteLater()
-
-    def fill(self, found):
-        self.clear()
-        self.found = found
-        chosen = privacy_guard.settings().get(f"{self.tier.key}_browser") or ""
-        names = {name: exe for name, exe in found}
-        self.show_done(chosen, names.get(chosen))
-        usable = [name for name in self.tier.alternatives if name in names]
-        if usable:
-            picker = Select()
-            picker.addItem(tr("Не выбран", "Not chosen"), "")
-            for name in usable:
-                good, reason = browser_roles.advice(self.tier.key, name)
-                picker.addItem(browser_icon(names[name]), name, name)
-                picker.setItemData(picker.count() - 1, reason, Qt.ItemDataRole.ToolTipRole)
-                if good and name == self.tier.browser:
-                    picker.setItemNote(picker.count() - 1, tr("рекомендуем", "recommended"))
-            picker.setCurrentIndex(max(0, picker.findData(chosen if chosen in names else "")))
-            picker.activated.connect(lambda _index, picker=picker: self.assign(picker.currentData()))
-            self.controls.addWidget(picker, 0, Qt.AlignmentFlag.AlignLeft if self.stacked else Qt.AlignmentFlag.AlignRight)
-            if self.tier.key == "private" and chosen and browser_roles.policy_name(chosen):
-                tune = QPushButton(tr("Настроить", "Set up"), objectName="quiet")
-                tune.setCursor(Qt.CursorShape.PointingHandCursor)
-                tune.clicked.connect(lambda: options_dialog(self.owner))
-                self.controls.addWidget(tune, 0, Qt.AlignmentFlag.AlignLeft if self.stacked else Qt.AlignmentFlag.AlignRight)
-        suggested = browser_roles.offer(self.tier.browser)
-        if suggested and self.tier.browser not in names:
-            line = QHBoxLayout()
-            line.setSpacing(px(6))
-            drive_pick = None
-            if suggested.any_folder:
-                best = best_drive(browser_roles.drives())
-                start = browser_roles.folder_for(suggested.name, best) or ""
-                drive_pick = QPushButton(icon("download"), self.short(start) if start else
-                                         tr("Папка по умолчанию", "Default folder"), objectName="quiet")
-                drive_pick.setProperty("folder", start)
-                drive_pick.setToolTip(tr("Куда установить. Нажми, чтобы выбрать папку", "Where to install. Click to pick a folder"))
-                drive_pick.clicked.connect(lambda: self.pick_folder(drive_pick, suggested.name))
-                line.addWidget(drive_pick)
-            button = QPushButton(tr(f"Установить {suggested.name}", f"Install {suggested.name}"), objectName="primary")
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.setToolTip(suggested.ru if language() == "ru" else suggested.en)
-            button.clicked.connect(lambda: self.install(suggested, button, drive_pick))
-            line.addWidget(button)
-            self.controls.addLayout(line)
-        if not usable and not suggested:
-            self.controls.addWidget(label(tr("Нет подходящего", "None available"), "desc"))
-
-    def show_done(self, name, exe):
-        """What is set up for the chosen browser: one quiet line on the card, the list under it on a click."""
-        while self.done_list.count():
-            item = self.done_list.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
-        if not name or not exe:
+    def choose(self):
+        answer = pick_dialog(self.owner, (self.tier.key,), self.found)
+        if answer is None:
             return
-        from ui.home import CheckList
-        steps = browser_roles.configured(self.tier.key, name, exe)
-        if steps:
-            self.done_list.addWidget(CheckList(steps))
+        name = answer[self.tier.key]
+        if not name or name in dict(self.found):
+            self.assign(name)
+            return
+        self.busy = tr(f"Скачиваем и ставим {name}. Это займёт пару минут.",
+                       f"Downloading and installing {name}. It takes a couple of minutes.")
+        self.fill(self.found)
 
-    @staticmethod
-    def short(path):
-        return path if len(path) <= 28 else path[:3] + "…" + path[-22:]
-
-    def pick_folder(self, button, name):
-        folder = QFileDialog.getExistingDirectory(self.owner, tr("Куда установить", "Install to"),
-                                                  button.property("folder") or str(Path.home()))
-        if folder:
-            folder = str(Path(folder) / name) if Path(folder).name != name else str(Path(folder))
-            button.setProperty("folder", folder)
-            button.setText(self.short(folder))
+        def finished(found, error):
+            self.busy = ""
+            if error:
+                self.fill(self.found)
+                alert(self.owner, name, str(error))
+                return
+            self.found = found
+            self.assign(name)
+        run_task(self.owner, lambda: place_browser(name), finished)
 
     def assign(self, name):
-        exe = dict(self.found).get(name) if name else None
         try:
-            browser_roles.assign(self.tier.key, name or "", exe)
+            browser_roles.assign(self.tier.key, name or "", dict(self.found).get(name))
         except OSError as error:
             alert(self.owner, product.NAME, str(error))
         self.fill(self.found)
         self.changed.emit()
-
-    def install(self, suggested, button, drive_pick):
-        button.setEnabled(False)
-        button.setText(tr("Устанавливаю…", "Installing…"))
-        location = (drive_pick.property("folder") or None) if drive_pick else None
-
-        def finished(found, error):
-            if error:
-                button.setEnabled(True)
-                button.setText(tr(f"Установить {suggested.name}", f"Install {suggested.name}"))
-                alert(self.owner, suggested.name, str(error))
-                return
-            exe = dict(found).get(suggested.name)
-            if exe:
-                browser_roles.assign(self.tier.key, suggested.name, exe)
-            self.fill(found)
-            self.changed.emit()
-        run_task(self.owner, lambda: (browser_roles.install(suggested, location), browser_roles.installed(fresh=True))[1],
-                 finished)
 
 
 class TierPanel(QWidget):
@@ -207,7 +254,7 @@ class TierPanel(QWidget):
         super().__init__()
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(px(8))
+        column.setSpacing(px(12))
         found = browser_roles.installed() if found is None else found
         self.cards = []
         for tier in browser_roles.TIERS:
@@ -224,18 +271,36 @@ class TierPanel(QWidget):
 
 
 def tiers_dialog(window):
-    holder = QWidget()
-    column = QVBoxLayout(holder)
-    column.setContentsMargins(0, 0, 0, 0)
-    panel = TierPanel(window)
-    panel.changed.connect(lambda: getattr(window, "refresh_browsers", lambda: None)())
-    column.addWidget(panel)
-    show_dialog(window, tr("Браузеры", "Browsers"), tr("Три браузера — три задачи", "Three browsers, three jobs"),
-                tr("Личное в одном, приватное в другом: так сайтам сложнее связать их между собой. Яйцегейт скачает "
-                   "браузер у разработчика и настроит.",
-                   "Personal things in one, private in another: sites find it harder to link them. Yaytsegate "
-                   "downloads the browser from its developer and sets it up."),
-                extra=holder)
+    """The choice of every browser at once, with the installation going on in the background."""
+    found = browser_roles.installed()
+    answer = pick_dialog(window, ("daily", "private", "stealth"), found)
+    if answer is not None:
+        from ui.soft import Island
+        wait = Island(window)
+        wait.wait(tr("Настраиваем браузеры…", "Setting up the browsers…"))
+
+        def done(_result, error):
+            wait.leave()
+            if error:
+                alert(window, tr("Браузеры", "Browsers"), str(error))
+            getattr(window, "refresh_browsers", lambda: None)()
+        run_task(window, lambda: place_all(answer), done)
+
+
+def place_all(answer, say=lambda text: None):
+    """Install what is missing and give every browser its job. Slow; raises OSError with what didn't work."""
+    failed = []
+    for key, name in answer.items():
+        found = dict(browser_roles.installed())
+        try:
+            if name and name not in found:
+                say(tr(f"Ставим {name}", f"Installing {name}"))
+                found = dict(place_browser(name))
+            browser_roles.assign(key, name, found.get(name))
+        except OSError as error:
+            failed.append(str(error))
+    if failed:
+        raise OSError("\n".join(failed))
 
 
 def options_dialog(window):
@@ -243,24 +308,28 @@ def options_dialog(window):
     name = data["private_browser"]
     if not name or not browser_roles.policy_name(name):
         alert(window, tr("Приватный браузер", "Private browser"),
-              tr(f"{name} приватный сам по себе." if name else "Сначала выбери приватный браузер.",
+              tr(f"{name} приватный сам по себе." if name else "Сначала выберите приватный браузер.",
                  f"{name} is private by design." if name else "Pick a private browser first."))
         return
     chosen = browser_roles.DEFAULT_OPTIONS | (data["private_options"] or {})
-    holder = QWidget()
-    column = QVBoxLayout(holder)
-    column.setContentsMargins(0, 0, 0, 0)
-    column.setSpacing(0)
+    holder = Grouped()
     switches = {}
+    fresh = None
+    if name == "Brave":
+        fresh = Switch()
+        fresh.setChecked(bool(data.get("brave_new_tab")))
+        holder.add(set_row(tr("Закрывать все вкладки", "Close every tab"),
+                           tr("Закроете Brave — закроются и вкладки. Откроется он с одной новой.",
+                              "Close Brave and its tabs close too. It opens with one new tab."), fresh))
     for key, title, description in browser_roles.options():
         if not browser_roles.supports(name, key):
             continue
         switch = Switch()
         switch.setChecked(bool(chosen.get(key)))
         switches[key] = switch
-        column.addWidget(set_row(title, description, switch))
-    choice = show_dialog(window, name, tr("Приватный браузер", "Private browser"),
-                         tr("Закрой браузер и открой снова, тогда настройки заработают.",
+        holder.add(set_row(title, description, switch))
+    choice = show_dialog(window, name, tr(f"Как настроить {name}", f"How to set up {name}"),
+                         tr("Закройте браузер и откройте снова, тогда настройки заработают.",
                             "Close the browser and open it again for the settings to work."), extra=holder,
                          actions=(("cancel", tr("Отмена", "Cancel")), ("yes", tr("Сохранить", "Save"))),
                          default="yes")
@@ -268,6 +337,12 @@ def options_dialog(window):
         return
     options = dict(chosen) | {key: switch.isChecked() for key, switch in switches.items()}
     try:
-        privacy_guard.set_roles(private_options=options)
-    except OSError as error:
+        if fresh is not None and fresh.isChecked() != bool(data.get("brave_new_tab")):
+            import brave_start
+            privacy_guard.update(brave_new_tab=fresh.isChecked())
+            if fresh.isChecked():      # an open Brave is left alone: the background finishes once it is closed
+                run_task(window, brave_start.apply, lambda _ready, _error: None)
+        if options != chosen:
+            privacy_guard.set_roles(private_options=options)
+    except (OSError, ValueError) as error:
         alert(window, name, str(error))

@@ -239,7 +239,7 @@ def open_url(url, expected=None):
             url = privacy_guard.clean_link(url)
         rule = rule_for(url, rules)
         if expected is not None and expected != rule:
-            raise OSError(tr("Проверь этот сайт в списке.", "Check this site on the list."))
+            raise OSError(tr("Проверьте этот сайт в списке.", "Check this site on the list."))
         host = (urlsplit(url).hostname or "").casefold()
         # The gateway uses the first match. Never launch a more specific VPN link into a direct exception.
         if rule:
@@ -247,7 +247,7 @@ def open_url(url, expected=None):
             first = next((r for r in rules if r.kind == "site" and
                           strict_gate.matches(host, strict_gate.site_domains(r))), None)
             if first and first != rule and not routing_rules.same_route(first, rule):
-                raise OSError(tr("Для сайта есть две записи с разным подключением. Оставь одну.", "The site has two records with "
+                raise OSError(tr("Для сайта есть две записи с разным подключением. Оставьте одну.", "The site has two records with "
                                                                                       "different connections. Keep "
                                                                                       "one."))
     except (ValueError, KeyError, TypeError) as error:
@@ -264,7 +264,7 @@ def open_url(url, expected=None):
     else:
         browser = browser_for(url, rules) or fallback()
     if not browser or not Path(browser).is_file() or ours(browser):
-        raise OSError(tr("Браузера, выбранного для сайта, нет на компьютере. Выбери другой в карточке.", "The browser chosen for the site "
+        raise OSError(tr("Браузера, выбранного для сайта, нет на компьютере. Выберите другой в карточке.", "The browser chosen for the site "
                                                                                   "isn't on the computer. Choose "
                                                                                   "another in the card."))
     if rule:

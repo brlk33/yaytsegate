@@ -8,15 +8,18 @@ import os
 from pathlib import Path
 import re
 import threading
+import time
 from urllib.parse import urljoin, urlsplit
-from urllib.request import Request, build_opener
+from urllib.request import ProxyHandler, Request, build_opener
 
 from gate import ENV
 
 ICONS = ENV / "site-icons"
 AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 LIMIT = 768 * 1024
-FAILED = set()
+FAILED = {}             # host: when its logo was not found; asked again after RETRY
+RETRY = 600
+NO_VPN = "no VPN now"
 LOCK = threading.Lock()
 # Sites whose desktop app has a different name; an empty value means "no desktop app to look for".
 ALIASES = {
@@ -93,7 +96,7 @@ def cached(url):
 class Page(HTMLParser):
     def __init__(self):
         super().__init__()
-        self.icons, self.title, self.site_name, self.in_title = [], "", "", False
+        self.icons, self.title, self.site_name, self.in_title, self.manifest = [], "", "", False, ""
 
     def handle_starttag(self, tag, attrs):
         values = {key.casefold(): value or "" for key, value in attrs}
@@ -103,11 +106,16 @@ class Page(HTMLParser):
             kind = (values.get("property") or values.get("name") or "").casefold()
             if kind in ("og:site_name", "application-name") and not self.site_name:
                 self.site_name = values.get("content", "").strip()
+            elif kind == "msapplication-tileimage" and values.get("content"):
+                self.icons.append((900, values["content"]))
         elif tag == "link":
             rel = values.get("rel", "").casefold().split()
-            if ("icon" in rel or "apple-touch-icon" in rel) and values.get("href"):
+            touch = "apple-touch-icon" in rel or "apple-touch-icon-precomposed" in rel
+            if "manifest" in rel and values.get("href"):
+                self.manifest = values["href"]
+            elif ("icon" in rel or touch) and values.get("href"):
                 sizes = [int(n) for n in re.findall(r"(\d+)x\d+", values.get("sizes", ""))]
-                score = (2 if "apple-touch-icon" in rel else 1) * 1000 + max(sizes or [32])
+                score = (2 if touch else 1) * 1000 + max(sizes or [32])
                 self.icons.append((score, values["href"]))
 
     def handle_endtag(self, tag):
@@ -119,18 +127,62 @@ class Page(HTMLParser):
             self.title += data
 
 
-def download(url, timeout=4):
-    opener = build_opener()  # system proxy, like the browser
-    request = Request(url, headers={"User-Agent": AGENT, "Accept": "*/*"})
-    with opener.open(request, timeout=timeout) as response:
-        return response.read(LIMIT), response.geturl()
+class Way:
+    """How the pages and logos are asked for. A site from the list that must open through the VPN is asked only
+    through it: a logo must not tell the provider its name."""
+
+    def __init__(self, only_vpn=False):
+        self.only_vpn, self.openers = only_vpn, None
+
+    def _find(self):
+        import firewall
+        import updates
+        port = updates.vpn_port()
+        proxy = [build_opener(ProxyHandler({"http": f"http://127.0.0.1:{port}", "https": f"http://127.0.0.1:{port}"}))
+                 ] if port else []
+        if self.only_vpn:
+            return proxy or ([build_opener()] if firewall.tun_up() else [])
+        return [build_opener(), *proxy]          # the system proxy, like the browser; then the VPN itself
+
+    def get(self, url, timeout=6):
+        if self.openers is None:
+            self.openers = self._find()
+        error = OSError(NO_VPN)
+        for opener in list(self.openers):
+            try:
+                request = Request(url, headers={"User-Agent": AGENT, "Accept": "*/*"})
+                with opener.open(request, timeout=timeout) as response:
+                    return response.read(LIMIT), response.geturl()
+            except (OSError, ValueError) as caught:
+                error = caught
+                if getattr(caught, "code", None) in (404, 410):      # an honest answer: another way gives the same
+                    break
+        raise error
 
 
-def page(url):
+def download(url, timeout=6, way=None):
+    return (way or Way()).get(url, timeout)
+
+
+def manifest_icons(address, way):
+    """Icons of an installable site, the biggest first."""
+    import json
+    try:
+        body, final = download(address, way=way)
+        icons = json.loads(body.decode("utf-8-sig", "ignore")).get("icons") or []
+        rows = [(max([int(n) for n in re.findall(r"(\d+)x", str(item.get("sizes", "")))] or [32]), item["src"])
+                for item in icons if isinstance(item, dict) and item.get("src")]
+    except (OSError, ValueError, AttributeError, TypeError):
+        return []
+    return [urljoin(final, src) for _size, src in sorted(rows, reverse=True)[:2]]
+
+
+def page(url, way=None):
     """Title, site name and icon links of a page, or None."""
     address = url if "://" in url else "https://" + url
+    way = way or Way()
     try:
-        body, final = download(address)
+        body, final = download(address, way=way)
     except (OSError, ValueError):
         return None
     parser = Page()
@@ -139,27 +191,76 @@ def page(url):
     except (AssertionError, ValueError):
         pass
     head = re.split(r"\s[—–\-|·:]\s", " ".join(parser.title.split()))[0].strip()
-    return {"title": head, "name": parser.site_name, "final": final,
-            "icons": [urljoin(final, href) for _score, href in sorted(parser.icons, reverse=True)[:3]]}
+    icons = [urljoin(final, href) for _score, href in sorted(parser.icons, reverse=True)[:5]]
+    if parser.manifest:
+        icons += manifest_icons(urljoin(final, parser.manifest), way)
+    return {"title": head, "name": parser.site_name, "final": final, "icons": icons}
+
+
+def picture(data):
+    """The image in `data`, the largest one of an .ico, a drawing (SVG) at 128 px; None when it is not a picture."""
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+    from PySide6.QtGui import QImage, QImageReader
+    head = data[:600].lstrip().lower()
+    if head.startswith((b"<svg", b"<?xml", b"<!--")) and b"<svg" in data[:4000].lower():
+        return drawing(data)
+    store = QByteArray(data)
+    buffer = QBuffer(store)
+    buffer.open(QIODevice.OpenModeFlag.ReadOnly)
+    reader = QImageReader(buffer)
+    best = QImage()
+    for index in range(max(1, min(reader.imageCount(), 24))):
+        if index and not reader.jumpToImage(index):
+            break
+        image = reader.read()
+        if not image.isNull() and image.width() > best.width():
+            best = image
+    return None if best.isNull() else best
+
+
+def drawing(data):
+    from PySide6.QtCore import QByteArray, QRectF, Qt
+    from PySide6.QtGui import QImage, QPainter
+    try:
+        from PySide6.QtSvg import QSvgRenderer
+    except ImportError:
+        return None
+    renderer = QSvgRenderer(QByteArray(data))
+    if not renderer.isValid():
+        return None
+    image = QImage(128, 128, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    size = renderer.defaultSize()
+    size.scale(128, 128, Qt.AspectRatioMode.KeepAspectRatio)
+    painter = QPainter(image)
+    renderer.render(painter, QRectF((128 - size.width()) / 2, (128 - size.height()) / 2, size.width(), size.height()))
+    painter.end()
+    return image
+
+
+def empty(image):
+    """A fully transparent or one-colour picture is no logo."""
+    small = image.scaled(8, 8)
+    return len({small.pixel(x, y) for x in range(8) for y in range(8)}) == 1
 
 
 def save_icon(host, data):
     from PySide6.QtCore import Qt
-    from PySide6.QtGui import QImage
 
-    image = QImage.fromData(data)
-    if image.isNull() or image.width() < 16:
+    image = picture(data)
+    if image is None or image.width() < 16 or empty(image):
         return None
-    image = image.scaled(64, 64, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    image = image.scaled(128, 128, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation) \
+        if image.width() > 128 or image.height() > 128 else image
     ICONS.mkdir(parents=True, exist_ok=True)
     path = icon_path(host)
     return path if image.save(str(path), "PNG") else None
 
 
-def try_icons(host, addresses):
+def try_icons(host, addresses, way=None):
     for address in addresses:
         try:
-            data, _ = download(address, timeout=3)
+            data, _ = download(address, way=way)
         except (OSError, ValueError):
             continue
         path = save_icon(host, data)
@@ -168,31 +269,53 @@ def try_icons(host, addresses):
     return None
 
 
-def quick_icon(url):
+def main_host(host):
+    """example.com for app.eu.example.com (example.co.uk for www.example.co.uk): where the logo usually is."""
+    parts = host.split(".")
+    keep = 3 if len(parts) >= 3 and parts[-2] in ("co", "com", "org", "net", "gov", "ac") and len(parts[-1]) == 2 else 2
+    return ".".join(parts[-keep:])
+
+
+def services(host):
+    return [f"https://www.google.com/s2/favicons?domain={host}&sz=128", f"https://icons.duckduckgo.com/ip3/{host}.ico"]
+
+
+def quick_icon(url, way=None):
     """The fastest way to a logo: the cache, then an icon service."""
     host = host_of(url)
     if not host or "." not in host:
         return None
-    return cached(url) or try_icons(host, [f"https://www.google.com/s2/favicons?domain={host}&sz=64",
-                                           f"https://icons.duckduckgo.com/ip3/{host}.ico"])
+    return cached(url) or try_icons(host, services(host), way)
 
 
-def fetch(url, details=None):
+def fetch(url, details=None, only_vpn=False):
     """Return the cached logo for a site, downloading it first if needed; None when there is none."""
     host = host_of(url)
     if not host:
         return None
-    path = quick_icon(url)
+    if cached(url):
+        return cached(url)
+    with LOCK:
+        if time.monotonic() - FAILED.get(host, -RETRY) < RETRY:
+            return None
+    way = Way(only_vpn)
+    if only_vpn:
+        way.openers = way._find()
+        if not way.openers:
+            return None             # no VPN now: nothing was asked, the next try may come at any moment
+    path = quick_icon(url, way)
     if path:
         return path
-    with LOCK:
-        if host in FAILED:
-            return None
-    details = details if details is not None else page(url)
-    path = try_icons(host, [*(details or {}).get("icons", []), f"https://{host}/favicon.ico"])
+    details = details if details is not None else page(url, way)
+    root = main_host(host)
+    path = try_icons(host, [*(details or {}).get("icons", []), f"https://{host}/favicon.ico",
+                            f"https://{host}/apple-touch-icon.png"], way)
+    if path is None and root != host and "." in root:
+        path = try_icons(host, [*services(root), *((page(root, way) or {}).get("icons", [])),
+                                f"https://{root}/favicon.ico"], way)
     if path is None:
         with LOCK:
-            FAILED.add(host)
+            FAILED[host] = time.monotonic()
     return path
 
 
@@ -359,7 +482,6 @@ def usable(path):
 
 def installed_programs(max_age=600):
     """Programs from the Start menu and the installed list: [(name, exe path)], sorted by name."""
-    import time
     with LOCK:
         if PROGRAMS["items"] and time.monotonic() - PROGRAMS["time"] < max_age:
             return list(PROGRAMS["items"])

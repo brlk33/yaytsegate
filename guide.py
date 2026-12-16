@@ -8,6 +8,8 @@ from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
+
+from ui.clock import Motion
 from PySide6.QtWidgets import (QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QPlainTextEdit,
                                QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
@@ -90,8 +92,8 @@ class Guide(Dialog):
         picture = QLabel()
         picture.setPixmap(spy_egg(px(96)))
         page, column = self.page(tr("Привет! Это Яйцегейт", "Hi! This is Yaytsegate"), tr(
-            "Яйцегейт открывает каждый сайт и программу так, как ты выбрал: YouTube через одну страну, ChatGPT через "
-            "другую, банк без VPN. И следит, чтобы сайты не узнали твой настоящий адрес.\n\nЗа минуту выберем "
+            "Яйцегейт открывает каждый сайт и программу так, как вы выбрали: YouTube через одну страну, ChatGPT через "
+            "другую, банк без VPN. И следит, чтобы сайты не узнали ваш настоящий адрес.\n\nЗа минуту выберем "
             "программу VPN, браузеры и защиту. Потом всё можно поменять.",
             "Yaytsegate opens each site and program the way you choose: YouTube through one country, ChatGPT through "
             "another, the bank without a VPN. And it keeps sites from learning your real address.\n\nIn a minute we "
@@ -111,8 +113,8 @@ class Guide(Dialog):
         elif found:
             state = tr("Нашёл: ", "Found: ") + ", ".join(item.name for item in found)
         else:
-            state = tr("Программа VPN не нашлась. Установи v2rayN, Hiddify или Clash Verge, добавь в неё серверы и "
-                       "запусти. Яйцегейт найдёт её сам.",
+            state = tr("Программа VPN не нашлась. Установите v2rayN, Hiddify или Clash Verge, добавьте в неё серверы и "
+                       "запустите. Яйцегейт найдёт её сам.",
                        "No VPN app found. Install v2rayN, Hiddify or Clash Verge, add your servers and start it. "
                        "Yaytsegate finds it itself.")
         return state
@@ -120,15 +122,15 @@ class Guide(Dialog):
     def vpn(self):
         state = self.vpn_state()
         page, column = self.page(tr("Шаг 1. Программа VPN", "Step 1. Your VPN app"), tr(
-            "Яйцегейт не заменяет VPN. Серверы он берёт из твоей программы.\n\n1. Запусти программу VPN: v2rayN, "
-            "Hiddify или Clash.\n2. В разделе «Серверы» отметь те, которым доверяешь.\n3. В разделе «Сайты и "
-            "приложения» добавь то, что хочешь открывать через VPN.",
+            "Яйцегейт не заменяет VPN. Серверы он берёт из вашей программы.\n\n1. Запустите программу VPN: v2rayN, "
+            "Hiddify или Clash.\n2. В разделе «Серверы» отметьте те, которым доверяете.\n3. В разделе «Сайты и "
+            "приложения» добавьте то, что хотите открывать через VPN.",
             "Yaytsegate doesn't replace a VPN. It takes the servers from your app.\n\n1. Start the VPN app: v2rayN, "
             "Hiddify or Clash.\n2. In Servers, tick the ones you trust.\n3. In Sites and apps, add what you want to "
             "open through the VPN."))
         note = QFrame(objectName="card")
         line = QVBoxLayout(note)
-        line.setContentsMargins(px(12), px(10), px(12), px(10))
+        line.setContentsMargins(px(12), px(14), px(12), px(14))
         self.vpn_note = wrapped(state, "bannerText")
         line.addWidget(self.vpn_note)
         column.addWidget(note)
@@ -140,8 +142,8 @@ class Guide(Dialog):
 
     def browsers(self, guarded):
         page, column = self.page(tr("Шаг 2. Три браузера", "Step 2. Three browsers"), tr(
-            "Сайты узнают тебя по аккаунтам и cookies. Если открывать личное и приватное в разных браузерах, связать "
-            "их сложнее. Выбери браузер для каждой задачи, а Яйцегейт его настроит.",
+            "Сайты узнают вас по аккаунтам и cookies. Если открывать личное и приватное в разных браузерах, связать "
+            "их сложнее. Выберите браузер для каждой задачи, а Яйцегейт его настроит.",
             "Sites recognise you by accounts and cookies. If you open personal and private things in different "
             "browsers, they're harder to link. Choose a browser for each task and Yaytsegate sets it up."))
         inner = QVBoxLayout()
@@ -156,7 +158,7 @@ class Guide(Dialog):
 
     def protection(self, guarded):
         page, column = self.page(tr("Шаг 3. Защита", "Step 3. Protection"), tr(
-            "Мы включили то, что полезно всем. Ненужное выключи сейчас или потом в настройках.",
+            "Мы включили то, что полезно всем. Ненужное выключите сейчас или потом в настройках.",
             "We turned on what's useful to everyone. Turn off what you don't need, now or later in Settings."))
         inner = QVBoxLayout()
         inner.setContentsMargins(0, 0, px(6), 0)
@@ -169,22 +171,22 @@ class Guide(Dialog):
                     "изменится.",
                     "Yaytsegate takes less space and memory but lets more ad trackers through. The protection of "
                     "your address stays the same."), settings["light"]),
-                ("strict", tr("Усиленная защита", "Enhanced protection"), tr(
+                ("strict", tr("Kill switch для сайтов", "The kill switch for sites"), tr(
                     "Если VPN отключится, сайты из списка не загрузятся. Без этой защиты они откроются напрямую и "
-                    "увидят твой настоящий адрес.",
+                    "увидят ваш настоящий адрес.",
                     "If the VPN drops, sites on the list won't load. Without this protection they open directly and "
                     "see your real address."), True),
                 ("guard", tr("Защита браузеров", "Browser protection"), tr(
                     "Звонки и видео в браузере пойдут через VPN, а место будет закрыто от сайтов.",
                     "Calls and video in the browser go through the VPN, and your location is closed to sites."), True),
                 ("windows", tr("Приватность Windows", "Windows privacy"), tr(
-                    "Windows не отдаст программам рекламный номер и место, а сайтам список твоих языков.",
+                    "Windows не отдаст программам рекламный номер и место, а сайтам список ваших языков.",
                     "Windows won't give programs the advertising ID and your location, or sites your language list."), True),
                 ("trackers", tr("Блокировать трекеры", "Block trackers"), tr(
                     "Не загрузятся около 80 000 адресов рекламы и слежки из списка HaGeZi.",
                     "About 80,000 ad and tracking addresses from the HaGeZi list won't load."), True),
                 ("links", tr("Чистые ссылки", "Clean links"), tr(
-                    "Яйцегейт уберёт из ссылок метки, по которым видно, откуда ты пришёл. Знает YouTube и ещё 200 "
+                    "Яйцегейт уберёт из ссылок метки, по которым видно, откуда вы пришли. Знает YouTube и ещё 200 "
                     "сайтов.",
                     "Yaytsegate removes tags that show where you came from. It knows YouTube and 200 more sites."),
                  True)):
@@ -198,7 +200,7 @@ class Guide(Dialog):
 
     def finish(self):
         admin = "" if integration.state() else tr(
-            "\n\nWindows один раз спросит разрешение: без него не настроить брандмауэр. Нажми «Да».",
+            "\n\nWindows один раз спросит разрешение: без него не настроить брандмауэр. Нажмите «Да».",
             "\n\nWindows asks for permission once: the firewall can't be set up without it. Press Yes.")
         page, column = self.page(tr("Готово!", "All set!"), tr(
             "Показать, где что лежит? Займёт полминуты. Вернуться к подсказкам можно в «Помощи».",
@@ -331,34 +333,34 @@ class Tour(QWidget):
                 "Здесь видно, всё ли в порядке. Если что-то не так, рядом будет кнопка, которая это исправит.",
                 "This shows whether everything is fine. If something's wrong, there's a button next to it that fixes "
                 "it.")),
-            (lambda: w.home_steel_row, 0, tr("Усиленная защита", "Enhanced protection"), tr(
-                "Усиленная защита не даст сайтам из списка открыться без VPN. Яйцо станет стальным, когда проверка "
+            (lambda: w.home_steel_row, 0, tr("Kill switch для сайтов", "The kill switch for sites"), tr(
+                "Kill switch для сайтов не даст сайтам из списка открыться без VPN. Яйцо станет стальным, когда проверка "
                 "это подтвердит.",
-                "Enhanced protection keeps sites on the list from opening without the VPN. The egg turns to steel "
+                "The kill switch for sites keeps sites on the list from opening without the VPN. The egg turns to steel "
                 "once a check confirms it.")),
             (lambda: w.nav[1], 1, tr("Сайты и приложения", "Sites and apps"), tr(
-                "Добавь сайт или приложение и выбери, открывать его через VPN или напрямую. Нажми на запись, чтобы "
+                "Добавьте сайт или приложение и выберите, открывать его через VPN или напрямую. Нажмите на запись, чтобы "
                 "увидеть остальные настройки.",
                 "Add a site or app and choose whether it opens through the VPN or directly. Click a record to see "
                 "the other settings.")),
             (lambda: w.nav[2], 3, tr("Серверы", "Servers"), tr(
-                "Это серверы из твоей программы VPN. Отметь те, которым доверяешь. Другие Яйцегейт не использует.",
+                "Это серверы из вашей программы VPN. Отметьте те, которым доверяете. Другие Яйцегейт не использует.",
                 "These are the servers from your VPN app. Tick the ones you trust. Yaytsegate doesn't use the others.")),
             (lambda: w.browser_panel, "browsers", tr("Браузеры", "Browsers"), tr(
-                "Здесь выбираешь, какой браузер для обычных сайтов, какой для приватных и что им можно рассказывать "
-                "о тебе.",
+                "Здесь выбираете, какой браузер для обычных сайтов, какой для приватных и что им можно рассказывать "
+                "о вас.",
                 "Here you choose which browser is for everyday sites, which is for private ones and what they may "
                 "tell about you.")),
             (lambda: w.leak_button, "check", tr("Проверка утечек", "Leak check"), tr(
-                "Включи VPN и нажми сюда. Увидишь, какую страну и адрес получают сайты.",
+                "Включите VPN и нажмите сюда. Увидите, какую страну и адрес получают сайты.",
                 "Turn on the VPN and press here. You'll see which country and address sites get.")),
             (lambda: w.sidebar.search, "mydata", tr("Мои данные и поиск", "My data and search"), tr(
-                "Здесь можно почистить браузеры, посмотреть, что о тебе знают программы, и убрать лишнее из фото. Не "
-                "нашёл настройку — напиши её название в поиске слева.",
+                "Здесь можно почистить браузеры, посмотреть, что о вас знают программы, и убрать лишнее из фото. Не "
+                "нашёл настройку — напишите её название в поиске слева.",
                 "Here you can clean browsers, see what programs know about you and remove extras from photos. Can't "
                 "find a setting? Type its name in the search on the left.")),
             (lambda: w.help_button, "help", tr("Помощь", "Help"), tr(
-                "Пропал интернет — зайди сюда. Здесь же можно повторить подсказки.",
+                "Пропал интернет — зайдите сюда. Здесь же можно повторить подсказки.",
                 "If the internet is gone, come here. You can also replay these hints.")),
         ]
         return steps
@@ -395,11 +397,11 @@ class Tour(QWidget):
     def fade_bubble(self):
         if not animations_enabled():
             return
-        from PySide6.QtCore import QEasingCurve, QPropertyAnimation
+        from PySide6.QtCore import QEasingCurve
         from PySide6.QtWidgets import QGraphicsOpacityEffect
         effect = QGraphicsOpacityEffect(self.bubble)
         self.bubble.setGraphicsEffect(effect)
-        fade = QPropertyAnimation(effect, b"opacity", self.bubble)
+        fade = Motion(effect, b"opacity", self.bubble)
         fade.setDuration(260)
         fade.setStartValue(0.0)
         fade.setEndValue(1.0)
@@ -556,12 +558,12 @@ class TextTool(Dialog):
         headline = label(tr("Текст без личного", "Text without personal details"), "big")
         body.addWidget(headline)
         body.addWidget(wrapped(tr(
-            "Вставь текст. Яйцегейт заменит в нём почту, телефоны, номера карт, IP-адреса и ники. Текст останется на "
+            "Вставьте текст. Яйцегейт заменит в нём почту, телефоны, номера карт, IP-адреса и ники. Текст останется на "
             "компьютере.",
             "Paste the text. Yaytsegate replaces emails, phones, card numbers, IP addresses and nicknames in it. The "
             "text stays on the computer."), "muted"))
         self.source = QPlainTextEdit()
-        self.source.setPlaceholderText(tr("Твой текст", "Your text"))
+        self.source.setPlaceholderText(tr("Ваш текст", "Your text"))
         body.addWidget(self.source, 1)
         row = QHBoxLayout()
         scrub = QPushButton(tr("Убрать личное", "Remove personal"), objectName="primary")

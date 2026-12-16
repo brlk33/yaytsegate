@@ -10,18 +10,37 @@ from i18n import tr
 from interface import C, FadeStack, SearchField, px
 from ui import icons, motion
 from ui.tokens import NAV_TILES
+from ui.text import Paragraph
 
 GROUPS = tuple((key, words, symbol, NAV_TILES[key]) for key, words, symbol in (
-    ("conn", ("Подключение", "Connection"), "globe"),
-    ("protect", ("Защита", "Protection"), "shield16"),
+    ("protect", ("Kill switch", "Kill switch"), "shield16"),
     ("check", ("Проверка утечек", "Leak check"), "magnifier"),
     ("browsers", ("Браузеры", "Browsers"), "tab"),
-    ("mydata", ("Мои данные", "My data"), "lock"),
     ("windows", ("Windows", "Windows"), "win"),
-    ("history", ("История", "History"), "clock"),
-    ("app", ("Основные", "General"), "sliders"),
+    ("mydata", ("Очистка данных", "Data cleaning"), "lock"),
+    ("app", ("Настройки", "Settings"), "sliders"),
     ("help", ("Помощь", "Help"), "question"),
 ))
+
+# What each section is for, in one plain sentence under its name
+ABOUT = {
+    "protect": ("Закрывает интернет, если VPN пропал. Здесь вы выбираете, кому закрывать: всем программам, только "
+                "некоторым или сайтам из списка.",
+                "Closes the internet when the VPN drops. Here you choose for whom: every program, only some, or the "
+                "sites on your list."),
+    "check": ("Здесь видно, что сайты узнают о вас: адрес, страну и время.",
+              "Shows what sites learn about you: your address, country and time."),
+    "browsers": ("Здесь вы выбираете, в каком браузере открывать сайты и что браузер расскажет о вас.",
+                 "Here you choose which browser opens sites and what the browser tells about you."),
+    "windows": ("Здесь вы решаете, что Windows расскажет о вас программам и Microsoft.",
+                "Here you decide what Windows tells programs and Microsoft about you."),
+    "mydata": ("Здесь можно стереть то, что браузеры и программы запомнили о вас.",
+               "Here you can erase what browsers and programs remember about you."),
+    "app": ("Здесь вы выбираете VPN-программу, запуск вместе с Windows и внешний вид Яйцегейта.",
+            "Here you choose the VPN app, starting with Windows and how Yaytsegate looks."),
+    "help": ("Загляните сюда, если пропал интернет или что-то не получается.",
+             "Come here if the internet is gone or something doesn't work."),
+}
 
 
 def scroller(widget):
@@ -42,9 +61,14 @@ class GroupPage(FadeStack):
         main = QWidget(objectName="list")
         column = QVBoxLayout(main)
         column.setContentsMargins(0, 0, 0, px(24))
-        column.setSpacing(px(6))
+        column.setSpacing(px(9))
         column.addWidget(QLabel(title, objectName="pageTitle"))
-        column.addSpacing(px(4))
+        if key in ABOUT:
+            about = Paragraph(tr(*ABOUT[key]), objectName="pageSub")
+            about.setWordWrap(True)
+            column.addSpacing(-px(4))
+            column.addWidget(about)
+        column.addSpacing(px(11))
         self.box = column
         self.addWidget(scroller(main) if scroll else main)
 
@@ -53,7 +77,7 @@ class GroupPage(FadeStack):
         page = QWidget(objectName="list")
         column = QVBoxLayout(page)
         column.setContentsMargins(0, 0, 0, px(18) if scroll else 0)
-        column.setSpacing(px(6))
+        column.setSpacing(px(9))
         top = QHBoxLayout()
         back = QPushButton("‹ " + self.title, objectName="back")
         back.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -62,7 +86,7 @@ class GroupPage(FadeStack):
         top.addStretch()
         column.addLayout(top)
         column.addWidget(QLabel(title, objectName="pageTitle"))
-        column.addSpacing(px(4))
+        column.addSpacing(px(6))
         holder = scroller(page) if scroll else page
         self.subpages[name] = holder
         self.addWidget(holder)
@@ -71,7 +95,7 @@ class GroupPage(FadeStack):
     def open(self, name=None):
         target = self.subpages.get(name, self.widget(0)) if name else self.widget(0)
         if target is not self.currentWidget():
-            self.show_page(self.indexOf(target))
+            self.show_page(self.indexOf(target), "left" if target is self.widget(0) else "right")
 
     def back(self):
         self.open(None)
@@ -89,7 +113,7 @@ class SettingsArea(QWidget):
         self.stack = FadeStack()
         self.groups = {}
         for key, words_, symbol, color in GROUPS:
-            page = GroupPage(key, tr(*words_), symbol, color, scroll=key != "history")
+            page = GroupPage(key, tr(*words_), symbol, color, scroll=True)
             self.groups[key] = page
             self.stack.addWidget(page)
         results = QWidget(objectName="list")
@@ -121,7 +145,7 @@ class SettingsArea(QWidget):
             container = page.widget(0)
             for row in container.findChildren(QFrame, "setRow"):
                 titles = row.findChildren(QLabel, "setLabel")
-                if not titles:
+                if not titles or row.isHidden():
                     continue
                 note = getattr(row, "note", None)
                 note_text = note.text() if isinstance(note, QLabel) else ""
@@ -149,7 +173,7 @@ class SettingsArea(QWidget):
         self.results.addWidget(QLabel(tr(f"Найдено: {count}", f"Found: {count}") if count else
                                       tr("Ничего не нашлось", "Nothing found"), objectName="pageTitle"))
         if not count:
-            empty = QLabel(tr("Напиши одно слово: «тема», «cookies», «брандмауэр».",
+            empty = Paragraph(tr("Напишите одно слово: «тема», «cookies», «брандмауэр».",
                               "Type one word: “theme”, “cookies”, “firewall”."), objectName="pageSub")
             empty.setWordWrap(True)
             self.results.addWidget(empty)
@@ -184,7 +208,8 @@ class SettingsArea(QWidget):
 # What people type, in either language -> how it may be written in the window. A word of a group finds all of it.
 SAME = (("location", "локаци", "геолокац", "геопозиц", "местополож", "gps", "координат", "geo"),
         ("spoof", "спуф", "подмен", "подмён", "fake", "фейк", "change the", "pretend"),
-        ("kill", "килл", "килсв", "свич", "свитч", "switch", "аварийн", "kill switch"),
+        ("kill", "килл", "килсв", "свич", "свитч", "switch", "аварийн", "kill switch", "усиленн", "lockdown"),
+        ("split", "сплит", "раздельн", "tunnel", "туннел", "маршрут", "правил", "сайты и приложения", "sites and apps"),
         ("firewall", "брандмауэр", "фаервол", "файрвол"),
         ("cookie", "куки", "кук"),
         ("theme", "тема", "тему", "тёмн", "темн", "dark"),

@@ -104,7 +104,7 @@ def kind_text(portable):
     if portable:
         return tr("Эта копия откроется и на другом компьютере. Понадобятся файл ключа и пароль от него.",
                   "This copy opens on another computer too. You need the key file and its password.")
-    return tr("Эта копия открывается только здесь. Переустановишь Windows — она пропадёт.",
+    return tr("Эта копия открывается только здесь. Переустановите Windows — она пропадёт.",
               "This copy opens only here. Reinstall Windows and it's lost.")
 
 
@@ -175,7 +175,7 @@ def protect(archive, *, keyring=None, settings_path=None):
         with open(encrypted, "rb") as stream:
             file_crypto.decrypt_stream(stream, check, identities=keyring.identities(PURPOSE))
         if check.hasher.hexdigest() != _sha256(archive):
-            raise file_crypto.Damaged(tr("Копия получилась с ошибкой, поэтому Яйцегейт остановился. Твои данные на "
+            raise file_crypto.Damaged(tr("Копия получилась с ошибкой, поэтому Яйцегейт остановился. Ваши данные на "
                                          "месте.",
                                          "The copy had an error, so Yaytsegate stopped. Your data is in place."))
     except BaseException:

@@ -27,6 +27,8 @@ struct State {
     tried: Option<Instant>,
     site_at: Option<Instant>,
     told: HashSet<String>,
+    /// The person was told once that the clock could follow the VPN.
+    offered: bool,
     /// Own servers' ports whose exit zone was checked, and when.
     checked: HashMap<u16, Instant>,
 }
@@ -47,7 +49,31 @@ impl Zone {
             all.extend_from_slice(args);
             crate::live::ask_old(&all, Duration::from_secs(60)).unwrap_or_default()
         });
-        Self::with(data, ask)
+        let zone = Self::with(data, ask);
+        if answer_is_ours(&zone.data) {
+            // the computer was turned off with the clock moved: it goes back as soon as nothing needs it
+            zone.shared.0.lock().unwrap().matched = Some(String::new());
+        }
+        zone
+    }
+
+    /// The clock is off the VPN country and the person hasn't decided yet: nothing changes, they are told once.
+    pub fn offer(&self) {
+        let mut state = self.shared.0.lock().unwrap();
+        if state.offered || state.risk.is_none() {
+            return;
+        }
+        state.offered = true;
+        if let Some(tray) = self.tray.lock().unwrap().as_ref() {
+            let (title, text) = if crate::policy::english(&self.data) {
+                ("Sites can notice your VPN", "Your clock is from another country than the VPN. Press here to decide whether \
+                  to move it.")
+            } else {
+                ("Сайты могут заметить VPN", "Часы компьютера не совпадают со страной VPN. Нажмите, чтобы решить, переводить \
+                  ли их.")
+            };
+            tray.balloon(title, text, Click::Open);
+        }
     }
 
     pub fn with(data: PathBuf, ask: Arc<Ask>) -> Self {
@@ -99,6 +125,9 @@ impl Zone {
 
     /// From the background loop: names of running apps with "the VPN country's zone".
     pub fn tick(&self, apps: &[String], port: Option<u16>) {
+        let follow = crate::state::read_json(&self.data.join("privacy.json")).ok()
+            .and_then(|value| value.get("zone_follow").and_then(|v| v.as_str()).map(str::to_string));
+        let apps = if follow.as_deref() == Some("off") { &[][..] } else { apps };
         let mut state = self.shared.0.lock().unwrap();
         if state.busy {
             return;
@@ -133,7 +162,7 @@ impl Zone {
                 state.risk = None;
                 if state.told.insert(iana.to_string()) {
                     if let Some(tray) = &tray {
-                        let (title, text) = told(crate::policy::english(&data), iana, country, &names);
+                        let (title, text) = told(crate::policy::english(&data), iana, country, &names, &data);
                         tray.balloon(&title, &text, Click::Nothing);
                     }
                 }
@@ -157,16 +186,24 @@ fn answer_is_ours(data: &std::path::Path) -> bool {
         .unwrap_or(false)
 }
 
-fn told(english: bool, iana: &str, country: &str, names: &str) -> (String, String) {
-    let place = if country.is_empty() { iana.to_string() } else { format!("{country}, {iana}") };
+/// Said at the very moment the clock moves: what time it was, what it shows now and where the person's own is.
+fn told(english: bool, iana: &str, country: &str, names: &str, data: &std::path::Path) -> (String, String) {
+    let place = if country.is_empty() { iana.to_string() } else { country.to_string() };
+    let times = crate::state::read_json(&data.join("privacy.json")).ok()
+        .and_then(|value| value.get("zone_backup").and_then(|v| v.as_str()).map(str::to_string))
+        .and_then(|name| crate::taskclock::rules(&name)).and_then(|zone| crate::taskclock::time_in(&zone))
+        .map(|own| (crate::taskclock::words(&own).0,
+                    crate::taskclock::words(&unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }).0));
     if english {
-        let what = if names.is_empty() { "sites through the VPN".to_string() } else { names.to_string() };
-        ("The clock shows the VPN country's time".into(),
-         format!("Now it's {place}. {what} needs this. Your own time is in the “Моё время” clock."))
+        let what = if names.is_empty() { "the sites on your list".to_string() } else { names.to_string() };
+        let moved = times.map(|(own, now)| format!("It was {own}, now it's {now}. ")).unwrap_or_default();
+        (format!("The computer's clock moved: {place}"),
+         format!("{moved}{what} see the VPN country's time this way. Your own time stays on the taskbar."))
     } else {
-        let what = if names.is_empty() { "сайтов через VPN".to_string() } else { names.to_string() };
-        ("Часы показывают время страны VPN".into(),
-         format!("Сейчас это {place}. Так нужно для {what}. Твоё время показывают часы «Моё время»."))
+        let what = if names.is_empty() { "сайты из списка".to_string() } else { names.to_string() };
+        let moved = times.map(|(own, now)| format!("Было {own}, стало {now}. ")).unwrap_or_default();
+        (format!("Часы компьютера перевелись: {place}"),
+         format!("{moved}Так {what} видят время страны VPN. На панели задач осталось ваше время."))
     }
 }
 

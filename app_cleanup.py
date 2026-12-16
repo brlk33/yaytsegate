@@ -116,10 +116,10 @@ CATEGORIES = {
                        "The app falls back to defaults for this part."),
     "settings": Category("Пользовательские настройки и списки (закладки, история, предпочтения)",
                          "User settings and lists (bookmarks, history, preferences)", "settings", "medium",
-                         "Пропадут твои настройки, закладки или история в этой программе.",
+                         "Пропадут ваши настройки, закладки или история в этой программе.",
                          "Your settings, bookmarks or history in this app are lost."),
     "leftover": Category("Похоже на остаток удалённой программы", "Looks like a leftover of a removed app",
-                         "unknown", "medium", "Если программа всё же нужна, её настройки пропадут. Проверь путь.",
+                         "unknown", "medium", "Если программа всё же нужна, её настройки пропадут. Проверьте путь.",
                          "If the app is still used its settings are lost. Check the path."),
     "login": Category("Данные входа: cookies, сеансы, токены", "Sign-in data: cookies, sessions, tokens", "auth", "high",
                       "Придётся заново входить в аккаунты; открытые сеансы пропадут.",
@@ -132,7 +132,7 @@ CATEGORIES = {
                          "Программа может потребовать заново активировать лицензию или войти.",
                          "The app may ask to activate the license or sign in again.", protected=True, network=True),
     "project": Category("Похоже на проект пользователя", "Looks like a user project", "project", "high",
-                        "Твоя работа. Отсюда не удаляется.", "Your work. It is never deleted from here.",
+                        "Ваша работа. Отсюда не удаляется.", "Your work. It is never deleted from here.",
                         protected=True, deletable=False),
     "unknown": Category("Остальные файлы: назначение не определено", "Other files: purpose unknown", "unknown", "high",
                         "Неизвестно — поэтому отсюда не удаляется. Удалить можно только сбросом с копией.",
@@ -1197,7 +1197,7 @@ def reset(group, progress=None, *, keep_protected=True, places=None, rules=None,
     rules = rules or load_rules()
     cancel = cancel or threading.Event()
     if check_running and processes(group):
-        raise ValueError(tr(f"Закрой «{group.name}» и повтори.", f"Close “{group.name}” and try again."))
+        raise ValueError(tr(f"Закройте «{group.name}» и повторите.", f"Close “{group.name}” and try again."))
     folders = [Path(folder) for folder in group.folders if allowed(folder, places)]
     if not group.can_reset or not folders:
         raise ValueError(tr("Эту программу нельзя сбросить отсюда.", "This app cannot be reset from here."))
@@ -1392,7 +1392,7 @@ def restore(path, progress=None, *, places=None, check_running=True):
     if check_running and data.get("exes"):
         group = Group(str(data.get("app")), apps=[App(str(data.get("app")), exes=tuple(data["exes"]))])
         if processes(group):
-            raise ValueError(tr(f"Закрой «{group.name}» и повтори.", f"Close “{group.name}” and try again."))
+            raise ValueError(tr(f"Закройте «{group.name}» и повторите.", f"Close “{group.name}” and try again."))
     folders = [Path(folder) for folder in data["folders"]]
     if not all(allowed(folder, places) for folder in folders):
         raise ValueError(tr("Данные из этой копии лежали в папке, которую Яйцегейт не трогает.",

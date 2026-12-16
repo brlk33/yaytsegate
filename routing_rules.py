@@ -64,7 +64,7 @@ def website(value):
 def executable(value, *, must_exist=True):
     path = Path(value.strip().strip('"'))
     if not path.is_absolute() or path.suffix.casefold() != ".exe":
-        raise ValueError(tr("Выбери файл .exe на этом компьютере.", "Choose an .exe file on this computer."))
+        raise ValueError(tr("Выберите файл .exe на этом компьютере.", "Choose an .exe file on this computer."))
     path = path.resolve()
     if not path.drive or path.drive.startswith("\\") or (must_exist and not path.is_file()):
         raise ValueError(tr("Такого файла нет на диске.", "There's no such file on the disk."))
@@ -79,12 +79,12 @@ def make_rule(kind, name, target, profile=None, id=None, *, must_exist=True, bro
     elif kind == "app":
         target = executable(target, must_exist=must_exist)
     else:
-        raise ValueError(tr("Запись повреждена. Удали её и добавь заново.", "The record is damaged. Delete it and add it again."))
+        raise ValueError(tr("Запись повреждена. Удалите её и добавьте заново.", "The record is damaged. Delete it and add it again."))
     rule_id = id or uuid4().hex
     if kind != "site" or not isinstance(browser, str) or not browser.casefold().endswith(".exe"):
         browser = None
     if not re.fullmatch(r"[a-z0-9-]{1,64}", rule_id) or (profile is not None and not isinstance(profile, str)):
-        raise ValueError(tr("Запись повреждена. Удали её и добавь заново.", "The record is damaged. Delete it and add it again."))
+        raise ValueError(tr("Запись повреждена. Удалите её и добавьте заново.", "The record is damaged. Delete it and add it again."))
     fallback = urlsplit(target).hostname if kind == "site" else Path(target).stem
     if kind != "site":
         clean_before, cache_days, isolated, private_only = False, 0, False, False
@@ -103,7 +103,7 @@ def load():
         return []
     data = automatic.read_json(FILE)
     if not isinstance(data, list):
-        raise ValueError(tr("Список сайтов не прочитался. Верни прошлую версию в «Истории».", "The list of sites couldn't be read. Bring back "
+        raise ValueError(tr("Список сайтов не прочитался. Верните прошлую версию в «Истории».", "The list of sites couldn't be read. Bring back "
                                                                    "an earlier version in History."))
     return [make_rule(item["kind"], item["name"], item["target"], item.get("profile"), item["id"],
                       must_exist=False, browser=item.get("browser"), clean_before=item.get("clean_before") is True,
@@ -135,7 +135,7 @@ def save(rules, *, expected=None):
         raise ValueError(tr("Такая запись уже есть.", "There's already such a record."))
     with write_guard():
         if expected is not None and load() != expected:
-            raise ValueError(tr("Пока ты менял запись, список обновился. Повтори изменение.", "The list was updated while you were "
+            raise ValueError(tr("Пока вы меняли запись, список обновился. Повторите изменение.", "The list was updated while you were "
                                                                         "editing. Make the change again."))
         automatic.write_json(FILE, [asdict(rule) for rule in rules])
 
@@ -224,7 +224,7 @@ def migrate_sites():
     rules = load()
     raw = automatic.read_json(FILE)
     if len(raw) != len(rules) or len({r.id for r in rules}) != len(rules):
-        raise ValueError(tr("Проверь список сайтов.", "Check the site list."))
+        raise ValueError(tr("Проверьте список сайтов.", "Check the site list."))
     sites = [r for r in rules if r.kind == "site"]
     apps = [r for r in rules if r.kind == "app"]
     changed = False
@@ -246,7 +246,7 @@ def migrate_sites():
     if changed:
         with write_guard():
             if original != FILE.read_bytes():
-                raise ValueError(tr("Список изменился. Открой его снова.", "The list changed. Reopen it."))
+                raise ValueError(tr("Список изменился. Откройте его снова.", "The list changed. Reopen it."))
             automatic.write_json(FILE, raw)
     return rules
 

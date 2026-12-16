@@ -121,8 +121,8 @@ def probe(width, height, scale, language, theme, shots):
             "status": {"mode": "global"}, "installed": True, "strict": dict(s.strict_gate.settings(), enabled=True),
             "gateway": None, "unresolved_apps": [], "rules_changed": 1, "configuration": None, "links_ready": False,
             "firewall": (3, False), "kill": {"requested": True, "status": "on", "state": {}}, "findings": []}
-    window.remember_check("attention", "VPN работает только для настроенных приложений", "Сайты и приложения, которые "
-                          "умеют работать с прокси, идут через VPN. Остальные программы выходят напрямую.", "setup",
+    window.remember_check("attention", "VPN работает в браузерах", "Через него идут браузеры и программы с прокси. "
+                          "Включите TUN, и через VPN пойдут игры, консоль и все остальные программы.", "setup",
                           "Включить TUN", [("ok", "Сервер отвечает · Германия"), ("warn", "TUN выключен")])
     window.apply_snapshot(data)
     spin(2600)
@@ -134,7 +134,7 @@ def probe(width, height, scale, language, theme, shots):
             print(line, "|", name, flush=True)
         if shots:
             root.grab().save(f"{shots}/{name}.png")
-    places = [0, 1, 3, *(key for key, *_rest in GROUPS), "mydata/sending"]
+    places = [0, 1, 3, *(key for key, *_rest in GROUPS), "app/history", "mydata/sending"]
     for place in places:
         start = time.perf_counter()
         window.select_page(place)
@@ -144,7 +144,7 @@ def probe(width, height, scale, language, theme, shots):
         if worst > SLOW:
             print(f"SLOW {place}: {worst:.0f} ms", flush=True)
         look(str(place).replace("/", "-"), window)
-    window.select_page("conn")
+    window.select_page("protect")
     card = window.kill_card
     held = [{"name": "Steam", "exe": sys.executable}, {"name": "Игра с очень длинным названием, которое не влезает", "exe": "C:\\gone.exe"}]
     for name, strict in (("all", {"kill_firewall": True, "kill_mode": "all"}),
@@ -176,7 +176,7 @@ def probe(width, height, scale, language, theme, shots):
     look("search", window)
     window.sidebar.search.setText("")
     spin(300)
-    sheet = setup_sheet.SetupSheet(window, setup_sheet.items(True, True))
+    sheet = setup_sheet.SetupSheet(window, setup_sheet.items(True))
     sheet.show()
     sheet.show_ready({"autostart", "firewall"})
     spin(500)

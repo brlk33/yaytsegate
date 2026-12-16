@@ -102,10 +102,10 @@ def pull(model, progress=None):
                 progress(done / total if total and done is not None else None, item.get("status", ""))
 
 
-PROMPT_RU = ("Перепиши текст ниже нейтральным простым стилем, чтобы по манере письма нельзя было узнать автора: "
-             "другие слова и порядок фраз, без характерных словечек, смайликов и опечаток. Убери или обобщи всё, "
-             "что указывает на человека: имена, адреса, места, даты, работу, родственников, номера. Смысл сохрани. "
-             "Ответь только новым текстом, на том же языке.\n\nТекст:\n")
+PROMPT_RU = ("Перепишите текст ниже нейтральным простым стилем, чтобы по манере письма нельзя было узнать автора: "
+             "другие слова и порядок фраз, без характерных словечек, смайликов и опечаток. Уберите или обобщите всё, "
+             "что указывает на человека: имена, адреса, места, даты, работу, родственников, номера. Смысл сохраните. "
+             "Ответьте только новым текстом, на том же языке.\n\nТекст:\n")
 PROMPT_EN = ("Rewrite the text below in a plain neutral style so the author can't be recognised by their writing: "
              "different words and sentence order, no pet phrases, emoji or typos. Remove or generalise anything "
              "that points to a person: names, addresses, places, dates, job, relatives, numbers. Keep the meaning. "

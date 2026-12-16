@@ -558,7 +558,7 @@ def prepare(exe, user=None, tun=True):
     exe = Path(exe)
     root = exe.parent
     if PENDING.exists() or firewall.TUN_PREVIOUS.exists():
-        raise SetupError("rollback", tr("Сначала заверши восстановление сети.", "Finish network recovery first."))
+        raise SetupError("rollback", tr("Сначала завершите восстановление сети.", "Finish network recovery first."))
     try:
         data = read_settings(root)
         needed = changes(data) if tun else {}
@@ -882,15 +882,15 @@ def server_problem(root, remembered=None):
     except (OSError, ValueError, KeyError):
         return None
     if digest is None:
-        return ("gone", tr("Сервера, который был выбран в v2rayN, больше нет в списке. Выбери другой.",
+        return ("gone", tr("Сервера, который был выбран в v2rayN, больше нет в списке. Выберите другой.",
                            "The server chosen in v2rayN is no longer on the list. Choose another one."))
     if selected == remembered[0] and digest != remembered[1]:
         return ("changed", tr("У выбранного сервера поменялись настройки. Так бывает после обновления подписки. "
-                              "Проверь, тот ли это сервер.",
+                              "Проверьте, тот ли это сервер.",
                               "The chosen server's settings changed. This happens after a subscription update. Check "
                               "that it's the right server."))
     if selected != remembered[0]:
-        return ("other", tr("До перезапуска в v2rayN был выбран другой сервер. Выбери нужный.", "Another server was chosen in v2rayN before the restart. Choose the "
+        return ("other", tr("До перезапуска в v2rayN был выбран другой сервер. Выберите нужный.", "Another server was chosen in v2rayN before the restart. Choose the "
                                                 "one you need."))
     return None
 
@@ -1060,7 +1060,7 @@ def status(exe, now=None):
     result = {"running": running, "tun": tun_up(), "mark": mark.get("state", ""), "server": None,
               "leftover": leftover(), "pending": PENDING.exists()}
     if mark.get("state") == "changed":
-        result["problem"] = ("changed", tr("Файл v2rayN поменялся, скорее всего после обновления. Разреши ещё раз "
+        result["problem"] = ("changed", tr("Файл v2rayN поменялся, скорее всего после обновления. Разрешите ещё раз "
                                            "запускать его с TUN.",
                                            "The v2rayN file changed, most likely after an update. Allow it to start "
                                            "with TUN again."))
@@ -1086,7 +1086,7 @@ def status(exe, now=None):
     return result
 
 
-DOWN_TEXT = ("Сервер не отвечает. Выбери в v2rayN другой.",
+DOWN_TEXT = ("Сервер не отвечает. Выберите в v2rayN другой.",
              "The server doesn't answer. Choose another one in v2rayN.")
 WATCH = {"told": set(), "down_checked": 0.0}
 DOWN_RECHECK = 60

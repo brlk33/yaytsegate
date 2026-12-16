@@ -218,7 +218,7 @@ class V2rayFolderTest(unittest.TestCase):
 
 class ToolsTest(unittest.TestCase):
     def test_scrub(self):
-        text, found = privacy_tools.scrub("пиши ivan@mail.ru или +7 912 345-67-89, карта 4111 1111 1111 1111")
+        text, found = privacy_tools.scrub("пишите ivan@mail.ru или +7 912 345-67-89, карта 4111 1111 1111 1111")
         self.assertNotIn("ivan@mail.ru", text)
         self.assertNotIn("4111", text)
         self.assertEqual(found, {"email": 1, "phone": 1, "card": 1})

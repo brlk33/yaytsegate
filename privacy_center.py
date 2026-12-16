@@ -14,6 +14,7 @@ from pathlib import Path
 import threading
 import time
 
+import shiboken6
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
@@ -35,8 +36,8 @@ TONES = {privacy_audit.PROBLEM: "red", privacy_audit.ATTENTION: "orange", privac
          privacy_audit.STALE: "orange"}
 STATE_ORDER = (privacy_audit.PROBLEM, privacy_audit.ATTENTION, privacy_audit.ERROR, privacy_audit.UNAVAILABLE,
                privacy_audit.PARTIAL, privacy_audit.CHECKED, privacy_audit.NOT_RUN)
-HEADLINES = {privacy_audit.PROBLEM: ("Обнаружены проблемы", "Problems found"),
-             privacy_audit.ATTENTION: ("Есть что улучшить", "Some things need attention"),
+HEADLINES = {privacy_audit.PROBLEM: ("Есть что исправить", "Some things need fixing"),
+             privacy_audit.ATTENTION: ("Есть что улучшить", "Some things could be better"),
              privacy_audit.UNAVAILABLE: ("Часть проверок недоступна", "Some checks are unavailable"),
              privacy_audit.ERROR: ("Проверилось не всё", "Not everything was checked"),
              privacy_audit.PARTIAL: ("Проблем не нашлось, но проверилось не всё", "No problems found, but not "
@@ -117,14 +118,11 @@ def card(name="group", margins=(16, 14, 16, 14), spacing=6):
     return frame, column
 
 
-def heading(text, count=None):
-    """A section heading with an optional counter pill, spaced from what is above it."""
+def heading(text):
+    """A section heading, spaced from what is above it by the stylesheet."""
     row = QHBoxLayout()
-    row.setContentsMargins(px(2), px(12), 0, px(2))
-    row.setSpacing(px(8))
+    row.setContentsMargins(0, 0, 0, 0)
     row.addWidget(label(text, "section"))
-    if count is not None:
-        row.addWidget(label(str(count), "count"))
     row.addStretch()
     return row
 
@@ -240,7 +238,7 @@ class PrivacyCenter(QWidget):
 
     def busy(self):
         if self.working:
-            alert(self.window, tr("Приватность", "Privacy"), tr("Яйцегейт ещё занят прошлым делом. Подожди немного.",
+            alert(self.window, tr("Приватность", "Privacy"), tr("Яйцегейт ещё занят прошлым делом. Подождите немного.",
                                                                  "Yaytsegate is still busy with the previous task. "
                                                                  "Wait a little."))
         return self.working
@@ -293,34 +291,39 @@ class PrivacyCenter(QWidget):
         holder.setObjectName("card")
         holder.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         top = QHBoxLayout(holder)
-        top.setContentsMargins(px(24), px(20), px(22), px(20))
-        top.setSpacing(px(20))
+        top.setContentsMargins(px(28), px(26), px(28), px(26))
+        top.setSpacing(px(24))
         states = (self.summary or {}).get("states", {})
         state = overall(states)
         if self.summary and privacy_audit.stale(self.summary):
             state = privacy_audit.STALE
-        from ui.components import Badge, EggArt
-        mood = {privacy_audit.PROBLEM: "worried", privacy_audit.ATTENTION: "worried",
-                privacy_audit.CHECKED: "happy"}.get(state, "calm")
-        top.addWidget(EggArt(mood, px(84)), 0, Qt.AlignmentFlag.AlignVCenter)
+        from ui.components import EggArt
+        mood = "worried" if state == privacy_audit.PROBLEM else "happy" if state == privacy_audit.CHECKED else "calm"
+        top.addWidget(EggArt(mood, px(72)), 0, Qt.AlignmentFlag.AlignTop)
         text = QVBoxLayout()
-        text.setSpacing(px(4))
-        status = {privacy_audit.PROBLEM: "danger", privacy_audit.ATTENTION: "attention", privacy_audit.ERROR: "attention",
-                  privacy_audit.STALE: "attention", privacy_audit.CHECKED: "ok"}.get(state, "accent")
-        text.addWidget(Badge(tr(*privacy_audit.STATES.get(state, ("Не проверено", "Not checked")))
-                             if state in privacy_audit.STATES else tr("Устарело", "Out of date"), status), 0,
-                       Qt.AlignmentFlag.AlignLeft)
+        text.setSpacing(px(6))
         title = label(tr(*HEADLINES[state]), "heroTitle")
         title.setWordWrap(True)
         text.addWidget(title)
         text.addWidget(wrapped(self.summary_line(state), "desc"))
-        top.addLayout(text, 1)
-        top.addWidget(more_button(self.summary_menu, tr("Другие действия", "More actions")), 0,
-                      Qt.AlignmentFlag.AlignVCenter)
-        button = QPushButton(tr("Проверить", "Check"), objectName="primary")
+        actions = QHBoxLayout()
+        actions.setContentsMargins(0, px(12), 0, 0)
+        actions.setSpacing(px(10))
+        quick = self.quick_fixes()
+        if quick:
+            fix = QPushButton(tr("Исправить всё", "Fix everything"), objectName="primary")
+            fix.setCursor(Qt.CursorShape.PointingHandCursor)
+            fix.clicked.connect(self.fix_everything)
+            actions.addWidget(fix)
+        button = QPushButton(tr("Проверить снова", "Check again") if self.findings else tr("Проверить", "Check"),
+                             objectName="" if quick else "primary")
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.clicked.connect(lambda: self.run_audit())
-        top.addWidget(button, 0, Qt.AlignmentFlag.AlignVCenter)
+        actions.addWidget(button)
+        actions.addWidget(more_button(self.summary_menu, tr("Другие действия", "More actions")))
+        actions.addStretch()
+        text.addLayout(actions)
+        top.addLayout(text, 1)
         return holder
 
     def summary_line(self, state):
@@ -340,8 +343,27 @@ class PrivacyCenter(QWidget):
         if partial:
             parts.append(tr(f"не полностью проверено: {partial}", f"not fully checked: {partial}"))
         if state == privacy_audit.STALE:
-            parts.append(tr("проверь заново", "check again"))
+            parts.append(tr("проверьте заново", "check again"))
         return " · ".join(parts)
+
+    def quick_fixes(self):
+        """Findings closed with one press: ordinary settings of this user, each can be undone in «История»."""
+        return [item for item in self.findings if item.fix is not None and item.level != "ok"
+                and item.id.startswith(("telemetry.", "network.change.", "screen.clipboard"))
+                and item.id not in ("network.change.roots", "network.change.firewall")]
+
+    def fix_everything(self):
+        fixes = self.quick_fixes()
+
+        def work():
+            for finding in fixes:
+                finding.fix()
+
+        def done(_result, error):
+            if error:
+                alert(self.window, tr("Исправлено не всё", "Not everything is fixed"), str(error))
+            self.run_audit()
+        run_task(self, work, done)
 
     def counts(self):
         if self.findings:
@@ -374,7 +396,7 @@ class PrivacyCenter(QWidget):
             text, tone = tr(f"Включено {on} из {len(items)}. Выключено: ", f"{on} of {len(items)} on. Off: ") + \
                 ", ".join(item.title for item in off), None
         else:
-            text, tone = tr("Всё, что ты выбрал, включено", "Everything you chose is on"), None
+            text, tone = tr("Всё, что вы выбрали, включено", "Everything you chose is on"), None
         go = QPushButton(tr("Открыть", "Open"), objectName="quiet")
         go.setCursor(Qt.CursorShape.PointingHandCursor)
         go.clicked.connect(lambda: self.open_window_page((1, 2)))
@@ -395,7 +417,7 @@ class PrivacyCenter(QWidget):
         self.findings_box.setSpacing(0)
         self.search_holder = QWidget(objectName="list")
         search = QHBoxLayout(self.search_holder)
-        search.setContentsMargins(0, 0, 0, px(6))
+        search.setContentsMargins(0, px(20), 0, 0)
         self.finding_filter = SearchField(tr("Поиск по замечаниям", "Search findings"))
         self.finding_filter.setText(self.filter_text)
         self.finding_filter.textChanged.connect(self.filter_changed)
@@ -406,10 +428,11 @@ class PrivacyCenter(QWidget):
         rows.addWidget(holder)
         if self.summary and not self.findings:
             rows.addWidget(note(tr(
-                "Результаты прошлой проверки Яйцегейт не хранит: в них бывают личные названия. Нажми «Проверить».",
-                "Yaytsegate doesn't keep past results: they may have personal names in them. Press Check.")))
+                "Прошлые замечания Яйцегейт не хранит: в них бывают личные названия. Нажмите «Проверить», чтобы увидеть "
+                "нынешние.",
+                "Yaytsegate doesn't keep past findings: they may have personal names in them. Press Check to see the "
+                "current ones.")))
         self.show_list()
-        rows.addSpacing(px(18))
         rows.addWidget(label(tr("Подробнее", "More"), "section"))
         more = Grouped()
         more.add(Disclosure(tr("Что проверено", "What was checked"), self.checked_note(), fill=self.fill_areas))
@@ -439,7 +462,7 @@ class PrivacyCenter(QWidget):
             value = states.get(area, privacy_audit.NOT_RUN)
             row = QWidget(objectName="list")
             line_box = QHBoxLayout(row)
-            line_box.setContentsMargins(px(2), px(7), px(6), px(7))
+            line_box.setContentsMargins(px(2), px(10), px(6), px(10))
             line_box.setSpacing(px(12))
             line_box.addWidget(wrapped(tr(*words), ""), 1)
             word = label(tr(*privacy_audit.STATES[value]), "desc")
@@ -475,7 +498,7 @@ class PrivacyCenter(QWidget):
     def background_note(self):
         options = privacy_audit.settings()
         if not options["interval_hours"]:
-            return tr("Выключена. Яйцегейт проверяет, только когда ты нажимаешь «Проверить».",
+            return tr("Выключена. Яйцегейт проверяет, только когда вы нажимаете «Проверить».",
                       "Off. Yaytsegate checks only when you press Check.")
         status = privacy_audit.watch_status()
         if status.get("result") == "error":
@@ -495,7 +518,7 @@ class PrivacyCenter(QWidget):
                                   "выключит сам, об остальных только сообщит.",
                                   "Windows updates sometimes turn settings back on. Yaytsegate turns off the ticked "
                                   "ones itself and only tells you about the rest."), "desc"))
-        body.addSpacing(px(6))
+        body.addSpacing(px(8))
         options = privacy_audit.settings()
         for ident, title, *_rest in privacy_audit.telemetry_rows():
             tick = QCheckBox(title)
@@ -507,7 +530,7 @@ class PrivacyCenter(QWidget):
                 privacy_audit.save_settings(auto_restore=sorted(wanted))
             tick.toggled.connect(toggled)
             body.addWidget(tick)
-            body.addSpacing(px(4))
+            body.addSpacing(px(6))
 
     def filter_changed(self, *_):
         self.filter_text = self.finding_filter.text()
@@ -533,13 +556,13 @@ class PrivacyCenter(QWidget):
                 continue
             shown += len(items)
             if level in ("high", "medium"):
-                self.findings_box.addLayout(heading(title, len(items)))
+                self.findings_box.addLayout(heading(title))
                 block = Grouped()
                 made = [self.finding_row(finding) for finding in items]
                 for row in made:
                     block.add(row)
                 self.findings_box.addWidget(block)
-                self.findings_box.addSpacing(px(10))
+                self.findings_box.addSpacing(px(14))
                 appeared.extend(made)
             else:
                 def fill(body, items=items):
@@ -549,7 +572,7 @@ class PrivacyCenter(QWidget):
                         body.addWidget(self.finding_row(finding))
                 if folded is None:
                     folded = Grouped()
-                    self.findings_box.addSpacing(px(6))
+                    self.findings_box.addSpacing(px(8))
                     self.findings_box.addWidget(folded)
                 folded.add(Disclosure(title, str(len(items)), fill=fill, opened=bool(text), indent=0))
         from ui import motion
@@ -565,17 +588,16 @@ class PrivacyCenter(QWidget):
         objects open under "Подробнее"."""
         row = QWidget(objectName="setRow")
         column = QVBoxLayout(row)
-        column.setContentsMargins(0, px(12), 0, px(12))
+        column.setContentsMargins(0, px(16), 0, px(16))
         column.setSpacing(px(2))
         top = QHBoxLayout()
         top.setSpacing(px(12))
         text = QVBoxLayout()
-        text.setSpacing(px(2))
+        text.setSpacing(px(4))
         text.addWidget(wrapped(finding.title, "setLabel"))
         area = tr(*privacy_audit.AREAS.get(finding.area, (finding.area, finding.area)))
         summary = finding.details if finding.details and finding.details != finding.title else ""
         brief = wrapped(f"{area} · {summary}" if summary else area, "desc")
-        brief.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         text.addWidget(brief)
         top.addLayout(text, 1)
         if finding.fix is not None:
@@ -598,7 +620,7 @@ class PrivacyCenter(QWidget):
             holder = QWidget(objectName="list")
             body = QVBoxLayout(holder)
             body.setContentsMargins(0, px(4), 0, 0)
-            body.setSpacing(px(6))
+            body.setSpacing(px(9))
             holder.hide()
 
             def expand():
@@ -620,6 +642,7 @@ class PrivacyCenter(QWidget):
                 holder.setVisible(not holder.isVisible())
                 toggle.setText(tr("Скрыть", "Hide") if holder.isVisible() else closed)
             toggle.clicked.connect(expand)
+            column.addSpacing(px(4))
             column.addWidget(toggle, 0, Qt.AlignmentFlag.AlignLeft)
             column.addWidget(holder)
         return row
@@ -627,10 +650,10 @@ class PrivacyCenter(QWidget):
     def entry_row(self, entry):
         row = QWidget(objectName="list")
         box = QHBoxLayout(row)
-        box.setContentsMargins(px(14), px(6), px(4), px(6))
+        box.setContentsMargins(px(14), px(9), px(4), px(9))
         box.setSpacing(px(10))
         text = QVBoxLayout()
-        text.setSpacing(px(1))
+        text.setSpacing(px(4))
         text.addWidget(wrapped(entry.name, ""))
         if entry.detail:
             detail = wrapped(entry.detail, "desc")
@@ -693,7 +716,7 @@ class PrivacyCenter(QWidget):
                 return
             groups, self.matcher, (findings, summary) = result
             if summary.get("cancelled"):
-                self.status_line.setText(tr("Ты остановил проверку. Здесь прошлый результат.",
+                self.status_line.setText(tr("Вы остановили проверку. Здесь прошлый результат.",
                                             "You stopped the check. This is the previous result."))
                 return
             self.findings, self.summary = findings, summary
@@ -702,6 +725,10 @@ class PrivacyCenter(QWidget):
                 self.fill_tree()
             self.show_findings()
         self.start(work, finished, tr("Проверяю…", "Checking…"))
+
+    def first_look(self):
+        if shiboken6.isValid(self) and self.isVisible() and not self.working and not self.findings:
+            self.run_audit()
 
     def background_round(self):
         """The window's own timer, only while the background service has not confirmed it runs the checks
@@ -724,7 +751,7 @@ class PrivacyCenter(QWidget):
 
     def export_audit(self):
         if not self.findings:
-            alert(self.window, tr("Экспорт", "Export"), tr("Сначала нажми «Проверить».", "Press Check first."))
+            alert(self.window, tr("Экспорт", "Export"), tr("Сначала нажмите «Проверить».", "Press Check first."))
             return
         path, _ = QFileDialog.getSaveFileName(self, tr("Сохранить отчёт", "Save report"), "privacy-report.txt",
                                               "Text (*.txt)")
@@ -743,7 +770,7 @@ class PrivacyCenter(QWidget):
         scan.clicked.connect(self.run_scan)
         self.apps_stack.addWidget(empty_state(
             tr("Яйцегейт ещё не искал данные программ", "Yaytsegate hasn't looked for program data yet"),
-            tr("Поиск займёт около минуты. Перед удалением Яйцегейт покажет список. Твои проекты, входы и ключи он "
+            tr("Поиск займёт около минуты. Перед удалением Яйцегейт покажет список. Ваши проекты, входы и ключи он "
                "не тронет.",
                "The search takes about a minute. Yaytsegate shows the list before deleting. It won't touch your "
                "projects, sign-ins and keys."), scan))
@@ -833,7 +860,7 @@ class PrivacyCenter(QWidget):
         column.setSpacing(px(4))
         top = QHBoxLayout()
         top.setSpacing(px(6))
-        self.profile_title = wrapped(tr("Выбери программу или строку", "Pick an app or a row"), "cardTitle")
+        self.profile_title = wrapped(tr("Выберите программу или строку", "Pick an app or a row"), "cardTitle")
         top.addWidget(self.profile_title, 1)
         self.watch_button = QPushButton(tr("Наблюдать", "Watch"), objectName="action")
         self.watch_button.setToolTip(tr("Увидеть, какие файлы она меняет и с кем связывается",
@@ -844,7 +871,7 @@ class PrivacyCenter(QWidget):
             button.setEnabled(False)
             top.addWidget(button, 0, Qt.AlignmentFlag.AlignTop)
         column.addLayout(top)
-        self.profile_path = wrapped(tr("Выбери программу: увидишь, что она хранит, сколько это занимает и что будет, "
+        self.profile_path = wrapped(tr("Выберите программу: увидите, что она хранит, сколько это занимает и что будет, "
                                        "если удалить.", "Choose a program: you'll see what it keeps, how much space it "
                                                     "takes and what happens if you delete it."), "desc")
         self.profile_path.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -1032,7 +1059,7 @@ class PrivacyCenter(QWidget):
             self.profile_path.setText(str(data.path))
             after = category.consequence
             if not data.deletable:
-                after = tr("Яйцегейт это не удаляет: здесь могут быть твои проекты.",
+                after = tr("Яйцегейт это не удаляет: здесь могут быть ваши проекты.",
                            "Yaytsegate doesn't delete this: your projects may be here.")
             self.profile_rows.addWidget(wrapped(tr("После удаления: ", "After deleting: ") + after, ""))
             if data.deletable:
@@ -1082,7 +1109,7 @@ class PrivacyCenter(QWidget):
         self.blocked_now = bool(exes) and all(firewall.is_blocked(exe) for exe in exes)
         if self.blocked_now:
             self.profile_rows.insertWidget(0, status_row(tr("Сеть запрещена", "Network blocked"), tr(
-                "Ты закрыл этой программе интернет. Вернуть можно в меню «⋯».",
+                "Вы закрыли этой программе интернет. Вернуть можно в меню «⋯».",
                 "You closed the internet to this program. Bring it back in the “⋯” menu."), tone="warn"))
 
     def passport_entry(self, group):
@@ -1090,16 +1117,16 @@ class PrivacyCenter(QWidget):
         row = QFrame(objectName="card")
         row.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         line = QHBoxLayout(row)
-        line.setContentsMargins(px(18), px(14), px(14), px(14))
+        line.setContentsMargins(px(18), px(18), px(14), px(18))
         line.setSpacing(px(12))
         mark = QLabel()
         from ui import icons
         mark.setPixmap(icons.pixmap("eye", C["blue"], px(24)))
         line.addWidget(mark, 0, Qt.AlignmentFlag.AlignVCenter)
         words = QVBoxLayout()
-        words.setSpacing(px(2))
+        words.setSpacing(px(4))
         words.addWidget(label(tr("Паспорт программы", "App passport"), "setLabel"))
-        words.addWidget(wrapped(tr("Посмотреть, что она записала о тебе, и стереть",
+        words.addWidget(wrapped(tr("Посмотреть, что она записала о вас, и стереть",
                                    "See what it wrote about you and erase it"),
                                 "desc"))
         line.addLayout(words, 1)
@@ -1149,8 +1176,8 @@ class PrivacyCenter(QWidget):
         start.setCursor(Qt.CursorShape.PointingHandCursor)
         head.addWidget(start, 0, Qt.AlignmentFlag.AlignVCenter)
         column.addLayout(head)
-        note = wrapped(tr("Яйцегейт поищет в папках программы твоё имя, имя компьютера, видеокарту и номера, по "
-                          "которым тебя можно узнать. Ничего не отправит.",
+        note = wrapped(tr("Яйцегейт поищет в папках программы ваше имя, имя компьютера, видеокарту и номера, по "
+                          "которым вас можно узнать. Ничего не отправит.",
                           "Yaytsegate looks in the program's folders for your name, the computer's name, the "
                           "graphics card and numbers that identify you. It sends nothing."), "desc")
         column.addWidget(note)
@@ -1206,7 +1233,7 @@ class PrivacyCenter(QWidget):
                 details += tr("\n\nПрограмма больше не сможет писать журналы и отчёты в эти папки: ",
                               "\n\nThe program can no longer write logs and reports to these folders: ") + \
                     ", ".join(Path(place).name for place in places) + tr(
-                    ". Станет работать хуже — нажми «Разрешить» здесь или верни всё в «Истории».",
+                    ". Станет работать хуже — нажмите «Разрешить» здесь или верните всё в «Истории».",
                     ". If it works worse, press Allow here or bring it back in History.")
             if not confirm(parent, fact.title, tr(f"Стереть «{fact.title.lower()}» из {group.name}?",
                                                   f"Erase “{fact.title}” from {group.name}?"), details,
@@ -1238,10 +1265,10 @@ class PrivacyCenter(QWidget):
         def fact_row(fact):
             holder = QWidget()
             line = QHBoxLayout(holder)
-            line.setContentsMargins(0, px(7), 0, px(7))
+            line.setContentsMargins(0, px(10), 0, px(10))
             line.setSpacing(px(8))
             words = QVBoxLayout()
-            words.setSpacing(px(1))
+            words.setSpacing(px(4))
             words.addWidget(wrapped(fact.title, "setLabel"))
             value = QHBoxLayout()
             value.setSpacing(px(6))
@@ -1314,7 +1341,7 @@ class PrivacyCenter(QWidget):
                     rows.addWidget(QFrame(objectName="groupLine"))
                 rows.addWidget(fact_row(fact))
             sheet.show()
-            column.addWidget(wrapped(tr("Нажми на глаз, чтобы увидеть значение. «Не записано»: в файлах программы "
+            column.addWidget(wrapped(tr("Нажмите на глаз, чтобы увидеть значение. «Не записано»: в файлах программы "
                                         "этого не нашлось. «Запретить»: программа не сможет писать журналы и отчёты. "
                                         "Настройки закрыть нельзя, без них она сломается.",
                                         "Press the eye to see the value. “Not written”: it wasn't found in the "
@@ -1388,7 +1415,7 @@ class PrivacyCenter(QWidget):
             return
         protected = [item for item in chosen.items if item.protected]
         details = self.describe_plan(chosen) + "\n\n" + tr(
-            "Закрой программы, чтобы удалилось всё: открытые файлы останутся. Остановить можно в любой момент.",
+            "Закройте программы, чтобы удалилось всё: открытые файлы останутся. Остановить можно в любой момент.",
             "Close the programs to delete everything: open files stay. You can stop at any moment.")
         if not confirm(self.window, tr("Очистка", "Cleanup"),
                        title or tr(f"Удалить {app_cleanup.size_text(chosen.size)}?",
@@ -1404,13 +1431,13 @@ class PrivacyCenter(QWidget):
             text = tr(f"Освобождено {app_cleanup.size_text(report.freed)}, удалено файлов: {report.removed}.",
                       f"Freed {app_cleanup.size_text(report.freed)}, {report.removed} files deleted.")
             if report.locked:
-                text += tr(f"\nНе удалилось, потому что открыто: {len(report.locked)}. Закрой программы и повтори.",
+                text += tr(f"\nНе удалилось, потому что открыто: {len(report.locked)}. Закройте программы и повторите.",
                            f"\nNot deleted because open: {len(report.locked)}. Close the programs and try again.")
             if report.denied:
                 text += tr(f"\nWindows не дала удалить: {len(report.denied)}.", f"\nWindows didn't let it delete: "
                                                                  f"{len(report.denied)}.")
             if report.cancelled:
-                text += tr("\nТы остановил удаление. Остальное на месте.", "\nYou stopped it. The rest is in place.")
+                text += tr("\nВы остановил удаление. Остальное на месте.", "\nYou stopped it. The rest is in place.")
             alert(self.window, tr("Очистка", "Cleanup"), text)
             affected = app_cleanup.update_totals(self.groups, report)
             self.tree_dirty = True
@@ -1428,7 +1455,7 @@ class PrivacyCenter(QWidget):
 
     def clean_safe(self):
         if not self.groups:
-            alert(self.window, tr("Очистка", "Cleanup"), tr("Сначала нажми «Найти данные».", "Press Find data first."))
+            alert(self.window, tr("Очистка", "Cleanup"), tr("Сначала нажмите «Найти данные».", "Press Find data first."))
             return
         group = self.chosen_group()
         groups = [group] if group is not None else self.groups
@@ -1439,7 +1466,7 @@ class PrivacyCenter(QWidget):
     def search_drives(self):
         group = self.chosen_group()
         if group is None or self.matcher is None:
-            alert(self.window, tr("Поиск", "Search"), tr("Сначала найди программы и выбери одну.",
+            alert(self.window, tr("Поиск", "Search"), tr("Сначала найдите программы и выберите одну.",
                                                         "Scan first and pick an app."))
             return
         if self.busy():
@@ -1456,7 +1483,7 @@ class PrivacyCenter(QWidget):
             group.size = sum(item.size for item in group.items)
             self.fill_tree()
             alert(self.window, group.name,
-                  tr(f"Нашлись папки в необычных местах: {len(folders)}. Они помечены «предположительно». Проверь "
+                  tr(f"Нашлись папки в необычных местах: {len(folders)}. Они помечены «предположительно». Проверьте "
                      f"путь, прежде чем удалять.",
                      f"Folders found in unusual places: {len(folders)}. They're marked “probably”. Check the path "
                      f"before deleting.") + ("\n\n" + "\n".join(map(str, folders[:20])) if folders else ""))
@@ -1480,7 +1507,7 @@ class PrivacyCenter(QWidget):
                        tr("Удалятся настройки и данные программы из папок:\n", "The program's settings and data "
                                                                                     "are deleted from these "
                                                                                     "folders:\n") +
-                       folders + tr("\n\nСначала Яйцегейт сделает копию. Вернуть её можно в «Истории». Твои проекты "
+                       folders + tr("\n\nСначала Яйцегейт сделает копию. Вернуть её можно в «Истории». Ваши проекты "
                                     "останутся.",
                                     "\n\nYaytsegate makes a copy first. You can bring it back in History. Your "
                                     "projects stay."),
@@ -1496,7 +1523,7 @@ class PrivacyCenter(QWidget):
             archive, left = result
             text = tr(f"Готово. Копия: {archive.name}.", f"Done. Backup: {archive.name}.")
             if left:
-                text += tr(f"Осталось открытых файлов: {len(left)}. Закрой программу и повтори.",
+                text += tr(f"Осталось открытых файлов: {len(left)}. Закройте программу и повторите.",
                            f"Open files left: {len(left)}. Close the program and try again.")
             alert(self.window, tr("Сброс программы", "Reset app"), text)
             self.groups = None
@@ -1542,7 +1569,7 @@ class PrivacyCenter(QWidget):
         head.setContentsMargins(px(2), px(2), 0, 0)
         head.setSpacing(px(8))
         text = QVBoxLayout()
-        text.setSpacing(px(2))
+        text.setSpacing(px(4))
         self.watch_title = wrapped(tr("Наблюдение не запущено", "Not watching"), "cardTitle")
         text.addWidget(self.watch_title)
         self.watch_state = wrapped("", "desc")
@@ -1561,15 +1588,15 @@ class PrivacyCenter(QWidget):
         box.addLayout(head)
         self.watch_stack = QStackedWidget()
         self.watch_stack.addWidget(empty_state(
-            tr("Посмотри, что программа делает на самом деле", "See what an app really does"),
-            tr("Выбери программу в «Данных программ» и нажми «Наблюдать». Увидишь, какие файлы она меняет и с какими "
+            tr("Посмотрите, что программа делает на самом деле", "See what an app really does"),
+            tr("Выберите программу в «Данных программ» и нажмите «Наблюдать». Увидите, какие файлы она меняет и с какими "
                "сайтами связывается. Программе это не мешает.",
                "Choose a program in Program data and press Watch. You'll see which files it changes and which sites "
                "it contacts. It doesn't get in the program's way.")))
         live = QWidget(objectName="list")
         column = QVBoxLayout(live)
         column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(px(6))
+        column.setSpacing(px(9))
         self.watch_summary = wrapped("", "desc")      # the full report stays as a tooltip of the story
         self.watch_summary.hide()
         # The story: four plain lines that answer "what is it doing?"; the raw log waits below on request.
@@ -1585,13 +1612,13 @@ class PrivacyCenter(QWidget):
             if number:
                 story.addWidget(QFrame(objectName="groupLine"))
             line = QHBoxLayout()
-            line.setContentsMargins(0, px(8), 0, px(8))
+            line.setContentsMargins(0, px(11), 0, px(11))
             line.setSpacing(px(12))
             mark = QLabel()
             mark.setPixmap(icons.pixmap(symbol, C["text2"], px(20)))
             line.addWidget(mark, 0, Qt.AlignmentFlag.AlignTop)
             words = QVBoxLayout()
-            words.setSpacing(px(1))
+            words.setSpacing(px(4))
             words.addWidget(label(title, "setLabel"))
             detail = wrapped("—", "desc")
             detail.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -1678,7 +1705,7 @@ class PrivacyCenter(QWidget):
         names = sorted({name for name, _exe, _parent in monitor.processes.values()})
         put("process", tr(f"Да, процессов: {len(monitor.processes)}. {', '.join(names[:4])}",
                           f"Yes, processes: {len(monitor.processes)}. {', '.join(names[:4])}") if names else
-            tr("Не запущена. Открой её, и здесь появится, что она делает.",
+            tr("Не запущена. Откройте её, и здесь появится, что она делает.",
                "Not running. Open it and you'll see here what it does."))
         folders = {}
         for path in monitor.files:
@@ -1747,7 +1774,7 @@ class PrivacyCenter(QWidget):
     def watch_chosen(self):
         group = self.chosen_group()
         if group is None:
-            alert(self.window, tr("Наблюдение", "Watching"), tr("Сначала найди программы и выбери одну в списке.",
+            alert(self.window, tr("Наблюдение", "Watching"), tr("Сначала найдите программы и выберите одну в списке.",
                                                                  "Scan first and pick an app in the list."))
             return
         self.stop_watch()
@@ -1783,7 +1810,7 @@ class PrivacyCenter(QWidget):
         self.timer.stop()
         if self.monitor is not None:
             self.monitor.close()
-            self.set_watch_state(tr("Наблюдение остановлено. Записи ниже останутся, пока не начнёшь новое.",
+            self.set_watch_state(tr("Наблюдение остановлено. Записи ниже останутся, пока не начнёте новое.",
                                     "Watching stopped. The records below stay until you start again."))
         self.monitor = None
         self.watch_toggle.setText(tr("Наблюдать снова", "Watch again") if self.chosen_group() is not None else
@@ -1906,7 +1933,7 @@ class PrivacyCenter(QWidget):
     def watched_group(self):
         group = self.monitor.group if self.monitor is not None else self.chosen_group()
         if group is None:
-            alert(self.window, tr("Снимок", "Snapshot"), tr("Выбери программу.", "Pick an app."))
+            alert(self.window, tr("Снимок", "Snapshot"), tr("Выберите программу.", "Pick an app."))
         return group
 
     def snapshot_before(self):
@@ -1915,7 +1942,7 @@ class PrivacyCenter(QWidget):
             return
         self.start(lambda: app_monitor.save_snapshot(group), lambda _data, error: alert(
             self.window, tr("Снимок", "Snapshot"), str(error) if error else tr(
-                "Сохранено. Поработай с программой и нажми «Сравнить «после»».",
+                "Сохранено. Поработайте с программой и нажмите «Сравнить «после»».",
                 "Saved. Use the app, then press Compare after.")), tr("Сохраняю снимок…", "Saving a snapshot…"),
             cancellable=False)
 
@@ -1925,7 +1952,7 @@ class PrivacyCenter(QWidget):
             return
         before = app_monitor.load_snapshot(group)
         if before is None:
-            alert(self.window, tr("Снимок", "Snapshot"), tr("Сначала сделай снимок «до».", "Take a snapshot first."))
+            alert(self.window, tr("Снимок", "Snapshot"), tr("Сначала сделайте снимок «до».", "Take a snapshot first."))
             return
         names = {"files": ("Файлы", "Files"), "registry": ("Реестр", "Registry"),
                  "autostart": ("Автозагрузка", "Startup"), "services": ("Службы", "Services")}
@@ -1949,7 +1976,7 @@ class PrivacyCenter(QWidget):
 
     def export_log(self):
         if self.monitor is None:
-            alert(self.window, tr("Экспорт", "Export"), tr("Сначала начни наблюдение.", "Start watching first."))
+            alert(self.window, tr("Экспорт", "Export"), tr("Сначала начните наблюдение.", "Start watching first."))
             return
         path, _ = QFileDialog.getSaveFileName(self, tr("Сохранить журнал", "Save log"),
                                               app_cleanup.slug(self.monitor.group.name) + "-activity.json",
@@ -1986,7 +2013,7 @@ class PrivacyCenter(QWidget):
                                         "Some data is already deleted. The copy is intact, everything can be brought "
                                         "back."), "desc"))
             rows.addWidget(frame)
-            rows.addSpacing(px(12))
+            rows.addSpacing(px(17))
         events = [(entry.get("at", 0), "change", entry) for entry in privacy_audit.changes()]
         events += [(copy.created, "backup", copy) for copy in app_cleanup.backups()]
         events.sort(key=lambda item: -(item[0] or 0))
@@ -2003,7 +2030,7 @@ class PrivacyCenter(QWidget):
             elif index:
                 rows.addWidget(line())
             rows.addWidget(self.change_row(item) if kind == "change" else self.backup_row(item))
-        rows.addSpacing(px(14))
+        rows.addSpacing(px(20))
         rows.addWidget(note(tr(
             f"Яйцегейт делает копию, прежде чем сбросить программу. Хранит её {app_cleanup.BACKUP_DAYS} дней, на "
             f"одну программу не больше {app_cleanup.BACKUPS_PER_APP} копий.",
@@ -2016,10 +2043,10 @@ class PrivacyCenter(QWidget):
         """Operation, time and short result on the left; at most one visible action and a "⋯" for the rest."""
         row = QWidget(objectName="list")
         box = QHBoxLayout(row)
-        box.setContentsMargins(px(2), px(9), px(2), px(9))
-        box.setSpacing(px(6))
+        box.setContentsMargins(px(2), px(13), px(2), px(13))
+        box.setSpacing(px(9))
         text = QVBoxLayout()
-        text.setSpacing(px(1))
+        text.setSpacing(px(4))
         name = wrapped(title, "")
         if muted:
             name.setStyleSheet(f"color: {C['text2']};")
@@ -2088,7 +2115,7 @@ class PrivacyCenter(QWidget):
     def restore_path(self, path, app):
         if self.busy() or not confirm(self.window, tr("Восстановление", "Restore"),
                                       tr(f"Вернуть данные «{app}»?", f"Bring back “{app}” data?"),
-                                      tr("Закрой программу. Файлы из копии заменят нынешние.",
+                                      tr("Закройте программу. Файлы из копии заменят нынешние.",
                                          "Close the program. Files from the copy replace the current ones."),
                                       action=tr("Восстановить", "Restore")):
             return

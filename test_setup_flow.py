@@ -70,6 +70,11 @@ class SetupFlowTests(unittest.TestCase):
             "route": mock.patch.object(vs, "route_check", return_value=("ok", "через TUN", {"v4": "tun"})),
             "exit": mock.patch("leak_check.exit_info", return_value={"ip": "1.1.1.1", "country": "X"}),
             "port": mock.patch("updates.vpn_port", return_value=10808),
+            "leaks": mock.patch("privacy_audit.close_leaks"),        # never the real Windows settings
+            "accept": mock.patch("privacy_audit.accept_now"),
+            "guard_status": mock.patch("privacy_guard.guard_status", return_value={"Brave": True}),
+            "guard": mock.patch("privacy_guard.set_guard"),
+            "dns": mock.patch("v2rayn_dns.settle", return_value="ok"),
             "log": mock.patch("diagnostics.log"),
             "log_error": mock.patch("diagnostics.log_error"),
         }
@@ -91,7 +96,7 @@ class SetupFlowTests(unittest.TestCase):
         self.mocks["global"].assert_not_called()
         self.mocks["prepare"].assert_called_once_with(self.exe, tun=False)
         self.assertEqual(self.elevated, ["V2RAYN"])          # the firewall helper wasn't asked for
-        self.assertNotIn("TUN выключен: ты снял галочку", self.rows())
+        self.assertNotIn("TUN выключен: вы сняли галочку", self.rows())
         self.assertNotIn("Брандмауэр готов", self.rows())
         self.assertNotEqual(self.result()["action"], "setup")
 
@@ -265,11 +270,11 @@ class SetupFlowTests(unittest.TestCase):
         self.mocks["facts"].return_value = {"settings": False, "tun": False, "running": True, "task": "ok",
                                             "others": 0}
         self.window.run_setup(check_only=True)
-        self.assertEqual(self.result()["title"], "VPN работает только для настроенных приложений")
+        self.assertEqual(self.result()["title"], "VPN работает в браузерах")
         self.assertEqual(self.result()["mode"], "proxy")
         self.mocks["exit"].side_effect = OSError("no answer")     # the proxy isn't checked: not said
         self.window.run_setup(check_only=True)
-        self.assertNotEqual(self.result()["title"], "VPN работает только для настроенных приложений")
+        self.assertNotEqual(self.result()["title"], "VPN работает в браузерах")
 
 
 class StaleStatusTests(unittest.TestCase):
@@ -338,10 +343,10 @@ class StaleStatusTests(unittest.TestCase):
         self.assertEqual(settings_app.Window.home_state(window)[3][0][0], "recover_vpn")
 
     def test_other_client_port_or_mode(self):
-        self.assertEqual(self.reason(client=SimpleNamespace(name="Hiddify", running=True))[1], "Статус устарел")
-        self.assertEqual(self.reason(vpn_port=7890)[1], "Статус устарел")
+        self.assertEqual(self.reason(client=SimpleNamespace(name="Hiddify", running=True))[1], "Настройки VPN поменялись")
+        self.assertEqual(self.reason(vpn_port=7890)[1], "Настройки VPN поменялись")
         proxy = dict(self.check, mode="proxy")
-        self.assertEqual(self.reason(check=proxy, tun=True)[1], "Статус устарел")
+        self.assertEqual(self.reason(check=proxy, tun=True)[1], "Настройки VPN поменялись")
         self.assertIsNone(self.reason(check=proxy, tun=False))
 
 

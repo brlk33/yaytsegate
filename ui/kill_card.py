@@ -27,7 +27,7 @@ def words(status, mode, state, missing=0):
         if any(not item.get("enabled") for item in (state.get("profiles") or {}).values()):
             status = "firewall-off"
         elif missing:
-            return tr("Не все программы из списка найдены на диске. Ненайденные не закрыты: добавь их заново.",
+            return tr("Не все программы из списка найдены на диске. Ненайденные не закрыты: добавьте их заново.",
                       "Some programs on the list aren't on the disk. Those aren't held: add them again."), False
         else:
             return tr("Включено. Без VPN эти программы в интернет не выйдут.",
@@ -39,12 +39,12 @@ def words(status, mode, state, missing=0):
             names = ", ".join(f"«{name}»" for name in muted[:3])
             rest = tr(f" и ещё {len(muted) - 3}", f" and {len(muted) - 3} more") if len(muted) > 3 else ""
             text += tr(f" Чтобы блокировка не пропускала лишнее, Яйцегейт отключил чужие правила брандмауэра: "
-                       f"{names}{rest}. Выключишь kill switch — он включит их обратно.",
+                       f"{names}{rest}. Выключите kill switch — он включит их обратно.",
                        f" So that nothing slips past the block, Yaytsegate turned off other firewall rules: "
                        f"{names}{rest}. Turn the kill switch off and it turns them back on.")
         return text, True
     if status == "firewall-off":
-        return tr("Не работает: брандмауэр Windows выключен или его заменила другая программа. Включи его.",
+        return tr("Не работает: брандмауэр Windows выключен или его заменила другая программа. Включите его.",
                   "Not working: Windows Firewall is off or another program replaced it. Turn it on."), False
     if status == "overridden":
         return tr("Не работает: политика компьютера разрешает всем программам выходить в интернет. Её меняет "
@@ -106,7 +106,7 @@ class KillCard(Grouped):
 
     def add_row(self, widget, index=None):
         if widget.layout() is not None:
-            widget.layout().setContentsMargins(0, px(12), 0, px(12))
+            widget.layout().setContentsMargins(0, px(16), 0, px(16))
         self.column.insertWidget(self.column.count() if index is None else index, widget)
 
     # -------------------------------------------------------------- what is shown
@@ -210,7 +210,7 @@ class KillCard(Grouped):
     def agree(self):
         return confirm(self.owner, "Kill switch", tr("Закрыть интернет всем, кроме VPN?",
                                                       "Close the internet to everything but the VPN?"), tr(
-            "Браузер и программы будут выходить в интернет через VPN. Выключишь VPN сам или он оборвётся — интернета "
+            "Браузер и программы будут выходить в интернет через VPN. Выключите VPN сами или он оборвётся — интернета "
             "не будет, пока VPN не вернётся.\n\nБез TUN не будет интернета у игр, консоли и других программ, которые "
             "не умеют работать через прокси. Принтер и домашняя сеть продолжат работать.\n\nВернуть интернет "
             "можно в любой момент: значок Яйцегейта возле часов → «Вернуть интернет».",
@@ -255,8 +255,8 @@ class KillCard(Grouped):
             return False
         if Path(exe).name.casefold() in neighbors.bypass_apps():
             alert(self.owner, "Kill switch", tr(
-                f"«{name}» ходит мимо VPN: так выбрано в «Других сетевых программах». Поставь там «Работать поверх» и "
-                "добавь программу ещё раз.",
+                f"«{name}» ходит мимо VPN: так выбрано в «Других сетевых программах». Поставьте там «Работать поверх» и "
+                "добавьте программу ещё раз.",
                 f"“{name}” goes around the VPN: that's chosen under “Other network apps”. Set “Take priority” there and "
                 "add the program again."))
             return False

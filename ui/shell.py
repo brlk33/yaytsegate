@@ -2,14 +2,14 @@
 with a gliding thumb and a quiet toast. Built from ui.tokens; motion from ui.motion."""
 import time
 
-from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout,
                                QWidget)
 
-from ui import busy, icons, motion, tokens
-from ui.components import color_q, font
-from ui.tokens import MOTION, RADIUS
+from ui import busy, clock, icons, motion, tokens
+from ui.components import color_q, font, semibold
+from ui.tokens import MOTION
 
 
 def scaled(value):
@@ -56,11 +56,11 @@ class IconButton(QPushButton):
             back.setAlphaF(back.alphaF() * (1 if self.isDown() else self.hover.amount))
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(back)
-            p.drawRoundedRect(r, RADIUS["control"], RADIUS["control"])
+            p.drawRoundedRect(r, scaled(9), scaled(9))
         if self.hasFocus() and self.property("keyboard"):
             p.setPen(color_q("accent"))
             p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), RADIUS["control"], RADIUS["control"])
+            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), scaled(9), scaled(9))
         p.translate(r.center())
         p.rotate(-70 * (1 - self.swap))
         k = .6 + .4 * self.swap
@@ -70,7 +70,7 @@ class IconButton(QPushButton):
         if self.text_mark:
             f = font("small")
             f.setPixelSize(scaled(12))
-            f.setWeight(QFont.Weight(600))
+            semibold(f)
             f.setLetterSpacing(QFont.SpacingType.PercentageSpacing, 104)
             p.setFont(f)
             box = QRectF(-scaled(14), -scaled(9), scaled(28), scaled(18))
@@ -90,7 +90,6 @@ class NavButton(QPushButton):
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedHeight(scaled(tokens.HEIGHT["nav"]))
-        self.setToolTip(title)
         self.setAccessibleName(title)
         self.setStyleSheet("QPushButton { border: none; background: transparent; }")
         self.hover = motion.Hover(self)
@@ -115,7 +114,7 @@ class NavButton(QPushButton):
             back.setAlphaF(back.alphaF() * self.hover.amount)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(back)
-            p.drawRoundedRect(r, RADIUS["control"], RADIUS["control"])
+            p.drawRoundedRect(r, scaled(9), scaled(9))
         side = scaled(22)
         plate = QRectF(scaled(9), (self.height() - side) / 2, side, side)
         p.setPen(Qt.PenStyle.NoPen)
@@ -125,7 +124,7 @@ class NavButton(QPushButton):
         if self.hasFocus() and self.property("keyboard"):
             p.setPen(color_q("accent"))
             p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), RADIUS["control"], RADIUS["control"])
+            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), scaled(9), scaled(9))
         if self.compact:
             return
         f = font("body")
@@ -148,23 +147,18 @@ class NavButton(QPushButton):
 
 
 class Plate(QWidget):
-    """The selection under the current item: a white surface with a soft shadow that moves and changes height
-    (340 ms)."""
+    """The selection under the current item: a flat grey plate, as in macOS, that moves and changes height."""
 
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        r = QRectF(self.rect()).adjusted(1, 1, -1, -2)
-        shadow = QColor(0, 0, 0, 22 if tokens.THEME.name == "light" else 70)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(shadow)
-        p.drawRoundedRect(r.translated(0, 1), RADIUS["control"], RADIUS["control"])
-        p.setBrush(color_q("surface"))
-        p.drawRoundedRect(r, RADIUS["control"], RADIUS["control"])
+        p.setBrush(color_q("plate"))
+        p.drawRoundedRect(QRectF(self.rect()), scaled(9), scaled(9))
 
 
 class StatusDot(QWidget):
-    """The state in one sign: a green tick, an orange or red mark, a grey ring before the first check."""
+    """The state in one sign: a green tick, a blue «i» (a tip), an amber mark, a grey ring before the first check."""
 
     def __init__(self, side):
         super().__init__()
@@ -172,7 +166,7 @@ class StatusDot(QWidget):
         self.setFixedSize(side, side)
 
         self.since = 0.0
-        self.turn = QTimer(self, interval=16)
+        self.turn = clock.Ticker(self)
         self.turn.timeout.connect(self.update)
 
     def set_state(self, state):
@@ -194,7 +188,7 @@ class StatusDot(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        tone = {"ok": "ok", "steel": "steel", "attention": "warn", "fail": "bad", "leak": "bad",
+        tone = {"ok": "ok", "steel": "steel", "attention": "accent", "fail": "warn", "leak": "warn",
                 "working": "accent"}.get(self.state)
         if tone is None:
             p.setPen(QPen(color_q("text3"), 1.6))
@@ -215,22 +209,9 @@ class StatusDot(QWidget):
         if self.state == "working":
             busy.ring(p, r.adjusted(side * .26, side * .26, -side * .26, -side * .26), ink, max(1.5, side * .09), self.since)
             return
-        p.drawLine(QPointF(x, y - side * .24), QPointF(x, y + side * .05))
-        p.drawPoint(QPointF(x, y + side * .25))
-
-
-class Paragraph(QLabel):
-    """Wrapped text that always gets its full height: a layout inside an animated block counts it too late."""
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.setWordWrap(True)
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        need = self.heightForWidth(self.width())
-        if need != self.minimumHeight():
-            self.setMinimumHeight(need)
+        up = -1 if self.state == "attention" else 1       # «i»: a tip; «!»: something has to be done
+        p.drawLine(QPointF(x, y - up * side * .24), QPointF(x, y + up * side * .05))
+        p.drawPoint(QPointF(x, y + up * side * .25))
 
 
 class Short(QLabel):
@@ -255,7 +236,7 @@ class MiniStatus(QWidget):
         super().__init__()
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         line = QHBoxLayout(self)
-        line.setContentsMargins(scaled(9), scaled(9), scaled(9), scaled(9))
+        line.setContentsMargins(scaled(9), scaled(13), scaled(9), scaled(13))
         line.setSpacing(scaled(10))
         self.egg = StatusDot(scaled(22))
         line.addWidget(self.egg)
@@ -265,7 +246,7 @@ class MiniStatus(QWidget):
         column.setSpacing(0)
         self.title = Short()
         f = font("callout")
-        f.setWeight(QFont.Weight(600))
+        semibold(f)
         self.title.setFont(f)
         self.note = Short()
         self.note.setFont(font("small"))
@@ -282,7 +263,6 @@ class MiniStatus(QWidget):
         self.note.setText(note)
         self.note.setVisible(bool(note))
         self.setAccessibleName(f"{title}. {note}")
-        self.setToolTip(f"{title}\n{note}")
 
     def set_compact(self, compact):
         self.words.setVisible(not compact)
@@ -308,14 +288,15 @@ class Sidebar(QWidget):
     unfold = Signal()           # folded to icons: the magnifier was pressed
 
     def __init__(self, sections, version="", placeholder=""):
-        """sections: [[(place, title, symbol, tile colour)]]; the groups are set apart by a gap."""
+        """sections: [(caption, [(place, title, symbol, tile colour)])]; a group without a caption is set apart by a
+        gap."""
         super().__init__(objectName="sidebar")
         from interface import SearchField
         from ui.egg import Egg
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.compact = None
         column = QVBoxLayout(self)
-        column.setContentsMargins(scaled(12), scaled(12), scaled(12), scaled(12))
+        column.setContentsMargins(scaled(12), scaled(16), scaled(12), scaled(16))
         column.setSpacing(scaled(2))
         self.brand = QWidget()
         brand = QHBoxLayout(self.brand)
@@ -334,7 +315,7 @@ class Sidebar(QWidget):
         brand.addWidget(self.language)
         brand.addWidget(self.theme)
         column.addWidget(self.brand)
-        column.addSpacing(scaled(6))
+        column.addSpacing(scaled(8))
         self.search = SearchField(placeholder)
         self.search.textChanged.connect(self.searched)
         column.addWidget(self.search)
@@ -343,17 +324,23 @@ class Sidebar(QWidget):
         self.finder.setCheckable(False)
         self.finder.clicked.connect(lambda _c=False: self.unfold.emit())
         column.addWidget(self.finder)
-        column.addSpacing(scaled(6))
+        column.addSpacing(scaled(8))
         self.list = QWidget(objectName="list")
         rows = QVBoxLayout(self.list)
         rows.setContentsMargins(0, 0, 0, 0)
         rows.setSpacing(scaled(2))
         self.plate = Plate(self.list)
         self.plate.hide()
-        self.items, self.places = [], []
-        for number, group in enumerate(sections):
+        self.items, self.places, self.captions = [], [], []
+        for number, (caption, group) in enumerate(sections):
             if number:
-                rows.addSpacing(scaled(12))
+                rows.addSpacing(scaled(20))
+            if caption:
+                words = QLabel(caption)
+                words.setFont(font("small"))
+                words.setStyleSheet(f"color: {tokens.color('text3')}; font-size: 12px; padding: 0 0 3px {scaled(8)}px;")
+                self.captions.append(words)
+                rows.addWidget(words)
             for place, title, symbol, tile in group:
                 item = NavButton(title, symbol, tile)
                 item.clicked.connect(lambda _c=False, p=place: self.chosen.emit(p))
@@ -367,7 +354,7 @@ class Sidebar(QWidget):
         self.area.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.area.setWidget(self.list)
         column.addWidget(self.area, 1)
-        column.addSpacing(scaled(6))
+        column.addSpacing(scaled(8))
         self.status = MiniStatus()
         column.addWidget(self.status)
         self.current = -1
@@ -418,12 +405,13 @@ class Sidebar(QWidget):
             return
         self.compact = compact
         self.setFixedWidth(scaled(tokens.SIDEBAR_COMPACT) if compact else scaled(tokens.SIDEBAR_WIDTH))
-        for widget in (self.names, self.language, self.theme, self.search):
+        for widget in (self.names, self.language, self.theme, self.search, *self.captions):
             widget.setVisible(not compact)
         self.finder.setVisible(compact)
         self.status.set_compact(compact)
         for item in self.items:
             item.compact = compact
+            item.setToolTip(item.title if compact else "")      # with the caption on screen a note says nothing new
             item.update()
         QTimer.singleShot(0, self, self.place_plate)
 
@@ -445,25 +433,21 @@ class Segmented(QWidget):
         self.fit(10 ** 6)
 
     def full_width(self):
-        return sum(QFontMetrics(self._font(True)).horizontalAdvance(text) + scaled(32) for text in self.labels) + 4
+        return sum(QFontMetrics(self._font()).horizontalAdvance(text) + scaled(32) for text in self.labels) + 4
 
     def fit(self, room):
         """Take at most `room`: the space around the words shrinks first."""
-        words = sum(QFontMetrics(self._font(True)).horizontalAdvance(text) for text in self.labels)
+        words = sum(QFontMetrics(self._font()).horizontalAdvance(text) for text in self.labels)
         self.gap = max(scaled(8), min(scaled(32), int((room - 4 - words) / len(self.labels))))
         self.setFixedWidth(sum(self._natural()) + 4)
         self.thumb = None
         self.update()
 
-    def _font(self, bold=False):
-        f = font("callout")
-        f.setPixelSize(scaled(13))
-        if bold:
-            f.setWeight(QFont.Weight(600))
-        return f
+    def _font(self):
+        return font("callout")
 
     def _natural(self):
-        metrics = QFontMetrics(self._font(True))
+        metrics = QFontMetrics(self._font())
         return [metrics.horizontalAdvance(text) + self.gap for text in self.labels]
 
     def _rects(self):
@@ -514,7 +498,7 @@ class Segmented(QWidget):
         p.drawRoundedRect(thumb, scaled(6), scaled(6))
         for index, (text, rect) in enumerate(zip(self.labels, rects)):
             on = index == self.current
-            p.setFont(self._font(on))
+            p.setFont(self._font())
             p.setPen(color_q("text" if on else "text2"))
             p.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
         if self.hasFocus():
@@ -523,52 +507,4 @@ class Segmented(QWidget):
             p.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), scaled(8), scaled(8))
 
 
-class Toast(QWidget):
-    """A calm short message at the bottom of the window (spec item 108): rises in, leaves after a few seconds."""
-
-    def __init__(self, host):
-        super().__init__(host)
-        self.host = host
-        self.text = ""
-        self.tone = "ok"
-        self.opacity = 0.0
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        self.timer = QTimer(self, singleShot=True, interval=3200)
-        self.timer.timeout.connect(self.leave)
-        self.hide()
-
-    def say(self, text, tone="ok"):
-        self.text, self.tone = text, tone
-        f = font("callout")
-        f.setPixelSize(scaled(13))
-        self.setFont(f)
-        width = min(self.host.width() - scaled(80), QFontMetrics(f).horizontalAdvance(text) + scaled(56))
-        height = scaled(40)
-        end = QRect((self.host.width() - width) // 2, self.host.height() - height - scaled(24), width, height)
-        self.setGeometry(end.translated(0, scaled(20)))
-        self.show()
-        self.raise_()
-        motion.slide(self, end, 280)
-        motion.tween(self, self.opacity, 1.0, MOTION["micro"], self._fade)
-        self.timer.start()
-
-    def leave(self):
-        motion.tween(self, self.opacity, 0.0, MOTION["expand"], self._fade, done=self.hide)
-
-    def _fade(self, value):
-        self.opacity = float(value)
-        self.update()
-
-    def paintEvent(self, event):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setOpacity(self.opacity)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(color_q("toast"))
-        r = QRectF(self.rect()).adjusted(.5, .5, -.5, -.5)
-        p.drawRoundedRect(r, scaled(10), scaled(10))
-        tone = {"ok": "#4CC27A", "attention": "#F0A23A", "danger": "#FF6B60", "bad": "#FF6B60"}.get(self.tone, "#4C8DFF")
-        p.setBrush(QColor(tone))
-        p.drawEllipse(QRectF(scaled(16), r.height() / 2 - scaled(4), scaled(8), scaled(8)))
-        p.setPen(QColor("#FFFFFF"))
-        p.drawText(r.adjusted(scaled(32), 0, -scaled(16), 0), Qt.AlignmentFlag.AlignVCenter, self.text)
+from ui.soft import Island as Toast     # noqa: E402,F401  (the window's short messages)

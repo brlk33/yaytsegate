@@ -3,9 +3,8 @@
 Sites compare the browser's clock with the country of the address; a mismatch shows a VPN user.
 Changing the zone needs no administrator rights on Windows ("Change the time zone" belongs to Users).
 The zone the user had is kept, so one button returns it.
-While the zone is shifted, Windows shows a second clock «Моё время» with the user's own zone (hover or
-click the taskbar clock), so the real local time is never lost. Windows' main taskbar clock always
-follows the system zone; it cannot be kept apart from what apps and sites see.
+While the zone is shifted, the core draws the user's own time over the taskbar clock (core/src/taskclock.rs), and
+Windows' hover list gets a second clock «Моё время», so the real local time is never lost.
 """
 import winreg as reg
 import ctypes

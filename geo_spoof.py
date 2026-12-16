@@ -254,12 +254,12 @@ def choose(mode, own=None, allow_prompt=True, port=None, server=""):
             import updates
             port = updates.vpn_port()
         if not port:
-            raise OSError(tr("VPN не запущен, поэтому город сервера неизвестен. Запусти VPN и выбери ещё раз.",
+            raise OSError(tr("VPN не запущен, поэтому город сервера неизвестен. Запустите VPN и выберите ещё раз.",
                              "The VPN isn't running, so the server's city is unknown. Start the VPN and choose again."))
         try:
             data["name"], data["lat"], data["lon"] = server_place(port)
         except ValueError as error:
-            raise OSError(tr("Сервис ответил непонятно. Попробуй ещё раз.", "The service gave an odd answer. Try again.")) from error
+            raise OSError(tr("Сервис ответил непонятно. Попробуйте ещё раз.", "The service gave an odd answer. Try again.")) from error
         data.update(at=time.time(), server=server)
     elif mode == "own":
         data["name"], data["lat"], data["lon"] = own

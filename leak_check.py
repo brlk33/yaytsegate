@@ -79,14 +79,14 @@ def run(port, selected=None, *, strict=False, firewall=False, fetch=None):
     info = None
     if not port:
         items.append(("bad", tr("VPN не подключён", "The VPN is not connected"),
-                      tr("Запусти программу VPN и выбери в ней сервер.", "Start the VPN app and choose a server in it."), None))
+                      tr("Запустите программу VPN и выберите в ней сервер.", "Start the VPN app and choose a server in it."), None))
     else:
         try:
             info = (fetch or exit_info)(port)
             if selected:
                 remember_exit(selected, info)
             items.append(("ok", tr(f"Сайты видят: {info['country']}", f"Sites see: {info['country']}"),
-                          tr(f"Они получают адрес VPN {info['ip']}, а не твой.",
+                          tr(f"Они получают адрес VPN {info['ip']}, а не ваш.",
                              f"They get the VPN's address {info['ip']}, not yours."), None))
         except (OSError, ValueError) as error:
             items.append(("bad", tr("VPN не отвечает", "The VPN does not answer"), str(error), None))
@@ -94,7 +94,7 @@ def run(port, selected=None, *, strict=False, firewall=False, fetch=None):
         hours = zone_mismatch(info.get("offset"))
         if hours:
             items.append(("warn", tr(f"Часовой пояс отличается на {hours} ч", f"The time zone differs by {hours} h"),
-                          tr("По разнице сайт поймёт, что ты через VPN. Открывай важные сайты из Яйцегейта: Chrome, "
+                          tr("По разнице сайт поймёт, что вы через VPN. Открывайте важные сайты из Яйцегейта: Chrome, "
                              "Edge и Brave покажут время страны VPN, а часы компьютера не изменятся. Firefox в "
                              "отдельном профиле показывает время UTC.",
                              "The difference tells a site you use a VPN. Open important sites from Yaytsegate: "
@@ -106,8 +106,8 @@ def run(port, selected=None, *, strict=False, firewall=False, fetch=None):
                           "", None))
     guards = privacy_guard.guard_status()
     if not guards or not all(guards.values()):
-        items.append(("warn", tr("Проверь защиту браузеров", "Review browser protection"),
-                      tr("Через звонки в браузере сайт может узнать твой настоящий адрес. Включи «Браузер не выдаёт "
+        items.append(("warn", tr("Проверьте защиту браузеров", "Review browser protection"),
+                      tr("Через звонки в браузере сайт может узнать ваш настоящий адрес. Включите «Браузер не выдаёт "
                          "адрес».",
                          "A site may learn your real address through browser calls. Turn on “The browser doesn't "
                          "give away your address”."), "guard"))
@@ -118,17 +118,17 @@ def run(port, selected=None, *, strict=False, firewall=False, fetch=None):
                          "Browser calls may only use the VPN. Yaytsegate checked the settings, not the calls "
                          "themselves."), None))
     if not guards or not all(guards.values()):
-        items.append(("warn", tr("Проверь доступ к местоположению", "Review location access"),
+        items.append(("warn", tr("Проверьте доступ к местоположению", "Review location access"),
                       tr("Если разрешить сайту узнать место, браузер найдёт его по Wi-Fi. VPN от этого не защищает.",
                          "If you let a site see your location, the browser finds it by Wi-Fi. The VPN doesn't "
                          "protect from that."), "guard"))
     if privacy_guard.windows_status():
-        items.append(("ok", tr("Windows не рассказывает о тебе лишнего", "Windows doesn't tell extra things about you"),
+        items.append(("ok", tr("Windows не рассказывает о вас лишнего", "Windows doesn't tell extra things about you"),
                       tr("Программы не получают рекламный номер и место, а сайты не видят список языков.",
                          "Programs don't get the advertising ID and location, and sites don't see the language list."), None))
     else:
-        items.append(("warn", tr("Windows рассказывает о тебе лишнее", "Windows tells extra things about you"),
-                      tr("Программы получают рекламный номер и место, а сайты видят список твоих языков.",
+        items.append(("warn", tr("Windows рассказывает о вас лишнее", "Windows tells extra things about you"),
+                      tr("Программы получают рекламный номер и место, а сайты видят список ваших языков.",
                          "Programs get the advertising ID and your location, and sites see your language list."), "windows"))
     if ipv6_direct():
         if strict and firewall:
@@ -152,8 +152,8 @@ def run(port, selected=None, *, strict=False, firewall=False, fetch=None):
     import firewall as fw
     if not strict and not fw.tun_up():
         items.append(("warn", tr("Провайдер может видеть названия сайтов", "Your provider may see site names"),
-                      tr("Чтобы открыть сайт, программа спрашивает его адрес. Без усиленной защиты некоторые "
+                      tr("Чтобы открыть сайт, программа спрашивает его адрес. Без kill switch для сайтов некоторые "
                          "спрашивают у провайдера.",
-                         "To open a site, a program asks for its address. Without enhanced protection some ask your "
+                         "To open a site, a program asks for its address. Without the kill switch for sites some ask your "
                          "provider."), "strict"))
     return items

@@ -8,14 +8,16 @@ from dataclasses import dataclass, field
 import hashlib
 
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPainterPath, QPixmap
-from PySide6.QtWidgets import (QBoxLayout, QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPixmap
+from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QSizePolicy, QVBoxLayout, QWidget)
 
 from i18n import tr
 from interface import C, Select, px
 from ui import icons, motion
-from ui.shell import Paragraph, Short
+from ui.components import semibold
+from ui.shell import Short
+from ui.text import Paragraph
 
 ROUTES = (("vpn", ("Через VPN", "Through VPN")), ("direct", ("Без VPN", "Without VPN")))
 CACHE_WORDS = {0: ("Никогда", "Never"), 1: ("Раз в день", "Daily"), 7: ("Раз в неделю", "Weekly"),
@@ -87,7 +89,7 @@ class IconTile(QWidget):
         p.drawPath(clip)
         f = QFont()
         f.setPixelSize(max(8, int(r.height() * .46)))
-        f.setWeight(QFont.Weight(600))
+        semibold(f)
         p.setFont(f)
         p.setPen(QColor("#FFFFFF"))
         p.drawText(r, Qt.AlignmentFlag.AlignCenter, (self.name or "?")[:1].upper())
@@ -95,7 +97,7 @@ class IconTile(QWidget):
 
 class Chip(QFrame):
     """A tag in a record: route, browser, app, «Только приватно», steel. May carry a 16 px icon."""
-    TONES = {"vpn": ("greensoft", "green"), "direct": ("sunken", "text2"), "block": ("redsoft", "red"),
+    TONES = {"vpn": ("greensoft", "green"), "direct": ("sunken", "text2"), "block": ("greensoft", "green"),
              "browser": ("sunken", "text"), "app": ("appbg", "apptx"), "private": ("privbg", "privtx"),
              "steel": ("steelsoft", "steel")}
 
@@ -105,7 +107,7 @@ class Chip(QFrame):
         colors = dict(C, appbg=C.get("appbg", "#EEF0FA"), apptx=C.get("apptx", "#3D4A9E"),
                       privbg=C.get("privbg", "#F2ECF8"), privtx=C.get("privtx", "#6A3F96"))
         self.setStyleSheet(f"QFrame {{ background: {colors[back]}; border-radius: {px(6)}px; }} "
-                           f"QLabel {{ color: {colors[ink]}; background: transparent; font-size: 12px; }}")
+                           f"QLabel {{ color: {colors[ink]}; background: transparent; font-size: {px(12)}px; }}")
         line = QHBoxLayout(self)
         line.setContentsMargins(px(6), px(2), px(8), px(2))
         line.setSpacing(px(5))
@@ -147,6 +149,32 @@ class Routes(QWidget):
         line.addStretch()
 
 
+class Arrow(QWidget):
+    """The chevron of a record: it turns together with the unfolding card."""
+
+    def __init__(self):
+        super().__init__()
+        self.setFixedSize(px(16), px(16))
+        self.angle, self.open = 0.0, False
+
+    def turn(self, open_):
+        if open_ != self.open:
+            self.open = open_
+            motion.tween(self, self.angle, 90.0 if open_ else 0.0, motion.MOTION["expand"], self._set)
+
+    def _set(self, value):
+        self.angle = float(value)
+        self.update()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        side = self.width()
+        p.translate(side / 2, side / 2)
+        p.rotate(self.angle)
+        icons.paint(p, "chevron", QRectF(-side / 2, -side / 2, side, side), C["text3"], 1.8)
+
+
 class SiteRecord(QFrame):
     """One record: icon, name and chips; opens in place into the card."""
     toggled = Signal(str)            # the record's id: open me (or close me)
@@ -163,23 +191,21 @@ class SiteRecord(QFrame):
         self.head.mouseReleaseEvent = lambda event: self.toggled.emit(self.entry.rule.id)
         self.head.enterEvent = lambda event: QTimer.singleShot(60, self.prepare)
         head = QHBoxLayout(self.head)
-        head.setContentsMargins(px(14), px(12), px(14), px(12))
+        head.setContentsMargins(px(14), px(16), px(14), px(16))
         head.setSpacing(px(12))
         self.tile = IconTile(entry.picture, entry.rule.name, 38, 10)
         head.addWidget(self.tile, 0, Qt.AlignmentFlag.AlignTop)
         words = QVBoxLayout()
         words.setSpacing(px(5))
         self.name = Short(objectName="setLabel")
-        f = self.name.font()
-        f.setWeight(QFont.Weight(600))
-        self.name.setFont(f)
         words.addWidget(self.name)
         self.chips = QHBoxLayout()
         self.chips.setSpacing(px(6))
         words.addLayout(self.chips)
         head.addLayout(words, 1)
-        self.arrow = QLabel()
+        self.arrow = Arrow()
         head.addWidget(self.arrow, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.head.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)     # never stretched
         self.column.addWidget(self.head)
         self.body = None
         self.open = False
@@ -204,8 +230,6 @@ class SiteRecord(QFrame):
             self.chips.addWidget(Chip(tr("Только через VPN", "VPN only"),
                                       "block" if entry.blocked else "vpn" if entry.steel else "browser",
                                       symbol="lock" if entry.blocked else "shield16"))
-            if entry.steel:
-                self.chips.addWidget(Chip(tr("Шлюз проверен", "Gateway checked"), "steel", symbol="lock"))
         if rule.kind == "site" and (rule.private_only or entry.browser_name):
             name = entry.browser_name or tr("Приватный браузер", "Private browser")
             self.chips.addWidget(Chip(name, "browser", entry.browser_picture or None))
@@ -219,11 +243,7 @@ class SiteRecord(QFrame):
         self.paint_arrow()
 
     def paint_arrow(self):
-        picture = icons.pixmap("chevron", C["text3"], 16)
-        if self.open:
-            from PySide6.QtGui import QTransform
-            picture = picture.transformed(QTransform().rotate(90), Qt.TransformationMode.SmoothTransformation)
-        self.arrow.setPixmap(picture)
+        self.arrow.turn(self.open)
 
     def update_entry(self, entry):
         def fields(e):
@@ -249,9 +269,9 @@ class SiteRecord(QFrame):
         if open_:
             if self.body is None:
                 self.build_body()
-            motion.expand(self.body, True, fade=False, duration=200)
+            motion.expand(self.body, True)
         elif self.body is not None:
-            motion.expand(self.body, False, fade=False, duration=200)
+            motion.expand(self.body, False)
 
     def prepare(self):
         """Build the card's fields while the pointer rests on it, so a click only animates."""
@@ -275,7 +295,7 @@ class SiteRecord(QFrame):
             line()
             holder = QWidget()
             grid = QHBoxLayout(holder)
-            grid.setContentsMargins(px(14), px(12), px(14), px(12))
+            grid.setContentsMargins(px(14), px(16), px(14), px(16))
             grid.setSpacing(px(12))
             title = QHBoxLayout()
             title.setSpacing(px(6))
@@ -284,7 +304,7 @@ class SiteRecord(QFrame):
                 yolk.setPixmap(_yolk(px(14)))
                 title.addWidget(yolk, 0, Qt.AlignmentFlag.AlignTop)
             name = QLabel(caption, objectName="desc")
-            name.setStyleSheet(f"color: {C['text2']}; font-size: 13px;")
+            name.setStyleSheet(f"color: {C['text2']}; font-size: {px(13)}px;")
             title.addWidget(name, 0, Qt.AlignmentFlag.AlignTop)
             title.addStretch()
             left = QWidget()
@@ -311,6 +331,9 @@ class SiteRecord(QFrame):
         if entry.access:
             hint(entry.access)
         if rule.kind == "site":
+            if rule.target.lower().startswith("http://"):
+                hint(tr("Этот сайт без шифрования. Пароли и карты на нём лучше не вводить.",
+                        "This site has no encryption. Better not to enter passwords or cards there."))
             # Браузер
             right = field_row(tr("Браузер", "Browser"))
             choose = QHBoxLayout()
@@ -318,7 +341,7 @@ class SiteRecord(QFrame):
             browser = Select("field")
             browser.addItem(tr("Как обычно", "As usual"), None)
             if rule.private_only:
-                browser.addItem(entry.browser_name or tr("Выбери приватный браузер", "Choose private browser"), "private")
+                browser.addItem(entry.browser_name or tr("Выберите приватный браузер", "Choose private browser"), "private")
             for name, exe, picture in catalog.browsers:
                 browser.addItem(QIcon(picture) if isinstance(picture, QPixmap) else picture or QIcon(), name, exe)
             if rule.browser and browser.findData(rule.browser) < 0:
@@ -378,8 +401,11 @@ class SiteRecord(QFrame):
             outer.addWidget(panel)
 
             def toggle_details(on):
+                if on != self.details_open:
+                    motion.expand(panel, on)
+                else:
+                    panel.setVisible(on)
                 self.details_open = on
-                panel.setVisible(on)
                 details.setText(tr("Скрыть подробности", "Hide details") if on else tr("Подробнее", "Details"))
             details.clicked.connect(lambda: toggle_details(not self.details_open))
             toggle_details(self.details_open)
@@ -406,23 +432,30 @@ class SiteRecord(QFrame):
             right.addWidget(keep)
         if rule.kind == "app" and rule.route != "direct":
             zone = Toggle(tr("Часы по стране VPN, пока приложение открыто", "Clock in the VPN's country while open"),
-                          rule.zone, tr("Пока приложение открыто, часы Windows показывают время страны VPN. Твоё "
-                                        "время видно рядом",
-                                        "While the app is open the Windows clock shows the VPN country's time. Yours "
-                                        "is next to it"))
-            zone.toggled.connect(lambda on: change(zone=on))
+                          rule.zone, tr("Пока приложение открыто, часы Windows показывают время страны VPN. Ваше "
+                                        "время останется на панели задач",
+                                        "While the app is open the Windows clock shows the VPN country's time. Your "
+                                        "own stays on the taskbar"))
+
+            def follow(on):
+                from ui import timecard
+                import privacy_guard
+                data = privacy_guard.settings()
+                seen = data["zone_seen"]
+                if on and seen.get("iana") and not timecard.ask(self, seen["iana"], seen.get("country", "")):
+                    zone.blockSignals(True)
+                    zone.setChecked(False)
+                    zone.blockSignals(False)
+                    return
+                if on and data["zone_follow"] == "off":
+                    privacy_guard.update(zone_follow="apps")
+                change(zone=on)
+            zone.toggled.connect(follow)
             right.addWidget(zone)
         if rule.kind == "site":
-            right = field_row(tr("Шифрование", "Encryption"))
-            if rule.target.lower().startswith("http://"):
-                hint(tr("Сайт без HTTPS: всё, что ты введёшь, могут прочитать по дороге. Не вводи пароли.", "The site has no HTTPS: what you type can be read "
-                                                                   "on the way. Don't enter passwords."))
-            test = QPushButton(tr("Проверить соединение", "Check connection"), objectName="link")
-            test.clicked.connect(lambda: catalog.encryption.emit(rule.id))
-            right.addWidget(test, 0, Qt.AlignmentFlag.AlignLeft)
-            right = field_row(tr("Профиль", "Profile"))
+            right = field_row(tr("Приватность", "Privacy"))
             isolated = Toggle(tr("Отдельный вход для сайта", "Separate sign-in for this site"),
-                              rule.isolated, tr("Другие сайты не узнают, что ты здесь бываешь.", "Other sites won't know "
+                              rule.isolated, tr("Другие сайты не узнают, что вы здесь бываете.", "Other sites won't know "
                                                                                            "you come here."))
             isolated.toggled.connect(lambda on: change(isolated=on))
             right.addWidget(isolated)
@@ -433,26 +466,7 @@ class SiteRecord(QFrame):
             private.toggled.connect(lambda on: change(private_only=on))
             right.addWidget(private)
             # Мои данные
-            right = field_row(tr("Мои данные", "My data"), dot=True)
-            # folded by default: the card shows the main things, the cleaning details open on a click
-            summary_words = (tr("вход остаётся", "sign-in kept") if entry.cookies == "keep" else
-                             tr("стирается всё", "everything erased"))
-            more_link = QPushButton(tr(f"Очистка: {summary_words}  ›", f"Cleaning: {summary_words}  ›"),
-                                    objectName="link")
-            more_link.setCursor(Qt.CursorShape.PointingHandCursor)
-            right.addWidget(more_link, 0, Qt.AlignmentFlag.AlignLeft)
-            more = QWidget()
-            more_box = QVBoxLayout(more)
-            more_box.setContentsMargins(0, 0, 0, 0)
-            more_box.setSpacing(px(8))
-            right.addWidget(more)
-            def toggle_cleaning(on):
-                self.cleaning_open = on
-                more.setVisible(on)
-                more_link.setText(more_link.text()[:-1] + ("˅" if on else "›"))
-            toggle_cleaning(self.cleaning_open)
-            more_link.clicked.connect(lambda: toggle_cleaning(not self.cleaning_open))
-            right = more_box
+            right = field_row(tr("Очистка", "Cleaning"))
             grid = QGridLayout()
             grid.setHorizontalSpacing(px(10))
             grid.setVerticalSpacing(px(8))
@@ -475,25 +489,24 @@ class SiteRecord(QFrame):
             grid.setColumnStretch(2, 1)
             right.addLayout(grid)
             fresh = Toggle(tr("Чистые cookies перед каждым открытием", "Fresh cookies before each opening"),
-                           rule.clean_before, tr("Сайт откроется как в первый раз и не узнает тебя", "The site opens as if for the "
+                           rule.clean_before, tr("Сайт откроется как в первый раз и не узнает вас", "The site opens as if for the "
                                                                                     "first time and doesn't "
                                                                                     "recognise you"))
             fresh.toggled.connect(lambda on: change(clean_before=on))
             right.addWidget(fresh)
+            fresh.setVisible(rule.clean_before)     # rare: shown to the one who uses it, to turn it off
         if rule.kind == "site" or rule.route != "direct":
             column = outer
         line()
         foot = QHBoxLayout()
         foot.setSpacing(px(8))
         foot.setContentsMargins(px(14), px(10), px(14), px(12))
-        saved = QLabel(tr("Изменения сохраняются сразу", "Changes are saved at once"), objectName="small")
-        saved.setWordWrap(True)
-        foot.addWidget(saved, 1)
+        foot.addStretch(1)
         launch = QPushButton(tr("Открыть", "Open"))
         launch.setCursor(Qt.CursorShape.PointingHandCursor)
         launch.clicked.connect(lambda: catalog.launch.emit(rule.id))
         foot.addWidget(launch)
-        remove = QPushButton(tr("Удалить запись", "Delete record"), objectName="danger")
+        remove = QPushButton(tr("Удалить", "Delete"), objectName="danger")
         remove.setCursor(Qt.CursorShape.PointingHandCursor)
         remove.clicked.connect(lambda: catalog.remove.emit(rule.id))
         foot.addWidget(remove)
@@ -539,7 +552,7 @@ def _yolk(size):
 
 
 class Catalog(QWidget):
-    """The list: add bar, search, filter (All / Through VPN / Without VPN / Apps only) and the records."""
+    """The list: add bar, search and the records."""
     changed = Signal(str, dict)      # rule id, {field: value}
     remove = Signal(str)
     propose = Signal(str, str)
@@ -553,19 +566,17 @@ class Catalog(QWidget):
 
     def __init__(self):
         super().__init__()
-        from ui.shell import Segmented
         from interface import SearchField
         self.servers, self.browsers = [], []
         self.entries, self.records = [], {}
         self.open_id = None
-        self.filter = 0
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(px(12))
         self.add_bar = QFrame(objectName="record")
         self.add_bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         add = QVBoxLayout(self.add_bar)
-        add.setContentsMargins(px(14), px(12), px(14), px(12))
+        add.setContentsMargins(px(14), px(16), px(14), px(16))
         add.setSpacing(px(6))
         add_line = QHBoxLayout()
         add_line.setSpacing(px(8))
@@ -581,23 +592,16 @@ class Catalog(QWidget):
         cancel.clicked.connect(lambda: self.show_add(False))
         add_line.addWidget(cancel)
         add.addLayout(add_line)
-        self.add_hint = QLabel(tr("Например, spotify.com. Подключение и браузер выберешь потом.",
+        self.add_hint = Paragraph(tr("Например, spotify.com. Подключение и браузер выберете потом.",
                                   "For example, spotify.com. You choose the connection and browser later."),
                                objectName="desc")
         self.add_hint.setWordWrap(True)
         add.addWidget(self.add_hint)
         self.add_bar.hide()
         column.addWidget(self.add_bar)
-        self.tools = tools = QBoxLayout(QBoxLayout.Direction.LeftToRight)
-        tools.setSpacing(px(10))
         self.search = SearchField(tr("Найти сайт или приложение", "Find a site or app"))
         self.search.textChanged.connect(lambda _t: self.render(animate=True))
-        tools.addWidget(self.search, 1)
-        self.filters = Segmented([tr("Все", "All"), tr("Через VPN", "Through VPN"), tr("Без VPN", "Without VPN"),
-                                  tr("Только приложения", "Apps only")])
-        self.filters.changed.connect(self.choose_filter)
-        tools.addWidget(self.filters, 0, Qt.AlignmentFlag.AlignLeft)
-        column.addLayout(tools)
+        column.addWidget(self.search)
         self.list = QVBoxLayout()
         self.list.setSpacing(px(8))
         column.addLayout(self.list)
@@ -620,16 +624,6 @@ class Catalog(QWidget):
     def minimumSizeHint(self):
         return QSize(px(240), super().minimumSizeHint().height())
 
-    def resizeEvent(self, event):
-        """In a narrow window the filter goes under the search instead of out of sight."""
-        super().resizeEvent(event)
-        room = event.size().width()
-        beside = room >= self.filters.full_width() + px(10) + px(180)
-        way = QBoxLayout.Direction.LeftToRight if beside else QBoxLayout.Direction.TopToBottom
-        if self.tools.direction() != way:
-            self.tools.setDirection(way)
-        self.filters.fit(10 ** 6 if beside else room)
-
     def set_choices(self, servers, browsers):
         self.servers, self.browsers = list(servers), list(browsers)
 
@@ -641,8 +635,6 @@ class Catalog(QWidget):
             self.open_id = open_id
             selected = next((e for e in self.entries if e.rule.id == open_id), None)
             if selected and not self.visible(selected):
-                self.filter = 0
-                self.filters.set_current(0)
                 self.search.blockSignals(True)
                 self.search.clear()
                 self.search.blockSignals(False)
@@ -677,7 +669,7 @@ class Catalog(QWidget):
             self.add_hint.setText(tr(f"Потом сюда же можно добавить {name}.",
                                      f"You can add {name} here afterwards."))
         else:
-            self.add_hint.setText(tr("Например, spotify.com. Подключение и браузер выберешь потом.",
+            self.add_hint.setText(tr("Например, spotify.com. Подключение и браузер выберете потом.",
                                      "For example, spotify.com. You choose the connection and browser later."))
 
     def leave(self, rule_id, done):
@@ -694,10 +686,6 @@ class Catalog(QWidget):
         if text:
             self.add.emit(text)
 
-    def choose_filter(self, index):
-        self.filter = index
-        self.render(animate=True)
-
     def toggle(self, rule_id):
         opening = self.open_id != rule_id
         if self.open_id in self.records:
@@ -713,22 +701,21 @@ class Catalog(QWidget):
             words = [rule.name, rule.target, *(app.name for app, _p in entry.apps)]
             if not any(query in str(word).casefold() for word in words):
                 return False
-        if self.filter == 1:
-            return rule.route != "direct"
-        if self.filter == 2:
-            return rule.route == "direct"
-        if self.filter == 3:
-            return rule.kind == "app" or bool(entry.apps)
         return True
 
     def render(self, animate=False):
-        while self.list.count():
-            self.list.takeAt(0)
+        wanted = [self.records[entry.rule.id] for entry in self.entries if self.visible(entry)]
+        if [self.list.itemAt(i).widget() for i in range(self.list.count())] != wanted:
+            # removeWidget, not takeAt: an item taken out but still alive keeps the widget's size cache to itself, and
+            # the list then doesn't follow the record while it unfolds
+            for record in self.records.values():
+                self.list.removeWidget(record)
+            for record in wanted:
+                self.list.addWidget(record)
         shown = []
         for entry in self.entries:
             record = self.records[entry.rule.id]
             if self.visible(entry):
-                self.list.addWidget(record)
                 record.show()
                 shown.append(record)
             else:
@@ -736,7 +723,7 @@ class Catalog(QWidget):
         query = self.search.text().strip()
         self.empty.setVisible(not shown)
         if not self.entries and not query:
-            self.empty_text.setText(tr("Пока пусто. Добавь сайт, например youtube.com.",
+            self.empty_text.setText(tr("Пока пусто. Добавьте сайт, например youtube.com.",
                                        "Empty for now. Add a site such as youtube.com."))
             self.empty_add.hide()
         else:

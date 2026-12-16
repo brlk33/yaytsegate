@@ -157,7 +157,7 @@ def items(results, *, kill_on=False, tun_on=None):
                          tr(f"Сайты видят адрес VPN: {result.address}.", f"Sites see the VPN's address: {result.address}."), None))
         elif result.state == "leak":
             rows.append(("bad", tr(f"{result.tool}: мимо VPN", f"{result.tool}: around the VPN"), tr(
-                f"Сайты видят твой настоящий адрес: {result.address}.",
+                f"Сайты видят ваш настоящий адрес: {result.address}.",
                 f"Sites see your real address: {result.address}."), "strict"))
         elif result.state == "offline":
             rows.append(("ok" if kill_on else "warn", tr(f"{result.tool}: нет соединения", f"{result.tool}: no connection"),
@@ -181,7 +181,7 @@ def items(results, *, kill_on=False, tun_on=None):
 
 EXPLAIN = tr(
     "curl, PowerShell, Python, Node.js и WSL по очереди спросят у сайта api.ipify.org, с какого адреса они пришли. "
-    "Если программа идёт мимо VPN, сайт увидит твой настоящий адрес. Яйцегейт покажет адрес не полностью и не "
+    "Если программа идёт мимо VPN, сайт увидит ваш настоящий адрес. Яйцегейт покажет адрес не полностью и не "
     "сохранит.",
     "curl, PowerShell, Python, Node.js and WSL in turn ask api.ipify.org which address they came from. If a program "
     "goes around the VPN, the site sees your real address. Yaytsegate shows the address in part and doesn't store it.")

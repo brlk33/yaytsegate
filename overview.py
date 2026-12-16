@@ -99,11 +99,11 @@ class ProtectionRow(QFrame):
         super().__init__(objectName="setRow")
         self.key, self.action, self.shown = item.key, None, None
         line = QHBoxLayout(self)
-        line.setContentsMargins(0, px(10), 0, px(10))
+        line.setContentsMargins(0, px(14), 0, px(14))
         line.setSpacing(px(12))
         line.addWidget(Plate(item.icon, tint), 0, Qt.AlignmentFlag.AlignVCenter)
         text = QVBoxLayout()
-        text.setSpacing(px(1))
+        text.setSpacing(px(4))
         self.title = label(item.title, "setLabel")
         self.note = wrapped("", "desc")
         text.addWidget(self.title)
@@ -272,7 +272,7 @@ class Overview(QWidget):
         self.privacy_holder = QVBoxLayout()
         column.addLayout(self.privacy_holder)
         self.privacy_signature = None
-        self.vpn_title = label(tr("Твой VPN", "Your VPN"), "section")
+        self.vpn_title = label(tr("Ваш VPN", "Your VPN"), "section")
         column.addWidget(self.vpn_title)
         self.findings_group = Grouped()
         column.addWidget(self.findings_group)
@@ -367,7 +367,7 @@ class Overview(QWidget):
         self.stats["protections"] = (good, total)
         self.show_stats({})
         if total and good == total:
-            self.headline.setText(tr("Ты под защитой", "You're protected"))
+            self.headline.setText(tr("Вы под защитой", "You're protected"))
             self.sub.setText(tr("Всё важное включено.",
                                 "Everything important is on."))
             self.badge.set_state("on", tr("Защита работает", "Protection is on"))
@@ -407,7 +407,7 @@ class Overview(QWidget):
                                                                                      "protection state"))
         apps = self.stats.get("apps")
         if apps:
-            self.tiles["apps"].show_value(number=apps[0], caption=tr(f"проверено · с данными о тебе: {apps[1]}",
+            self.tiles["apps"].show_value(number=apps[0], caption=tr(f"проверено · с данными о вас: {apps[1]}",
                                                                      f"checked · keeping data about you: {apps[1]}"))
         else:
             self.tiles["apps"].show_value(tr("Не проверены", "Not checked"),
@@ -462,11 +462,11 @@ class Overview(QWidget):
         box = Grouped()
         row = QFrame(objectName="setRow")
         line = QHBoxLayout(row)
-        line.setContentsMargins(0, px(10), 0, px(10))
+        line.setContentsMargins(0, px(14), 0, px(14))
         line.setSpacing(px(12))
         line.addWidget(Plate("windows", "rose" if important else "butter"))
         words = QVBoxLayout()
-        words.setSpacing(px(1))
+        words.setSpacing(px(4))
         words.addWidget(label(tr("Рекомендации для Windows", "Recommendations for Windows"), "setLabel"))
         words.addWidget(wrapped(text, "desc"))
         line.addLayout(words, 1)
@@ -488,12 +488,12 @@ class Overview(QWidget):
         for state, title, note, *rest in findings:
             row = QFrame(objectName="setRow")
             line = QHBoxLayout(row)
-            line.setContentsMargins(0, px(10), 0, px(10))
+            line.setContentsMargins(0, px(14), 0, px(14))
             line.setSpacing(px(12))
             line.addWidget(Plate({"on": "check", "warn": "eye", "info": "server", "off": "tracker"}[state],
                                  {"on": "mint", "warn": "butter", "info": "sky", "off": "stone"}[state]))
             text = QVBoxLayout()
-            text.setSpacing(px(1))
+            text.setSpacing(px(4))
             text.addWidget(label(title, "setLabel"))
             if note:
                 text.addWidget(wrapped(note, "desc"))
@@ -517,20 +517,20 @@ def offer_dialog(window, items, snoozed):
     from interface import Switch
     from widgets import set_row, show_dialog
     reasons = {
-        "vpn_start": tr("Включишь компьютер — VPN уже работает.",
+        "vpn_start": tr("VPN заработает сразу, как включится компьютер.",
                         "Turn on the computer and the VPN is already working."),
         "setup": tr("Яйцегейт будет работать, когда окно закрыто. Windows один раз спросит разрешение настроить "
                     "брандмауэр.",
                     "Yaytsegate works while the window is closed. Windows asks once for permission to set up the "
                     "firewall."),
-        "strict": tr("Если VPN отключится, сайты из списка не узнают твой настоящий адрес.",
+        "strict": tr("Если VPN отключится, сайты из списка не узнают ваш настоящий адрес.",
                      "If the VPN drops, sites on the list won't learn your real address."),
         "firewall": tr("Программы из списка не пройдут мимо VPN.", "Programs on the list can't go around the VPN."),
-        "guard": tr("Браузер не скажет сайтам, где ты и какой у тебя адрес.", "The browser won't tell sites where you are or "
+        "guard": tr("Браузер не скажет сайтам, где вы и какой у вас адрес.", "The browser won't tell sites where you are or "
                                                                     "your address."),
-        "private": tr("Отдельный браузер для того, что не хочешь связывать со своим именем.",
+        "private": tr("Отдельный браузер для того, что не хотите связывать со своим именем.",
                       "A separate browser for things you don't want linked to your name."),
-        "trackers": tr("Реклама не узнает, какие сайты ты открываешь.", "Ads won't learn which sites you open."),
+        "trackers": tr("Реклама не узнает, какие сайты вы открываете.", "Ads won't learn which sites you open."),
         "windows": tr("Windows перестанет отдавать программам рекламный номер, а сайтам список языков.",
                       "Windows stops giving programs the advertising ID and sites the language list."),
     }

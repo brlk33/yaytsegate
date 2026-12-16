@@ -72,10 +72,10 @@ class LinkRow(QFrame):
         super().__init__(objectName="setRow")
         self.link = link
         line = QHBoxLayout(self)
-        line.setContentsMargins(0, scaled(9), 0, scaled(9))
+        line.setContentsMargins(0, scaled(13), 0, scaled(13))
         line.setSpacing(scaled(12))
         words = QVBoxLayout()
-        words.setSpacing(scaled(1))
+        words.setSpacing(scaled(4))
         title = Elided(link.site)
         words.addWidget(title)
         words.addWidget(Elided(site_line(link), "desc"))
@@ -129,8 +129,8 @@ class AccountsView(QWidget):
         outer.addLayout(head)
         outer.addWidget(label(tr("Привязанные аккаунты", "Linked accounts"), "section"))
         outer.addWidget(wrapped(tr(
-            "В какие сайты и сервисы ты вошёл из программ. Яйцегейт видит, что вход есть, но сам ключ не читает. "
-            "«Стереть» удалит вход с этого компьютера. Чтобы закрыть доступ совсем, отключи программу на самом сайте.",
+            "В какие сайты и сервисы вы вошли из программ. Яйцегейт видит, что вход есть, но сам ключ не читает. "
+            "«Стереть» удалит вход с этого компьютера. Чтобы закрыть доступ совсем, отключите программу на самом сайте.",
             "Which sites and services you signed in to from programs. Yaytsegate sees that there's a sign-in but "
             "doesn't read the key. “Erase” deletes the sign-in from this computer. To close access completely, "
             "disconnect the program on the site itself."), "desc"))

@@ -67,10 +67,16 @@ def main():
     suffix = "-dirty" if dirty else ""
     (ROOT / "build_info.py").write_text(f'COMMIT = "{commit}{suffix}"' + chr(10), encoding="utf-8")
     package = BUILD / "app"
+    import comtypes.client          # extension_setup: the accessibility interface is packed ready-made
+    comtypes.client.GetModule("UIAutomationCore.dll")
+    ready = ("comtypes.stream", "comtypes.gen.UIAutomationClient", "comtypes.gen.stdole",
+             "comtypes.gen._944DE083_8FB8_45CF_BCB7_C477ACB2F897_0_1_0",
+             "comtypes.gen._00020430_0000_0000_C000_000000000046_0_2_0")
     freeze(product.APP_ID, "settings_app.py", package,
            "--add-data", str(ROOT / "checked.png") + ":.",
            "--add-data", str(ROOT / "assets") + ":assets",
-           "--version-file", version_file(product.NAME))
+           "--version-file", version_file(product.NAME),
+           *(part for name in ready for part in ("--hidden-import", name)))
     files = package / product.APP_ID
     build_core(files)
     import firewall
@@ -93,7 +99,9 @@ def package_installer(files):
             if file.is_file():
                 archive.write(file, file.relative_to(files).as_posix())
     freeze(Path(product.INSTALLER).stem, "setup_launcher.py", DIST,
-           "--onefile", "--version-file", version_file(product.NAME + " — установка"), "--add-data", str(payload) + ":.", "--add-data", str(ROOT / "assets" / "logo.png") + ":assets")
+           "--onefile", "--version-file", version_file(product.NAME + " — установка"), "--add-data", str(payload) + ":.",
+           *(part for side in (92, 138, 184)
+             for part in ("--add-data", str(ROOT / "assets" / f"setup-{side}.png") + ":assets")))
     print(DIST / product.INSTALLER)
 
 

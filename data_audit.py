@@ -75,7 +75,7 @@ NOTES = {
             "The VPN can't connect without this data, so it can't be encrypted."),
     "log": ("Журналы могут содержать адреса сайтов и серверов.", "Logs may contain site and server addresses."),
     "history": ("Показывает, куда подключались программы.", "Shows where apps connected to."),
-    "backup": ("Эту копию может прочитать любая программа. Включи шифрование копий в настройках очистки.",
+    "backup": ("Эту копию может прочитать любая программа. Включите шифрование копий в настройках очистки.",
                "Any program can read this copy. Turn on encryption of copies in the cleanup settings."),
     "temp": ("Осталось от прерванной работы. Можно удалить.", "Left over from interrupted work. You can delete it."),
 }

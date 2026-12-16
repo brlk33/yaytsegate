@@ -6,10 +6,11 @@ Nothing moves by itself in the background; every animation belongs to a change t
 All of it is skipped when motion is reduced (Windows setting or the app's own switch), offscreen or while the
 window is minimised or in the tray (interface.MOTION["paused"]).
 """
-from PySide6.QtCore import (QEasingCurve, QEvent, QObject, QPointF, QPropertyAnimation, QRect, QTimer, QVariantAnimation,
-                            Qt)
+from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPointF, QRect, QTimer, Qt
 from PySide6.QtWidgets import QAbstractScrollArea, QGraphicsOpacityEffect, QLabel, QPlainTextEdit, QTextEdit, QWidget
 
+from ui.clock import Motion
+from ui.hub import hub
 from ui.tokens import MOTION
 
 
@@ -19,13 +20,14 @@ def enabled():
 
 
 def curve(kind="standard"):
-    """Every move uses the design's soft ease, cubic-bezier(.2, .7, .2, 1) (docs/design/v2/HANDOFF.md, section 9)."""
+    """One soft curve for every move. It sets off gently: a curve that covers most of the way in the first frames
+    looks torn at 60 frames a second, however even the frames are."""
     if kind == "inout":
         return QEasingCurve(QEasingCurve.Type.InOutCubic)
     if kind == "in":
         return QEasingCurve(QEasingCurve.Type.InCubic)
     c = QEasingCurve(QEasingCurve.Type.BezierSpline)
-    c.addCubicBezierSegment(QPointF(0.2, 0.7), QPointF(0.2, 1.0), QPointF(1.0, 1.0))
+    c.addCubicBezierSegment(QPointF(0.3, 0.06), QPointF(0.18, 1.0), QPointF(1.0, 1.0))
     return c
 
 
@@ -44,7 +46,7 @@ def tween(owner, start, end, duration, on_value, kind="standard", done=None, del
         if done:
             done()
         return None
-    animation = QVariantAnimation(owner)
+    animation = Motion(owner)
     animation.setStartValue(start)
     animation.setEndValue(end)
     animation.setDuration(int(duration))
@@ -91,47 +93,74 @@ def stagger(widgets, step=35, limit=10):
         fade_in(widget, delay=index * step)
 
 
+def natural_height(widget):
+    """How tall the widget wants to be at its present width (wrapped texts included)."""
+    layout = widget.layout()
+    if layout is not None and layout.hasHeightForWidth():
+        return layout.totalHeightForWidth(widget.width())
+    return widget.sizeHint().height()
+
+
 def expand(widget, show, done=None, fade=True, duration=None):
-    """Disclosure: the height grows to its natural size or shrinks to zero (240 ms). `fade` False: height only,
-    for big blocks where an opacity effect would re-render everything on every frame.
-    A new call takes over from the one still running: two at once left a block half open, its text cut off."""
+    """Disclosure: an opening reveals the content like a blind, a closing covers it. The content is laid out once, at
+    its full size, and stays still while only the visible part grows: squeezing it on every frame made the texts
+    jump. Opening and closing share one curve and duration, so a list where one item closes while another opens
+    moves as one piece. `fade`: kept for callers, the blind needs none.
+    A new call takes over from the one still running."""
     turn = widget.__dict__.get("_expanding", 0) + 1
     widget._expanding = turn
+    duration = duration or MOTION["expand"]
+    layout = widget.layout()
 
     def height(value):
         if widget._expanding == turn:
-            widget.setMaximumHeight(int(value))
+            widget.setMaximumHeight(int(round(value)))
 
-    def last(action):
-        def run():
-            if widget._expanding == turn:
-                action()
-        return run
+    def finish():
+        if widget._expanding != turn:
+            return
+        if layout is not None:
+            layout.setEnabled(True)
+        if not show:
+            widget.hide()
+        widget.setMaximumHeight(16777215)
+        if layout is not None:
+            layout.invalidate()
+        if done:
+            done()
+    start = widget.height() if widget.isVisible() else 0
+    if not enabled():
+        widget.setVisible(show)
+        finish()
+        return
     if show:
+        if layout is not None:
+            layout.setEnabled(True)
         widget.setMaximumHeight(16777215)
         widget.show()
-        target = widget.sizeHint().height()
-        if not enabled():
-            if done:
-                done()
-            return
-        widget.setMaximumHeight(0)
-        if fade:
-            fade_in(widget)
-
-        def finish():
-            widget.setMaximumHeight(16777215)
-            if done:
-                done()
-        tween(widget, 0, target, duration or MOTION["expand"], height, done=last(finish))
+        host = widget.parentWidget()
+        if host is not None and host.layout() is not None:
+            host.layout().activate()            # gives the widget its width
+        target = natural_height(widget)
+        if layout is not None:
+            for _pass in range(2):          # wrapped texts learn their height only after they have got their width
+                widget.resize(widget.width(), target)
+                layout.activate()
+                for child in widget.findChildren(QWidget):       # only the inside: the list must not jump ahead
+                    if child.layout() is not None:
+                        child.layout().activate()
+                target = natural_height(widget)
+            widget.resize(widget.width(), target)
+            layout.activate()
+            layout.setEnabled(False)
+        else:
+            widget.resize(widget.width(), target)
+        widget.setMaximumHeight(start)
     else:
-        def finish():
-            widget.hide()
-            widget.setMaximumHeight(16777215)
-            if done:
-                done()
-        tween(widget, widget.height(), 0, (duration or MOTION["expand"]) - 40, height, kind="inout",
-              done=last(finish))
+        target = 0
+        if layout is not None:
+            layout.setEnabled(False)
+    tween(widget, float(start), float(target), duration, height, done=finish)
 
 
 def slide(widget, rect, duration=None, kind="standard"):
@@ -142,7 +171,7 @@ def slide(widget, rect, duration=None, kind="standard"):
     previous = getattr(widget, "_slide", None)
     if previous is not None:
         previous.stop()
-    animation = QPropertyAnimation(widget, b"geometry", widget)
+    animation = Motion(widget, b"geometry", widget)
     animation.setDuration(duration or MOTION["page"])
     animation.setEasingCurve(curve(kind))
     animation.setStartValue(widget.geometry())
@@ -230,7 +259,7 @@ class _Indicator(QWidget):
         super().__init__(area)
         self.area = area
         self.bar = 0.0
-        self.fade = 0.0
+        self.fade = self.goal = 0.0
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         self.hide_timer = QTimer(self, singleShot=True, interval=900)
@@ -240,13 +269,20 @@ class _Indicator(QWidget):
         bar.rangeChanged.connect(lambda *_: self.refresh())
         self.refresh()
 
+    # Only the strip that changes is painted again, not the whole page under it.
+    def _bar_strip(self):
+        self.update(self.width() - 8, 0, 8, self.height())
+
+    def _fade_strip(self):
+        self.update(0, self.height() - 40, self.width(), 40)
+
     def _set_bar(self, value):
         self.bar = float(value)
-        self.update()
+        self._bar_strip()
 
     def _set_fade(self, value):
         self.fade = float(value)
-        self.update()
+        self._fade_strip()
 
     def scrolled(self, _value):
         if self.area.verticalScrollBar().maximum() > 0:
@@ -264,9 +300,11 @@ class _Indicator(QWidget):
         self.raise_()
         bar = self.area.verticalScrollBar()
         more = 1.0 if bar.value() < bar.maximum() else 0.0
-        if more != self.fade and abs(more - self.fade) > .01:
-            tween(self, self.fade, more, 300, self._set_fade)
-        self.update()
+        if more != self.goal:       # the goal, not the present value: a fade just started has hardly moved yet
+            self.goal = more
+            tween(self, self.fade, more, 300, lambda v, goal=more: self._set_fade(v) if self.goal == goal else None)
+        if self.bar:
+            self._bar_strip()
 
     def paintEvent(self, event):
         from PySide6.QtGui import QColor, QLinearGradient, QPainter
@@ -282,7 +320,8 @@ class _Indicator(QWidget):
             solid = QColor(base)
             solid.setAlphaF(base.alphaF() * self.fade)
             gradient.setColorAt(1, solid)
-            p.fillRect(0, self.height() - 40, self.width(), 40, gradient)
+            side = 12 if _in_dialog(self.area) else 0       # a dialog's corners are round there
+            p.fillRect(side, self.height() - 40, self.width() - 2 * side, 40, gradient)
         bar = self.area.verticalScrollBar()
         if self.bar > 0 and bar.maximum() > 0:
             total = bar.maximum() + bar.pageStep()
@@ -324,4 +363,4 @@ class QuietScroll(QObject):
 def install_quiet_scroll(app):
     if not hasattr(app, "_quiet_scroll"):
         app._quiet_scroll = QuietScroll(app)
-        app.installEventFilter(app._quiet_scroll)
+        hub(app).add(SHOWN, app._quiet_scroll.eventFilter)

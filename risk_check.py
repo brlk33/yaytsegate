@@ -34,6 +34,17 @@ def refresh(port):
     zone_browser.remember_zone(zone["iana"] if zone else "")
 
 
+def remember():
+    """For the card on Home (ui/timecard.py): which zone the VPN's exit is in while the clock shows another one."""
+    import privacy_guard
+    with LOCK:
+        zone, checked = STATE["zone"], STATE["checked"]
+    seen = {"iana": zone["iana"], "country": zone["country"]} if zone and zone["iana"] else {}
+    data = privacy_guard.settings()
+    if checked and not data.get("zone_backup") and data["zone_seen"] != seen:
+        privacy_guard.update(zone_seen=seen)
+
+
 def due():
     return time.monotonic() - STATE["checked"] > INTERVAL
 
@@ -45,7 +56,7 @@ def current():
     if not zone:
         return None
     return tr(f"Часы компьютера отличаются от страны VPN ({zone['country']}) на {zone['hours']} ч. По разнице сайт "
-              f"поймёт, что ты через VPN. Открой его из Яйцегейта: браузер покажет время страны VPN.",
+              f"поймёт, что вы через VPN. Откройте его из Яйцегейта: браузер покажет время страны VPN.",
               f"This computer's clock differs from the VPN country ({zone['country']}) by {zone['hours']} h. The "
               f"difference tells the site you use a VPN. Open it from Yaytsegate: the browser shows the VPN "
               f"country's time.")

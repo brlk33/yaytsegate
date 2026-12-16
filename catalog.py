@@ -34,7 +34,7 @@ def risk(kind, stream, method="", insecure=False):
     if kind in (4, 10) and not secured:
         return tr("Без шифрования: провайдер видит, какие сайты открываются", "No encryption: your provider sees the sites you open")
     if kind == 5 and not secured:
-        return tr("VLESS без TLS: провайдер видит, что ты открываешь", "VLESS without TLS: the provider sees what you open")
+        return tr("VLESS без TLS: провайдер видит, что вы открываете", "VLESS without TLS: the provider sees what you open")
     if kind == 1 and not secured:
         return tr("VMess без TLS: провайдеру легко узнать в нём VPN", "VMess without TLS: the provider easily spots a "
                                                                   "VPN in it")

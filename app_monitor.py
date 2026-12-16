@@ -694,7 +694,7 @@ class Monitor:
             lines.append(tr(f"Сейчас работает процессов: {len(self.processes)} ({', '.join(names[:5])}).",
                             f"Processes running now: {len(self.processes)} ({', '.join(names[:5])})."))
         else:
-            lines.append(tr("Запусти программу, чтобы увидеть, что она делает.",
+            lines.append(tr("Запустите программу, чтобы увидеть, что она делает.",
                             "Start the program to see what it does."))
         rows = [row for row in self.destinations() if row[1] != "local"]
         if rows:
@@ -797,10 +797,10 @@ def profile(group):
     size = app_cleanup.size_text
     lines = []
     if "login" in totals:
-        lines.append(tr("Помнит, что ты вошёл в аккаунт.",
+        lines.append(tr("Помнит, что вы вошли в аккаунт.",
                         "Remembers that you're signed in."))
     if "identity" in totals:
-        lines.append(tr("Хранит номер, по которому узнаёт твой компьютер, или лицензию.",
+        lines.append(tr("Хранит номер, по которому узнаёт ваш компьютер, или лицензию.",
                         "Keeps a number it recognises your computer by, or a licence."))
     if "keys" in totals:
         lines.append(tr("Здесь лежат ключи или учётные данные.", "Keys or credentials are stored here."))

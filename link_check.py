@@ -16,8 +16,8 @@ from i18n import tr
 from privacy_audit import ATTENTION, CHECKED, PROBLEM
 
 HIGH, MEDIUM, LOW = "high", "medium", "low"
-NOTE = tr("Яйцегейт смотрит на саму ссылку и не открывает её. Новую подделку он может не узнать. Пароли вводи только "
-          "на сайтах, которые открыл сам.",
+NOTE = tr("Яйцегейт смотрит на саму ссылку и не открывает её. Новую подделку он может не узнать. Пароли вводите только "
+          "на сайтах, которые открыли сами.",
           "Yaytsegate looks at the link itself and doesn't open it. It may not recognise a new fake. Enter passwords "
           "only on sites you opened yourself.")
 
@@ -233,7 +233,7 @@ def check_url(text):
         host = (parts.hostname or "").rstrip(".")
         port = parts.port
     except ValueError:
-        return LinkReport("•••", signals=[Signal("broken", MEDIUM, tr("Это не похоже на ссылку. Проверь, всё ли "
+        return LinkReport("•••", signals=[Signal("broken", MEDIUM, tr("Это не похоже на ссылку. Проверьте, всё ли "
                                                                       "скопировалось.",
                                                                     "This doesn't look like a link. Check that you "
                                                                     "copied all of it."))])
@@ -306,7 +306,7 @@ def check_url(text):
     if port and port not in (80, 443, 8080, 8443):
         signals.append(Signal("port", LOW, tr(f"Необычный порт {port}.", f"An unusual port {port}.")))
     if parts.scheme == "http" and not implied and address is None:
-        signals.append(Signal("http", LOW, tr("Сайт без HTTPS: всё, что введёшь, могут прочитать по дороге.",
+        signals.append(Signal("http", LOW, tr("Сайт без HTTPS: всё, что введёте, могут прочитать по дороге.",
                                               "The site has no HTTPS: whatever you type can be read on the way.")))
     for key, value in parse_qsl(parts.query, keep_blank_values=True):
         value = unquote(value)
@@ -319,8 +319,8 @@ def check_url(text):
                 signals.append(Signal("redirect", MEDIUM, tr(f"Ссылка переадресует на другой сайт: {target}.",
                                                              f"The link redirects to another site: {target}.")))
         if SECRET_KEYS.match(key):
-            signals.append(Signal("secret", LOW, tr(f"Не пересылай эту ссылку: в ней ключ «{key}», по которому могут "
-                                                    f"войти от твоего имени.",
+            signals.append(Signal("secret", LOW, tr(f"Не пересылайте эту ссылку: в ней ключ «{key}», по которому могут "
+                                                    f"войти от вашего имени.",
                                                     f"Don't forward this link: it has the “{key}” key that lets "
                                                     f"others sign in as you.")))
     unique = {}

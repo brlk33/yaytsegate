@@ -69,7 +69,7 @@ def vpn_findings(client, servers):
                              risky[0].risk))
         else:
             findings.append((ON, tr("Все серверы с современным шифрованием", "Every server uses modern encryption"),
-                             tr("Провайдер не видит, какие сайты ты открываешь через VPN.",
+                             tr("Провайдер не видит, какие сайты вы открываете через VPN.",
                                 "Your provider doesn't see which sites you open through the VPN.")))
     if client is None or getattr(client, "family", "") != "v2rayn":
         return findings
@@ -80,7 +80,7 @@ def vpn_findings(client, servers):
         findings.append((ON, tr("Режим TUN: через VPN идёт всё", "TUN mode: everything goes through the VPN"), ""))
     else:
         findings.append((WARN, tr("Только системный прокси", "System proxy only"),
-                         tr("Игры, консоль и другие программы без прокси идут мимо VPN. Включи TUN, чтобы через VPN "
+                         tr("Игры, консоль и другие программы без прокси идут мимо VPN. Включите TUN, чтобы через VPN "
                             "шёл весь компьютер.",
                             "Games, the console and other programs without a proxy go around the VPN. Turn on TUN to "
                             "send the whole computer through it.")))
@@ -103,14 +103,14 @@ def vpn_findings(client, servers):
     inbound = (settings.get("Inbound") or [{}])
     if isinstance(inbound, list) and inbound and isinstance(inbound[0], dict) and inbound[0].get("AllowLANConn"):
         findings.append((WARN, tr("Прокси открыт для локальной сети", "The proxy is open to the local network"),
-                         tr("Через твой VPN может выйти любой, кто подключён к твоему Wi-Fi. Выключи в v2rayN "
+                         tr("Через ваш VPN может выйти любой, кто подключён к вашему Wi-Fi. Выключите в v2rayN "
                             "«Разрешить подключения из локальной сети».",
                             "Anyone on your Wi-Fi can use your VPN. Turn off “Allow connections from the LAN” in "
                             "v2rayN.")))
     core = settings.get("CoreBasicItem") or {}
     if core.get("LogEnabled") and str(core.get("Loglevel", "")).casefold() in ("debug", "info"):
         findings.append((INFO, tr("v2rayN пишет подробный журнал", "v2rayN keeps a detailed log"),
-                         tr("В нём остаются адреса сайтов, которые ты открывал. Поставь в v2rayN уровень журнала "
+                         tr("В нём остаются адреса сайтов, которые вы открывали. Поставьте в v2rayN уровень журнала "
                             "«warning».",
                             "It keeps the addresses of sites you opened. Set the log level to “warning” in v2rayN.")))
     bare = sum(1 for server in servers if getattr(server, "bare_tls", False))
@@ -214,7 +214,7 @@ def collect(data):
     items.append(Item("setup", "guard", "shield", tr("Работа в фоне", "Background"),
                       ON if installed else OFF, "", "setup", True))
     strict = data.get("strict") or {}
-    items.append(Item("strict", "guard", "lock", tr("Усиленная защита", "Enhanced protection"),
+    items.append(Item("strict", "guard", "lock", tr("Kill switch для сайтов", "The kill switch for sites"),
                       ON if strict.get("enabled") else OFF, "", "strict", True))
     firewall = data.get("firewall")
     if strict.get("enabled") and firewall:

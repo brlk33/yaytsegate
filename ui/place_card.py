@@ -8,6 +8,7 @@ from interface import Dialog, Select, px
 from widgets import Grouped, alert, describe, label, run_task, set_row, wrapped
 
 CHOICES = ("off", "vpn", "own")
+FAMILY = ("Brave", "Chrome", "Edge", "Vivaldi")       # the browsers that need the helper; Firefox has its own setting
 
 
 class PlaceCard(Grouped):
@@ -21,15 +22,15 @@ class PlaceCard(Grouped):
         self.pick.activated.connect(self.choose)
         self.row = set_row(tr("Подмена геолокации", "Location spoofing"), " ", self.pick)
         self.add(self.row)
-        self.help = QPushButton(tr("Как добавить", "How to add"))
+        self.help = QPushButton(tr("Добавить", "Add"), objectName="primary")
         self.help.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.help.clicked.connect(self.explain)
-        self.extension = set_row(tr("Расширение для Brave, Chrome и Edge", "Extension for Brave, Chrome and Edge"), " ",
-                                 self.help)
+        self.help.clicked.connect(self.add_extension)
+        self.target, self.adding = None, False
+        self.extension = set_row(tr("Помощник в браузере", "Browser helper"), " ", self.help)
         self.extension.hide()
         self.add(self.extension)
         for row in (self.row, self.extension):
-            row.layout().setContentsMargins(0, px(12), 0, px(12))
+            row.layout().setContentsMargins(0, px(16), 0, px(16))
         self.show_now()
 
     def show_now(self):
@@ -38,13 +39,13 @@ class PlaceCard(Grouped):
         self.pick.setCurrentIndex(CHOICES.index(data["mode"]))
         name = data.get("name", "")
         describe(self.row, {
-            "off": tr("Браузер не скажет сайту, где ты: это закрыто ниже, в «Браузер не выдаёт адрес».",
+            "off": tr("Браузер не скажет сайту, где вы: это закрыто ниже, в «Браузер не выдаёт адрес».",
                       "The browser won't tell a site where you are: “The browser doesn't give away your address” below "
                       "closes it.") if privacy_guard.settings()["browser_guard"] else
-            tr("Если разрешишь сайту узнать место, браузер назовёт настоящее: найдёт его по Wi-Fi. VPN тут не поможет.",
+            tr("Если разрешите сайту узнать место, браузер назовёт настоящее: найдёт его по Wi-Fi. VPN тут не поможет.",
                "Let a site see your location and the browser names the real one: it finds it by Wi-Fi. The VPN doesn't "
                "help here."),
-            "vpn": tr(f"Сайты видят: {name}. Сменишь сервер — сменится и город.",
+            "vpn": tr(f"Сайты видят: {name}. Смените сервер — сменится и город.",
                       f"Sites see: {name}. Change the server and the city changes too."),
             "own": tr(f"Сайты видят: {name}.", f"Sites see: {name}."),
         }[data["mode"]])
@@ -53,12 +54,56 @@ class PlaceCard(Grouped):
             self.find_extension()
 
     def find_extension(self):
-        def done(found, _error):
-            describe(self.extension, tr(f"Стоит в {', '.join(found)}.", f"Added to {', '.join(found)}.") if found else tr(
-                "Без него эти браузеры откажутся называть место. Для Firefox расширение не нужно.",
-                "Without it these browsers refuse to name a place. Firefox doesn't need it."))
-            self.help.setText(tr("Добавить ещё", "Add to another") if found else tr("Как добавить", "How to add"))
-        run_task(self.owner, geo_spoof.browsers_with_it, done)
+        if self.adding:
+            return
+
+        def look():
+            import browser_roles
+            return geo_spoof.browsers_with_it(), [item for item in browser_roles.installed() if item[0] in FAMILY]
+
+        def done(result, error):
+            if error or self.adding:
+                return
+            have, browsers = result
+            missing = [item for item in browsers if item[0] not in have]
+            self.extension.setVisible(bool(browsers) and geo_spoof.settings()["mode"] != "off")
+            self.target = missing[0] if missing else None
+            self.help.setVisible(self.target is not None)
+            ready = tr(f"Работает в {', '.join(have)}. ", f"Works in {', '.join(have)}. ") if have else ""
+            if self.target:
+                name = self.target[0]
+                self.help.setText(tr(f"Добавить в {name}", f"Add to {name}"))
+                describe(self.extension, ready + tr(
+                    f"Без него {name} не назовёт выбранное место. Яйцегейт сам откроет {name}, добавит помощника и "
+                    f"закроет это окно. 10 секунд не трогайте мышь.",
+                    f"Without it {name} won't name the chosen place. Yaytsegate opens {name} itself, adds the helper "
+                    f"and closes that window. Leave the mouse alone for 10 seconds."))
+            else:
+                describe(self.extension, ready.strip())
+        run_task(self.owner, look, done)
+
+    def add_extension(self):
+        if self.target is None or self.adding:
+            return
+        name, exe = self.target
+        self.adding = True
+        self.help.setEnabled(False)
+        self.help.setText(tr("Добавляем…", "Adding…"))
+
+        def work():
+            import extension_setup
+            geo_spoof.write_extension()
+            extension_setup.add(name, exe, geo_spoof.FOLDER, lambda: name in geo_spoof.browsers_with_it())
+
+        def done(_result, error):
+            self.adding = False
+            self.help.setEnabled(True)
+            if error:
+                import diagnostics
+                diagnostics.log_error("extension", error)
+                extension_help(self.owner, name)
+            self.find_extension()
+        run_task(self.owner, work, done)
 
     def choose(self, _index):
         mode, own = self.pick.currentData(), None
@@ -104,15 +149,17 @@ def sheet(parent, title, width):
     return dialog, body
 
 
-def extension_help(parent):
-    dialog, body = sheet(parent, tr("Как добавить расширение", "How to add the extension"), 520)
+def extension_help(parent, name):
+    dialog, body = sheet(parent, tr(f"{name}: осталось три шага", f"{name}: three steps left"), 520)
     body.addWidget(wrapped(tr(
-        "Браузеры не дают программам ставить расширения, поэтому добавь его сам. Это нужно сделать один раз.",
-        "Browsers don't let programs add extensions, so add it yourself. You do it once."), "muted"))
-    steps = ((tr("Вставь в адресную строку браузера:", "Paste into the browser's address bar:") + " chrome://extensions",
+        "Яйцегейт не нашёл нужную кнопку: похоже, браузер обновился. Добавьте помощника сами, это нужно сделать один "
+        "раз.",
+        "Yaytsegate couldn't find the right button: the browser was probably updated. Add the helper yourself, once."),
+        "muted"))
+    steps = ((tr("Вставьте в адресную строку браузера:", "Paste into the browser's address bar:") + " chrome://extensions",
               "chrome://extensions"),
-             (tr("Включи «Режим разработчика» справа вверху.", "Turn on “Developer mode” at the top right."), ""),
-             (tr("Нажми «Загрузить распакованное расширение» и вставь путь к папке.",
+             (tr("Включите «Режим разработчика» справа вверху.", "Turn on “Developer mode” at the top right."), ""),
+             (tr("Нажмите «Загрузить распакованное расширение» и вставьте путь к папке.",
                  "Press “Load unpacked” and paste the folder's path."), str(geo_spoof.FOLDER)))
     for number, (text, copy) in enumerate(steps, 1):
         line = QHBoxLayout()
@@ -128,8 +175,8 @@ def extension_help(parent):
             line.addWidget(button, 0, Qt.AlignmentFlag.AlignTop)
         body.addLayout(line)
     body.addWidget(wrapped(tr(
-        "Расширение отвечает сайту вместо браузера и ничего никуда не отправляет. Сменишь место в Яйцегейте — оно "
-        "подхватит его за полминуты. После этого обнови страницу сайта.",
+        "Расширение отвечает сайту вместо браузера и ничего никуда не отправляет. Смените место в Яйцегейте — оно "
+        "подхватит его за полминуты. После этого обновите страницу сайта.",
         "The extension answers the site instead of the browser and sends nothing anywhere. Change the place in "
         "Yaytsegate and it picks it up within half a minute. Then reload the site's page."), "desc"))
     row = QHBoxLayout()
@@ -143,7 +190,7 @@ def extension_help(parent):
 
 def ask_place(parent):
     """(name, lat, lon) or None."""
-    dialog, body = sheet(parent, tr("Где ты будешь для сайтов", "Where sites will see you"), 440)
+    dialog, body = sheet(parent, tr("Где вы будете для сайтов", "Where sites will see you"), 440)
     field = QLineEdit()
     field.setPlaceholderText(tr("Берлин или 52.52, 13.40", "Берлин or 52.52, 13.40"))
     names = QCompleter(sorted(geo_spoof.CITIES), field)
@@ -167,7 +214,7 @@ def ask_place(parent):
         found = geo_spoof.parse(field.text())
         ready.setEnabled(found is not None)
         note.setText(tr(f"Сайты увидят: {found[0]}.", f"Sites will see: {found[0]}.") if found else tr(
-            "Напиши крупный город или координаты. Координаты можно скопировать в Google Картах: правый клик по месту.",
+            "Напишите крупный город или координаты. Координаты можно скопировать в Google Картах: правый клик по месту.",
             "Type a big city or coordinates. Copy them in Google Maps: right-click a place."))
     field.textChanged.connect(look)
     look()

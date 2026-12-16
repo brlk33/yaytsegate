@@ -340,7 +340,7 @@ STATE_WORDS = {
     ("dns", "vpn"): "DNS через VPN", ("dns", "none"): "DNS не задан",
     ("route", "default_ok"): "маршрут по умолчанию есть", ("route", "default_tun"): "маршрут через TUN",
     ("route", "no_default"): "нет маршрута по умолчанию",
-    ("mode", "global"): "обычный режим", ("mode", "strict"): "усиленная защита", ("mode", "off"): "выключен",
+    ("mode", "global"): "обычный режим", ("mode", "strict"): "kill switch для сайтов", ("mode", "off"): "выключен",
 }
 
 

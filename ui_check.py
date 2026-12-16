@@ -1,8 +1,8 @@
-"""Drive the real window through «Настроить» and «Усиленная защита» for the Windows Sandbox check
+"""Drive the real window through «Настроить» and «Kill switch для сайтов» for the Windows Sandbox check
 (tests/windows-sandbox/ui.ps1). Runs only with `--ui-check <folder> <phase>` and YG_UI_CHECK=1 in the environment, so a
 stray argument does nothing. Writes <folder>/<phase>.json and <phase>.png and exits.
 
-Phases: setup (VPN up: «Настроить»), check («Проверить снова»), home (only read Home), steel (turn enhanced protection on), off (turn it off), novpn (VPN stopped:
+Phases: setup (VPN up: «Настроить»), check («Проверить снова»), home (only read Home), steel (turn the kill switch for sites on), off (turn it off), novpn (VPN stopped:
 «Настроить» again), unticked («Настроить» without TUN, the v2rayN start and Brave), kill-all / kill-apps / kill-off (the
 kill switch; kill-apps takes YG_UI_APP2), place (a place of the person's own), place-off, tabs (the sections one
 after another for 75 s with a check running). "stalls" in the result: every moment the window was silent. A phase whose name contains "denied" answers the Windows prompt with «Нет» (Windows Sandbox has

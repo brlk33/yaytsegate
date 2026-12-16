@@ -4,16 +4,17 @@ The sheet only asks. The window does the work (settings_app.Window.run_setup) an
 """
 from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
 from i18n import tr
 from interface import C, Dialog, px
 from ui import icons, motion
+from ui.text import Paragraph
 
 NEEDS_WINDOWS = ("firewall", "vpnstart", "tun")     # these change Windows for everyone: administrator rights
 
 
-def items(v2rayn, brave):
+def items(v2rayn):
     """[(key, title, why)] in the order the window does them."""
     found = [
         ("autostart", tr("Запускать Яйцегейт вместе с Windows", "Start Yaytsegate with Windows"),
@@ -22,13 +23,13 @@ def items(v2rayn, brave):
             "Yaytsegate works without a window and opens sites the way your list says. While it's off, the list "
             "doesn't apply.")),
         ("firewall", tr("Разрешить Яйцегейту менять брандмауэр", "Let Yaytsegate change the firewall"),
-         tr("Понадобится для усиленной защиты, kill switch и настроек браузеров. Сейчас ничего не закроется.",
-            "Needed for enhanced protection, the kill switch and browser settings. Nothing is closed now.")),
+         tr("Понадобится для kill switch и настроек браузеров. Сейчас ничего не закроется.",
+            "Needed for the kill switch and browser settings. Nothing is closed now.")),
     ]
     if v2rayn:
         found += [
             ("vpnstart", tr("Запускать v2rayN вместе с Windows", "Start v2rayN with Windows"),
-             tr("Включишь компьютер — VPN уже работает. Окно не появится, сервер останется прежним.",
+             tr("VPN заработает сразу, как включится компьютер. Окно не появится, сервер останется прежним.",
                 "Turn on the computer and the VPN is already working. No window appears and the server stays the "
                 "same.")),
             ("tun", tr("Пустить через VPN все программы", "Send every program through the VPN"),
@@ -37,9 +38,20 @@ def items(v2rayn, brave):
                 "Now only browsers and programs with a proxy use the VPN. TUN sends games and the console there too. "
                 "v2rayN restarts, so the internet goes away for a few seconds.")),
         ]
-    if brave:
-        found.append(("brave", tr("Открывать Brave с новой вкладкой", "Open Brave with a new tab"),
-                      tr("Закроешь Brave — закроются и все вкладки.", "Close Brave and all its tabs close too.")))
+    found.append(("browsers", tr("Подобрать браузеры", "Choose browsers"),
+                  tr("Один для почты и соцсетей, второй для приватного. Вы выберете, Яйцегейт скачает и настроит.",
+                     "One for mail and social networks, another for private things. You choose, Yaytsegate downloads and "
+                     "sets them up.")))
+    found.append(("leaks", tr("Закрыть утечки", "Close the leaks"),
+                  tr("Браузер не выдаст ваш адрес через видеозвонок, провайдер не увидит названия сайтов, а Windows "
+                     "перестанет отправлять в Microsoft то, что вы печатаете и говорите.",
+                     "The browser won't give your address away through a video call, your provider won't see site "
+                     "names, and Windows stops sending Microsoft what you type and say.")))
+    found.append(("clock", tr("Переводить часы под страну VPN", "Move the clock to the VPN country"),
+                  tr("По часам сайт замечает VPN. Пока открыты сайты из списка, часы компьютера покажут время сервера. "
+                     "Ваше время останется на панели задач.",
+                     "A site notices a VPN by the clock. While sites from your list are open the computer shows the "
+                     "server's time. Your own time stays on the taskbar.")))
     found.append(("check", tr("Проверить, что всё работает", "Check that everything works"),
                   tr("Узнать, отвечает ли сервер и какой адрес видят сайты.",
                      "Find out whether the server answers and which address sites see.")))
@@ -93,7 +105,7 @@ class Choice(QFrame):
         self.key = key
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         line = QHBoxLayout(self)
-        line.setContentsMargins(0, px(11), 0, px(11))
+        line.setContentsMargins(0, px(15), 0, px(15))
         line.setSpacing(px(14))
         self.tick = Tick()
         self.tick.setAccessibleName(title)
@@ -101,10 +113,10 @@ class Choice(QFrame):
         self.tick.toggled.connect(lambda on: self.changed.emit(self.key, on))
         line.addWidget(self.tick, 0, Qt.AlignmentFlag.AlignTop)
         words = QVBoxLayout()
-        words.setSpacing(px(2))
+        words.setSpacing(px(4))
         head = QHBoxLayout()
         head.setSpacing(px(10))
-        name = QLabel(title, objectName="setLabel")
+        name = Paragraph(title, objectName="setLabel")
         name.setWordWrap(True)
         head.addWidget(name, 1)
         self.ready = QLabel(tr("Уже включено", "Already on"), objectName="desc")
@@ -115,7 +127,7 @@ class Choice(QFrame):
         self.ready.hide()
         head.addWidget(self.ready, 0, Qt.AlignmentFlag.AlignTop)
         words.addLayout(head)
-        note = QLabel(why, objectName="desc")
+        note = Paragraph(why, objectName="desc")
         note.setWordWrap(True)
         words.addWidget(note)
         line.addLayout(words, 1)
@@ -134,17 +146,17 @@ class SetupSheet(Dialog):
         self.setMinimumWidth(px(420))
         self.resize(px(540), 0)
         body = self.content()
-        body.setContentsMargins(px(30), 0, px(30), px(24))
+        body.setContentsMargins(px(30), 0, px(30), px(6))
         body.setSpacing(0)
         title = QLabel(tr("Что настроить", "What to set up"), objectName="sheetTitle")
         body.addWidget(title)
-        body.addSpacing(px(4))
-        lead = QLabel(tr("Сними галочки с того, что не нужно. Поменять решение можно потом в настройках.",
+        body.addSpacing(px(6))
+        lead = Paragraph(tr("Снимите галочки с того, что не нужно. Поменять решение можно потом в настройках.",
                          "Untick what you don't need. You can change your mind later in Settings."),
                       objectName="pageSub")
         lead.setWordWrap(True)
         body.addWidget(lead)
-        body.addSpacing(px(10))
+        body.addSpacing(px(14))
         self.rows = {}
         for number, (key, name, why) in enumerate(entries):
             if number:
@@ -157,14 +169,12 @@ class SetupSheet(Dialog):
             row.changed.connect(self.follow)
             self.rows[key] = row
             body.addWidget(row)
-        body.addSpacing(px(10))
-        self.prompt = QLabel(objectName="desc")
+        body.addSpacing(px(14))
+        self.prompt = Paragraph(objectName="desc")
         self.prompt.setWordWrap(True)
         body.addWidget(self.prompt)
-        body.addSpacing(px(14))
-        buttons = QWidget()
-        line = QHBoxLayout(buttons)
-        line.setContentsMargins(0, 0, 0, 0)
+        line = QHBoxLayout()
+        line.setContentsMargins(px(30), px(14), px(30), px(24))
         line.setSpacing(px(8))
         line.addStretch()
         cancel = QPushButton(tr("Отмена", "Cancel"))
@@ -174,7 +184,7 @@ class SetupSheet(Dialog):
         self.go.clicked.connect(self.accept)
         line.addWidget(cancel)
         line.addWidget(self.go)
-        body.addWidget(buttons)
+        self.footer(line)
         self.done_already = set()
         self.say()
 
@@ -203,8 +213,8 @@ class SetupSheet(Dialog):
         self.go.setEnabled(bool(chosen))
         asks = chosen & set(NEEDS_WINDOWS) - self.done_already
         self.prompt.setText(
-            tr("Windows один раз спросит разрешение. Нажми «Да».", "Windows asks for permission once. Press “Yes”.")
-            if asks else tr("Отметь хотя бы один пункт.", "Tick at least one item.") if not chosen else
+            tr("Windows один раз спросит разрешение. Нажмите «Да».", "Windows asks for permission once. Press “Yes”.")
+            if asks else tr("Отметьте хотя бы один пункт.", "Tick at least one item.") if not chosen else
             tr("Разрешение Windows не понадобится.", "No Windows permission is needed."))
 
 

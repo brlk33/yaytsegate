@@ -5,22 +5,28 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QSizePo
 
 from ui import egg, icons, tokens
 from ui.tokens import HEIGHT, RADIUS, SPACE, color
+from ui.text import Paragraph
+
+def semibold(f):
+    f.setFamilies([*tokens.SEMIBOLD, "Segoe UI Semibold"])
+    f.setWeight(QFont.Weight(600))
+    return f
+
 
 def font(role):
     size, weight = tokens.TYPE[role]
-    families = [tokens.FONT, "Segoe UI"]
-    if role in ("largeTitle", "title", "number"):
-        families.insert(0, "Segoe UI Variable Display")
+    from interface import px
     f = QFont()
-    f.setFamilies(families)
-    f.setPixelSize(int(round(size)))
-    f.setWeight(QFont.Weight(weight))
+    f.setFamilies([tokens.FONT, "Segoe UI"])
+    f.setPixelSize(px(size))
+    if weight >= 600:
+        semibold(f)
     if role in ("largeTitle", "title", "number"):
         f.setLetterSpacing(QFont.SpacingType.PercentageSpacing, 98)
     return f
 
 
-class Text(QLabel):
+class Text(Paragraph):
     def __init__(self, text="", role="body", tone="text", wrap=False):
         super().__init__(text)
         self.setFont(font(role))
@@ -146,7 +152,7 @@ class Row(QWidget):
         if symbol:
             line.addWidget(Symbol(symbol, tint, 30), 0, Qt.AlignmentFlag.AlignVCenter)
         text = QVBoxLayout()
-        text.setSpacing(1)
+        text.setSpacing(4)
         text.addWidget(Text(title, "body"))
         if detail:
             text.addWidget(Text(detail, "callout", "text2", wrap=True))
@@ -260,7 +266,7 @@ class NavItem(QPushButton):
         p.setPen(color_q("text"))
         f = font("body")
         if self.isChecked():
-            f.setWeight(QFont.Weight(600))
+            semibold(f)
         p.setFont(f)
         p.drawText(QRectF(SPACE[2] + 24 + SPACE[3], 0, self.width(), self.height()), Qt.AlignmentFlag.AlignVCenter,
                    self.title)
@@ -324,7 +330,7 @@ class Segmented(QWidget):
         self.setFont(font("callout"))
         self.setFixedHeight(32)
         bold = font("callout")
-        bold.setWeight(QFont.Weight(600))
+        semibold(bold)
         from PySide6.QtGui import QFontMetrics
         self.setMinimumWidth(sum(QFontMetrics(bold).horizontalAdvance(t) + 36 for t in labels))
 
@@ -335,7 +341,7 @@ class Segmented(QWidget):
         p.setBrush(color_q("selected"))
         p.drawRoundedRect(QRectF(self.rect()), 9, 9)
         bold = font("callout")
-        bold.setWeight(QFont.Weight(600))
+        semibold(bold)
         from PySide6.QtGui import QFontMetrics
         natural = [QFontMetrics(bold).horizontalAdvance(text) + 36 for text in self.labels]
         extra = (self.width() - sum(natural)) / len(natural)
@@ -351,7 +357,7 @@ class Segmented(QWidget):
             p.setPen(color_q("text" if i == self.current else "text2"))
             f = font("callout")
             if i == self.current:
-                f.setWeight(QFont.Weight(600))
+                semibold(f)
             p.setFont(f)
             p.drawText(r, Qt.AlignmentFlag.AlignCenter, text)
 

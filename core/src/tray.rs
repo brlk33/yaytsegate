@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 #[derive(Clone, Debug)]
 pub enum Click {
     Nothing,
+    Open,
     InstallUpdate,
 }
 
@@ -222,14 +223,14 @@ fn restore_internet(shared: Arc<Shared>) {
         shared.balloon(&tr("Возвращаю интернет", "Restoring internet"),
                        &tr("Выключаю kill switch и проверяю подключение…",
                            "Turning the kill switch off and checking the connection…"), Click::Nothing);
-        let recovery = tr("Если интернета нет, открой «Пуск» → «Яйцегейт» → «Восстановление сети».",
+        let recovery = tr("Если интернета нет, откройте «Пуск» → «Яйцегейт» → «Восстановление сети».",
                           "If there is no internet, open Start → Yaytsegate → Network recovery.");
         let (title, text) = match crate::killswitch::restore(&shared.data) {
             Restore::Done => (tr("Интернет работает", "The internet works"),
                               tr("Kill switch выключен. Включить его снова можно в «Подключении».",
                                  "The kill switch is off. Turn it on again in Connection.")),
             Restore::LiftedOffline => (tr("Kill switch выключен, но интернета нет", "The kill switch is off, but there is no internet"),
-                tr("Яйцегейт ничего не закрывает. Проверь Wi-Fi или кабель.",
+                tr("Яйцегейт ничего не закрывает. Проверьте Wi-Fi или кабель.",
                    "Yaytsegate closes nothing. Check Wi-Fi or the cable.")),
             Restore::StillBlocked(why) => (tr("Интернет всё ещё закрыт", "The internet is still closed"), format!("{} {recovery}", match why {
                 "previous_damaged" | "no_previous" => tr("Яйцегейт не знает, какой была настройка брандмауэра раньше, поэтому не стал её менять.",
@@ -242,13 +243,13 @@ fn restore_internet(shared: Arc<Shared>) {
             Restore::Failed(error) => (tr("Не удалось вернуть интернет", "Could not restore internet"),
                                        format!("{} {error}. {recovery}", tr("Windows ответила:", "Windows answered:"))),
             Restore::Silent => (tr("Брандмауэр не ответил", "The firewall did not answer"),
-                                format!("{} {recovery}", tr("Прошло 45 секунд. Попробуй ещё раз.", "45 seconds have passed. Try again."))),
+                                format!("{} {recovery}", tr("Прошло 45 секунд. Попробуйте ещё раз.", "45 seconds have passed. Try again."))),
             Restore::Busy => (tr("Уже возвращаю интернет", "Already restoring internet"),
-                              tr("Подожди, ты уже нажал.", "Wait, you already pressed it.")),
+                              tr("Подождите, вы уже нажали.", "Wait, you already pressed it.")),
             Restore::NoTask => {
                 old(&["--core-task", "lift-kill"], false);
                 (tr("Возвращаю интернет", "Restoring internet"),
-                 tr("Windows спросит разрешение. Нажми «Да».",
+                 tr("Windows спросит разрешение. Нажмите «Да».",
                     "Windows asks for permission. Press Yes."))
             }
         };
@@ -259,7 +260,7 @@ fn restore_internet(shared: Arc<Shared>) {
 fn turn_off() {
     std::thread::spawn(|| {
         // A plain Windows question: it opens at once, no window of the app is started for it.
-        let text = wide(&tr("Выключить Яйцегейт?\n\nСайты будут открываться как обычно, пока ты не включишь его снова.",
+        let text = wide(&tr("Выключить Яйцегейт?\n\nСайты будут открываться как обычно, пока вы не включите его снова.",
                             "Turn Yaytsegate off?\n\nSites open as usual until you turn it on again."));
         let caption = wide("Яйцегейт");
         // MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND | MB_TOPMOST
@@ -275,6 +276,7 @@ fn turn_off() {
 fn clicked(click: Click) {
     match click {
         Click::InstallUpdate => old(&["--core-task", "install-update"], false),
+        Click::Open => old(&[], false),
         Click::Nothing => {}
     }
 }

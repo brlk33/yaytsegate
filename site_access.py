@@ -117,31 +117,31 @@ def reason(rule, data, browser=None, url=None):
         return ""
     exe = browser if rule.kind == "site" else rule.target
     if Path(exe or "").name.casefold() in data.get("bypass", ()):
-        return tr("Программа ходит мимо VPN: она в исключениях. Убери её оттуда.", "The program goes around the VPN: it's in "
+        return tr("Программа ходит мимо VPN: она в исключениях. Уберите её оттуда.", "The program goes around the VPN: it's in "
                                                                           "the exceptions. Remove it from there.")
     if not data.get("vpn_port") or not data.get("selected"):
-        return tr("VPN не работает, поэтому сайт не открыт. Запусти VPN.", "The VPN is down, so the site wasn't opened. Start the "
+        return tr("VPN не работает, поэтому сайт не открыт. Запустите VPN.", "The VPN is down, so the site wasn't opened. Start the "
                                                              "VPN.")
     if (data.get("strict") or {}).get("enabled"):
         proxy = data.get("gateway")
         if not proxy:
-            return tr("Усиленная защита ещё включается. Подожди минуту.", "Enhanced protection is still turning on. Wait "
+            return tr("Kill switch для сайтов ещё включается. Подождите минуту.", "The kill switch for sites is still turning on. Wait "
                                                                      "a minute.")
         if rule.kind == "site":
             if bypassed(url or rule.target, proxy):
-                return tr("В настройках прокси Windows этот сайт указан как исключение, поэтому идёт мимо VPN. Убери "
+                return tr("В настройках прокси Windows этот сайт указан как исключение, поэтому идёт мимо VPN. Уберите "
                           "его оттуда.", "The Windows proxy settings list this site as "
                                                                       "an exception, so it goes around the VPN. "
                                                                       "Remove it from there.")
             if not data.get("tun") and Path(browser or "").name.casefold() not in SUPPORTED:
-                return tr("Этот браузер не использует прокси Windows. Выбери другой.", "This browser doesn't use the Windows proxy. Choose "
+                return tr("Этот браузер не использует прокси Windows. Выберите другой.", "This browser doesn't use the Windows proxy. Choose "
                                                                 "another one.")
     elif not data.get("tun"):
-        return tr("Этой программе не попасть в VPN. Включи TUN или усиленную защиту.", "This program can't get into the VPN. Turn on TUN "
-                                                                   "or enhanced protection.")
+        return tr("Этой программе не попасть в VPN. Включите TUN или kill switch для сайтов.", "This program can't get into the VPN. Turn on TUN "
+                                                                   "or the kill switch for sites.")
     elif not global_mode.satisfied(data["selected"], global_mode.rule_profile(rule, data.get("approved")),
                                    data.get("approved")):
-        return tr("Для сайта выбран другой сервер. Переключи его в v2rayN или поменяй в карточке.", "The site is set to another server. Switch it in "
+        return tr("Для сайта выбран другой сервер. Переключите его в v2rayN или поменяйте в карточке.", "The site is set to another server. Switch it in "
                                                                    "v2rayN or change it in the card.")
     return ""
 
@@ -161,15 +161,15 @@ def require_route(rule, browser=None, url=None):
             import firewall
             import os
             if os.path.normcase(rule.target) not in {os.path.normcase(path) for path in firewall.current()}:
-                problem = tr("Windows ещё применяет правила. Открой через минуту.", "Windows is still applying the "
+                problem = tr("Windows ещё применяет правила. Откройте через минуту.", "Windows is still applying the "
                                                                                      "rules. Open it in a minute.")
         if not problem and data["gateway"] and not strict_gate.alive(data["strict"]["port"]):
-            problem = tr("Фоновая часть Яйцегейта не отвечает, поэтому сайт не открыт. Перезапусти Яйцегейт.", "Yaytsegate's background part doesn't answer, so "
+            problem = tr("Фоновая часть Яйцегейта не отвечает, поэтому сайт не открыт. Перезапустите Яйцегейт.", "Yaytsegate's background part doesn't answer, so "
                                                                  "the site wasn't opened. Restart Yaytsegate.")
         if problem:
             raise OSError(problem)
         if not data["gateway"] and rule.keep_server and not rule.profile:
             global_mode.remember(rule, data["selected"])
     except (Closed, ValueError, TypeError, KeyError, sqlite3.Error) as error:
-        raise OSError(tr("Яйцегейт не смог проверить VPN, поэтому сайт не открыт. Попробуй ещё раз.", "Yaytsegate couldn't check the VPN, so the "
+        raise OSError(tr("Яйцегейт не смог проверить VPN, поэтому сайт не открыт. Попробуйте ещё раз.", "Yaytsegate couldn't check the VPN, so the "
                                                                          "site wasn't opened. Try again.")) from error

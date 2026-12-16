@@ -136,7 +136,7 @@ impl Keeper {
         } else if english {
             format!("{} took the Windows proxy. Close that program.", self.yielded)
         } else {
-            format!("прокси Windows занял {}. Закрой эту программу.", self.yielded)
+            format!("прокси Windows занял {}. Закройте эту программу.", self.yielded)
         };
         Ok(())
     }

@@ -295,7 +295,11 @@ impl Policy {
             self.privacy().get("warn_risks").and_then(Value::as_bool).unwrap_or(true)
         });
         if on && !pid.is_some_and(|pid| (self.hooks.zoned)(pid)) {
-            self.zone.site(port, own);
+            match self.privacy().get("zone_follow").and_then(Value::as_str).unwrap_or("") {
+                "on" => self.zone.site(port, own),
+                "" => self.zone.offer(),
+                _ => {}
+            }
         }
     }
 
@@ -326,7 +330,7 @@ impl Policy {
                      rule.name))
         } else {
             ("Нужен другой сервер".to_string(),
-             format!("Для «{}» выбран другой сервер. Переключи сервер в v2rayN или выбери в карточке тот, который работает сейчас.", rule.name))
+             format!("Для «{}» выбран другой сервер. Переключите сервер в v2rayN или выберите в карточке тот, который работает сейчас.", rule.name))
         };
         self.tell(&format!("route:{}", rule.id), Duration::from_secs(600), &title, &text);
         crate::events::record(&self.data, "rules", "apply", false, "no_vpn", &[("rule", "not_applied")]);
@@ -453,7 +457,7 @@ impl Policy {
                 return Decision::vpn(None);
             }
             if no_direct(&file(&self.data, "strict.json")) {
-                return Decision::block(self.tr("VPN не работает, а kill switch закрывает интернет без него. Запусти VPN.".into(),
+                return Decision::block(self.tr("VPN не работает, а kill switch закрывает интернет без него. Запустите VPN.".into(),
                                                "The VPN is down, and the kill switch closes the internet without it. Start the VPN.".into()), None);
             }
             return Decision::direct();
@@ -474,7 +478,7 @@ impl Policy {
                  format!("“{}” is set to a server that does not answer now. Choose another server in its card.", rule.name))
             } else {
                 ("Сервер не отвечает".to_string(),
-                 format!("Для «{}» выбран сервер, который сейчас не работает. Выбери другой в карточке.", rule.name))
+                 format!("Для «{}» выбран сервер, который сейчас не работает. Выберите другой в карточке.", rule.name))
             };
             self.tell(&format!("dead:{}:{server}", rule.id), Duration::from_secs(600), &title, &text);
             return Decision::block(text, id);
@@ -482,7 +486,7 @@ impl Policy {
         let upstream = self.upstream();
         if upstream.is_none() {
             return Decision::block(self.tr(
-                format!("«{}» открывается только через VPN, а он не работает. Запусти VPN.", rule.name),
+                format!("«{}» открывается только через VPN, а он не работает. Запустите VPN.", rule.name),
                 format!("“{}” opens only through the VPN, and it's down. Start the VPN.", rule.name)), Some(rule.id.clone()));
         }
         self.follow_zone(&rule, &name, pid, upstream, false);

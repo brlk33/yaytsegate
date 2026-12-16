@@ -155,7 +155,7 @@ def clean_chromium(profile, exceptions=()):
 
 def clean(browser, executable, progress, *, exceptions=()):
     profiles = list(dict.fromkeys(privacy.profiles_for(browser, executable)))
-    message = tr("Дождись конца загрузок, закрой браузер и запусти очистку снова.",
+    message = tr("Дождитесь конца загрузок, закройте браузер и запустите очистку снова.",
                  "Wait for downloads to finish, close the browser and start the cleanup again.")
     if any(privacy.browser_processes(executable)):
         raise ValueError(message)

@@ -311,12 +311,12 @@ class Policy:
             if upstream:
                 return Decision("vpn")
             if no_direct():
-                return Decision("block", tr("VPN не работает, а kill switch закрывает интернет без него. Запусти VPN.",
+                return Decision("block", tr("VPN не работает, а kill switch закрывает интернет без него. Запустите VPN.",
                                             "The VPN is down, and the kill switch closes the internet without it. "
                                             "Start the VPN."))
             return Decision("direct")
         if not upstream:
-            return Decision("block", tr(f"«{rule.name}» открывается только через VPN, а он не работает. Запусти VPN.",
+            return Decision("block", tr(f"«{rule.name}» открывается только через VPN, а он не работает. Запустите VPN.",
                                         f"“{rule.name}” opens only through the VPN, and it's down. Start the VPN."), rule)
         refusal = self.risky(rule, host, name)
         if refusal:
@@ -329,7 +329,7 @@ class Policy:
         # v2rayN's shared server is never switched for a rule: that cut every other program's connections.
         # The rule stays, its traffic is held (never direct) and the limit is shown.
         return Decision("block", tr(
-            f"Для «{rule.name}» выбран другой сервер. Переключи сервер в v2rayN или выбери в карточке сайта тот, "
+            f"Для «{rule.name}» выбран другой сервер. Переключите сервер в v2rayN или выберите в карточке сайта тот, "
             f"который работает сейчас.",
             f"“{rule.name}” is set to another server. Switch the server in v2rayN, or choose the current one in the "
             f"site's card."), rule)
@@ -599,8 +599,8 @@ class Keeper:
                 self.write(1, ours, override)
                 state = update(claimed=True)
         self.gate.drop_unsatisfied()
-        self.issue = tr(f"Усиленная защита не работает: прокси Windows занял {self.yielded}. Закрой эту программу.",
-                        f"Enhanced protection isn't working: {self.yielded} took the Windows proxy. Close that "
+        self.issue = tr(f"Kill switch для сайтов не работает: прокси Windows занял {self.yielded}. Закройте эту программу.",
+                        f"The kill switch for sites isn't working: {self.yielded} took the Windows proxy. Close that "
                         f"program.") if self.yielded else ""
 
     def holder(self, port):

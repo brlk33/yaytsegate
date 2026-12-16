@@ -162,10 +162,10 @@ class DropZone(QFrame):
         mark.setPixmap(icons.pixmap("photo", color_q("text2").name(), scaled(26)))
         column.addWidget(mark)
         from widgets import label
-        title = label(tr("Перетащи сюда фото или скриншоты", "Drop photos or screenshots here"), "setLabel")
+        title = label(tr("Перетащите сюда фото или скриншоты", "Drop photos or screenshots here"), "setLabel")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         column.addWidget(title)
-        note = label(tr("или нажми, чтобы выбрать · JPEG, PNG, WebP", "or click to choose · JPEG, PNG, WebP"), "desc")
+        note = label(tr("или нажмите, чтобы выбрать · JPEG, PNG, WebP", "or click to choose · JPEG, PNG, WebP"), "desc")
         note.setAlignment(Qt.AlignmentFlag.AlignCenter)
         column.addWidget(note)
 

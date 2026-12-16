@@ -149,7 +149,8 @@ SHARE_TAGS = {"youtube.com": {"si", "pp", "feature"}, "youtu.be": {"si", "featur
 DEFAULTS = {"browser_guard": False, "browser_strict": False, "windows_privacy": False,
             "block_trackers": False, "clean_links": True, "private_browser": "", "daily_browser": "", "stealth_browser": "",
             "private_options": {}, "guide_done": False, "light": False, "local_ai": False,
-            "warn_risks": True, "guide_step": 0, "brave_new_tab": False, "place": {}, "place_salt": ""}
+            "warn_risks": True, "guide_step": 0, "brave_new_tab": False, "place": {}, "place_salt": "",
+            "zone_follow": "", "zone_seen": {}, "own_clock": True}
 
 
 def settings():

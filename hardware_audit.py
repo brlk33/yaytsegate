@@ -31,7 +31,7 @@ CATEGORIES = {
              "Записан в саму деталь. Не меняется, даже если переустановить Windows.",
              "Written into the part itself. Doesn't change even if you reinstall Windows."),
     MODEL: ("Модель", "Model",
-            "Одинакова у всех компьютеров этой модели. По ней одной тебя не узнать.",
+            "Одинакова у всех компьютеров этой модели. По ней одной вас не узнать.",
             "The same on every computer of this model. It alone can't identify you."),
     INSTALL: ("Установка Windows", "Windows installation",
               "Создаётся при установке Windows. Меняется после переустановки.",
@@ -41,7 +41,7 @@ CATEGORIES = {
     PROFILE: ("Профиль пользователя", "User profile", "Относится к учётной записи на этом компьютере.",
               "Belongs to the account on this computer."),
     SYSTEM: ("Общая характеристика системы", "General system characteristic",
-             "Такая же у многих людей. Узнать тебя можно только вместе с другими сведениями.",
+             "Такая же у многих людей. Узнать вас можно только вместе с другими сведениями.",
              "Many people have the same. It identifies you only together with other details."),
 }
 
@@ -125,15 +125,15 @@ NOTE_EN = ("A model is what thousands of computers share (a video card, say). A 
            "on this computer.")
 NOTE = tr(NOTE_RU, NOTE_EN)
 
-REMOTE_RU = ("Удалённый рабочий компьютер — отдельный компьютер (в офисе или у поставщика), к которому ты "
-             "подключаешься по сети, например через RDP. Рабочие программы видят его видеокарту, диски, номер "
-             "Windows и файлы, а не твои. Так рабочие и личные файлы и всё окружение программ оказываются на разных "
+REMOTE_RU = ("Удалённый рабочий компьютер — отдельный компьютер (в офисе или у поставщика), к которому вы "
+             "подключаетесь по сети, например через RDP. Рабочие программы видят его видеокарту, диски, номер "
+             "Windows и файлы, а не ваши. Так рабочие и личные файлы и всё окружение программ оказываются на разных "
              "машинах.\n\n"
-             "Чем это отличается от VPN: VPN меняет только сетевой адрес. Программа, запущенная на твоём компьютере, "
+             "Чем это отличается от VPN: VPN меняет только сетевой адрес. Программа, запущенная на вашем компьютере, "
              "по-прежнему читает его оборудование напрямую — VPN этого не скрывает.\n\n"
-             "Ограничения: удалённый компьютер стоит денег, требует стабильной сети, и ты доверяешь поставщику — он "
-             "технически может видеть происходящее на той машине. Твой экран, клавиатура и адрес подключения "
-             "остаются твоими, поэтому это разделение, а не гарантия, что тебя нельзя узнать.")
+             "Ограничения: удалённый компьютер стоит денег, требует стабильной сети, и вы доверяете поставщику — он "
+             "технически может видеть происходящее на той машине. Ваш экран, клавиатура и адрес подключения "
+             "остаются вашими, поэтому это разделение, а не гарантия, что вас нельзя узнать.")
 REMOTE_EN = ("A remote work computer is a separate machine (at the office or at a provider) that you connect to over "
              "the network, for example by RDP. Work programs see its video card, disks, Windows number and files, "
              "not yours. Work and personal files and the whole program environment end up on different machines.\n\n"
@@ -310,7 +310,7 @@ def wmi_identifier(key, label, values, elevated, probe_ok, note=""):
         present = bool(filled)
         state = YES if values else NO
     if probe_ok and values and not filled:
-        note = (note + " " if note else "") + tr("Производитель не вписал сюда номер. По этой строке тебя не узнать.", "The manufacturer didn't put a number here. This line "
+        note = (note + " " if note else "") + tr("Производитель не вписал сюда номер. По этой строке вас не узнать.", "The manufacturer didn't put a number here. This line "
                                                               "can't identify you.")
     # a native program uses the same WMI / storage queries as the console tools
     return Identifier(key, label, DEVICE, [shown(value) for value in filled], present,

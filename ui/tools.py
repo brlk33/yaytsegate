@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QFileDialog, QLabel, QScrollArea, QVBoxLayout, QWi
 from i18n import tr
 from interface import C, px
 from widgets import alert, ask_text, label, run_task, show_dialog, wrapped
+from ui.text import Paragraph
 
 TONE = {"found": "red", "possible": "orange", "unchecked": "text3", "clear": "green",
         "problem": "red", "attention": "orange", "checked": "green"}
@@ -29,7 +30,7 @@ def _list(rows, height=360):
             if details:
                 column.addWidget(wrapped(details, "desc"))
             continue
-        head = QLabel(f"<b>{title}</b>" + (f" &nbsp;<span style='color:{C.get(tone, C['text3'])}'>{word}</span>"
+        head = Paragraph(f"<b>{title}</b>" + (f" &nbsp;<span style='color:{C.get(tone, C['text3'])}'>{word}</span>"
                                            if word else ""))
         head.setWordWrap(True)
         column.addWidget(head)
@@ -61,12 +62,12 @@ def hardware(window):
             alert(window, tr("Компьютер", "Computer"), str(error))
             return
         rows = [(None, "", tr("Общие характеристики", "General characteristics"),
-                 tr("Такие же у тысяч других компьютеров. По ним тебя не узнать.", "Thousands of other computers have the same. They can't be "
+                 tr("Такие же у тысяч других компьютеров. По ним вас не узнать.", "Thousands of other computers have the same. They can't be "
                                                           "used to recognise you."))]
         for trait in report.traits:
             rows.append(("", "", trait.title, ", ".join(str(value) for value in trait.values) or "—"))
         rows.append((None, "", tr("Идентификаторы", "Identifiers"),
-                     tr("По этим номерам программа узнает именно твой компьютер. Здесь они показаны не полностью.",
+                     tr("По этим номерам программа узнает именно ваш компьютер. Здесь они показаны не полностью.",
                         "By these numbers a program recognises this very computer. They're shown in part here.")))
         for item in report.identifiers:
             levels = "; ".join(f"{tr(*hardware_audit.LEVELS[level])}: {tr(*hardware_audit.READABLE[state]).lower()}"
@@ -127,11 +128,11 @@ def network(window):
             alert(window, tr("Сеть", "Network"), str(error))
             return
         dns, lan = result
-        rows = [(None, "", "DNS", tr("Кто узнаёт, какие сайты ты открываешь.", "Who learns which sites you open."))]
+        rows = [(None, "", "DNS", tr("Кто узнаёт, какие сайты вы открываете.", "Who learns which sites you open."))]
         rows += [(tr(*WORD.get(check.state, ("", ""))), TONE.get(check.state, "text3"), check.title,
                   "\n".join(part for part in (check.detail, check.advice) if part)) for check in dns]
         rows.append((None, "", tr("Локальная сеть", "Local network"),
-                     tr("Может ли кто-то подключиться к твоему компьютеру.",
+                     tr("Может ли кто-то подключиться к вашему компьютеру.",
                         "Whether someone can connect to your computer.")))
         rows += [(tr(*WORD.get(check.state, ("", ""))), TONE.get(check.state, "text3"), check.title,
                   "\n".join(part for part in (check.detail, check.advice) if part)) for check in lan]
@@ -150,7 +151,7 @@ def link(window):
     """Check a link before opening it (spec 70). The link is never visited."""
     import link_check
     text = ask_text(window, tr("Проверить ссылку", "Check a link"),
-                    tr("Вставь ссылку. Яйцегейт проверит её, но открывать не станет.",
+                    tr("Вставьте ссылку. Яйцегейт проверит её, но открывать не станет.",
                        "Paste a link. Yaytsegate checks it without opening it."), "https://…")
     if not text:
         return
@@ -175,8 +176,8 @@ def file_keys(window):
         active = ring.active("files")
         hybrid = active and active.public.startswith("age1pq1")
         action = show_dialog(window, title, tr("Получить файл без пароля", "Receive a file without a password"),
-            tr("Дай открытый ключ тому, кто пришлёт файл. Личный ключ останется у тебя: без него файл не открыть. "
-               "Сохрани его копию, иначе после переустановки Windows он пропадёт.",
+            tr("Дайте открытый ключ тому, кто пришлёт файл. Личный ключ останется у вас: без него файл не открыть. "
+               "Сохраните его копию, иначе после переустановки Windows он пропадёт.",
                "Give the public key to whoever sends the file. The private key stays with you: the file can't be "
                "opened without it. Save a copy, or it's lost when you reinstall Windows."),
             actions=(("public", tr("Сохранить открытый ключ", "Save public key") if hybrid else
@@ -196,7 +197,7 @@ def file_keys(window):
         if action not in ("import", "export"):
             return
         if action == "export" and not active:
-            alert(window, title, tr("Сначала создай ключ.", "Create a key first."))
+            alert(window, title, tr("Сначала создайте ключ.", "Create a key first."))
             return
         path, _ = (QFileDialog.getOpenFileName(window, title) if action == "import" else
                    QFileDialog.getSaveFileName(window, title, "my-private-key.age"))
@@ -206,8 +207,8 @@ def file_keys(window):
         if not secret:
             return
         if action == "export":
-            if len(secret) < 12 or ask_text(window, title, tr("Повтори пароль", "Repeat passphrase"), secret=True) != secret:
-                alert(window, title, tr("Пароль должен быть от 12 знаков. Введи его дважды одинаково.", "The password needs at least "
+            if len(secret) < 12 or ask_text(window, title, tr("Повторите пароль", "Repeat passphrase"), secret=True) != secret:
+                alert(window, title, tr("Пароль должен быть от 12 знаков. Введите его дважды одинаково.", "The password needs at least "
                                                                                       "12 characters. Type it the "
                                                                                       "same way twice."))
                 return
@@ -216,10 +217,10 @@ def file_keys(window):
             work = lambda: ring.import_secret(path, secret, "files", active=active is None)
         def done(result, error):
             if error:
-                alert(window, title, tr("Не получилось. Проверь пароль и тот ли это файл.", "It didn't work. Check the password and whether "
+                alert(window, title, tr("Не получилось. Проверьте пароль и тот ли это файл.", "It didn't work. Check the password and whether "
                                                                   "it's the right file."))
             elif action == "export":
-                alert(window, title, tr("Копия сохранена. Никому её не отправляй.", "Backup saved. Keep it private."))
+                alert(window, title, tr("Копия сохранена. Никому её не отправляйте.", "Backup saved. Keep it private."))
             else:
                 alert(window, title, tr(f"Добавлено ключей — {len(result)}", f"Keys added — {len(result)}"))
         run_task(window, work, done)
@@ -240,12 +241,12 @@ def encrypt(window):
         try:
             by_key = not file_crypto.inspect(path)["passphrase"]
         except (OSError, file_crypto.CryptoError):
-            alert(window, "age", tr("Проверь формат файла.", "Check the file format."))
+            alert(window, "age", tr("Проверьте формат файла.", "Check the file format."))
             return
     else:
         choice = show_dialog(window, "age", tr("Как закрыть файл?", "How to encrypt?"),
-            tr("Если шифруешь для другого человека, попроси у него открытый ключ, он начинается с age1pq1. Потом "
-               "сверь ключ голосом или в другом мессенджере: его могли подменить по дороге.",
+            tr("Если шифруете для другого человека, попросите у него открытый ключ, он начинается с age1pq1. Потом "
+               "сверьте ключ голосом или в другом мессенджере: его могли подменить по дороге.",
                "If you encrypt for someone else, ask for their public key, it starts with age1pq1. Then compare it "
                "by voice or in another messenger: it may have been swapped on the way."),
             actions=(("pass", tr("Паролем", "Passphrase")), ("key", tr("Ключом", "Public key")),
@@ -282,11 +283,11 @@ def encrypt(window):
         work = lambda: file_crypto.decrypt_file(path, passphrase=secret)   # noqa: E731
     else:
         secret = ask_text(window, tr("Зашифровать", "Encrypt"), tr(
-            "Придумай пароль и запиши. Забудешь — файл не открыть никому, даже нам.",
+            "Придумайте пароль и запишите. Забудете — файл не открыть никому, даже нам.",
             "Choose a password and write it down. Forget it and no one can open the file, not even us."), secret=True)
         if not secret:
             return
-        again = ask_text(window, tr("Зашифровать", "Encrypt"), tr("Повтори пароль", "Repeat the passphrase"),
+        again = ask_text(window, tr("Зашифровать", "Encrypt"), tr("Повторите пароль", "Repeat the passphrase"),
                          secret=True)
         if again != secret:
             alert(window, tr("Зашифровать", "Encrypt"), tr("Пароли не совпали. Файл не зашифрован.",
@@ -294,7 +295,7 @@ def encrypt(window):
             return
         if len(secret) < 10:
             alert(window, tr("Зашифровать", "Encrypt"), tr(
-                "Пароль короче 10 знаков легко подобрать. Возьми фразу из нескольких слов.",
+                "Пароль короче 10 знаков легко подобрать. Возьмите фразу из нескольких слов.",
                 "A passphrase under 10 characters is easy to guess. Use a phrase of several words."))
             return
         work = lambda: file_crypto.encrypt_file(path, passphrase=secret)   # noqa: E731
@@ -303,7 +304,7 @@ def encrypt(window):
     def shown(target, error):
         if error:
             alert(window, tr("Шифрование", "Encryption"), {
-                "WrongKey": tr("Файл зашифрован для ключа, которого здесь нет. Восстанови личный ключ из копии.", "The file is encrypted for a key that isn't here. "
+                "WrongKey": tr("Файл зашифрован для ключа, которого здесь нет. Восстановите личный ключ из копии.", "The file is encrypted for a key that isn't here. "
                                                                    "Restore the private key from its copy.") if by_key else
                             tr("Пароль не подходит.", "Wrong passphrase."),
                 "Damaged": tr("Файл повреждён.", "The file is damaged.")}.get(type(error).__name__, str(error)))
@@ -338,41 +339,41 @@ def connection_security(window, rule_id=None):
         secure = rule.target.casefold().startswith("https://")
         rows.append(("", "", tr("Адрес с HTTPS", "HTTPS address") if secure else
                      tr("Адрес без HTTPS", "HTTP address"),
-                     tr("Открой сайт в Chrome или Brave, нажми F12 и выбери «Безопасность». Если там написано "
+                     tr("Откройте сайт в Chrome или Brave, нажмите F12 и выберите «Безопасность». Если там написано "
                         "X25519MLKEM768, соединение не расшифруют даже будущие квантовые компьютеры. Если браузер "
-                        "ругается на сертификат, уйди с сайта.",
+                        "ругается на сертификат, уйдите с сайта.",
                         "Open the site in Chrome or Brave, press F12 and choose Security. If it says X25519MLKEM768, "
                         "even future quantum computers can't decrypt the connection. If the browser complains about "
                         "the certificate, leave the site.")
-                     if secure else tr("Сайт открыт без HTTPS: пароль могут прочитать по дороге. Не вводи его.",
+                     if secure else tr("Сайт открыт без HTTPS: пароль могут прочитать по дороге. Не вводите его.",
                                        "The site is open without HTTPS: a password can be read on the way. Don't "
                                        "enter it.")))
     if rule and rule.route == "direct":
         vpn = tr("Этот сайт открывается без VPN. Так выбрано в его карточке.", "This site opens without the VPN. That's set in its card.")
     elif not data.get("vpn_port") or not selected:
-        vpn = tr("VPN не работает. Запусти его и проверь ещё раз.", "The VPN is down. Start it and check again.")
+        vpn = tr("VPN не работает. Запустите его и проверьте ещё раз.", "The VPN is down. Start it and check again.")
     elif not server:
         vpn = tr("Сервер не найден.", "Server unavailable.")
     else:
         vpn = (server.risk + ". " if server.risk else "") + tr(
-            "По настройкам сервера не видно, защитит ли он от квантовых компьютеров. Спроси у своего VPN, включён ли "
+            "По настройкам сервера не видно, защитит ли он от квантовых компьютеров. Спросите у своего VPN, включён ли "
             "обмен ключами ML-KEM.",
             "The server's settings don't show whether it protects against quantum computers. Ask your VPN whether "
             "ML-KEM key exchange is on.")
     rows.extend([("", "", "VPN", vpn),
                  ("", "", tr("Браузер", "Browser"),
-                  tr("Откроется страница Cloudflare. Найди на ней X25519MLKEM768: значит, твой браузер умеет "
+                  tr("Откроется страница Cloudflare. Найдите на ней X25519MLKEM768: значит, ваш браузер умеет "
                      "современное шифрование. Другие сайты она не проверяет.",
                      "A Cloudflare page opens. Look for X25519MLKEM768: it means your browser has modern encryption. "
                      "It doesn't check other sites.")),
                  ("", "", tr("Вход без пароля", "Passkeys"),
-                  tr("Вход без пароля работает, если его поддерживают и сайт, и менеджер паролей. Не удаляй старый "
-                     "ключ, пока не войдёшь с новым. Попробовать можно на webauthn.io, имя там укажи вымышленное.",
+                  tr("Вход без пароля работает, если его поддерживают и сайт, и менеджер паролей. Не удаляйте старый "
+                     "ключ, пока не войдёте с новым. Попробовать можно на webauthn.io, имя там укажите вымышленное.",
                      "Signing in without a password works when both the site and the password manager support it. "
                      "Don't delete the old key until you've signed in with the new one. You can try it on "
                      "webauthn.io; use a made-up name.")),
                  ("", "", tr("Сообщения и файлы", "Messages and files"),
-                  tr("В мессенджере сверь с собеседником код безопасности голосом: так вы убедитесь, что вас никто "
+                  tr("В мессенджере сверьте с собеседником код безопасности голосом: так вы убедитесь, что вас никто "
                      "не читает. Файлы можно зашифровать в разделе «Мои данные» → «Перед отправкой».",
                      "In a messenger, compare the security code with the other person by voice: that way you know no "
                      "one reads you. Files can be encrypted in My data → Before sending."))])
@@ -392,7 +393,7 @@ def connection_security(window, rule_id=None):
 
     def open_test():
         if not browser or not Path(browser).is_file():
-            raise OSError(tr("Выбери браузер.", "Choose a browser."))
+            raise OSError(tr("Выберите браузер.", "Choose a browser."))
         # A more restrictive rule on the test host must not be bypassed.
         if link_router.rule_for(url, routing_rules.load()):
             return link_router.open_url(url)

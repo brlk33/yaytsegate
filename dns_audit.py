@@ -325,7 +325,41 @@ def resolver_address(resolve=socket.getaddrinfo):
     return ""
 
 
-def resolver_test(vpn_exit="", *, resolve=socket.getaddrinfo, servers=None):
+def through_tunnel(address="192.0.2.53", timeout=2.0):
+    """True when the VPN catches DNS questions by itself: a question to an address where no server exists gets an
+    answer, and the way there leads into the TUN adapter. None when there is no TUN or it can't be told."""
+    import re
+    import firewall
+    import psutil
+    question = os.urandom(2) + b"\x01\x00\x00\x01" + b"\0" * 6 + b"\x07example\x03com\0\x00\x01\x00\x01"
+    try:
+        own = {item.address for name, items in psutil.net_if_addrs().items()
+               if re.search(firewall.TUN_PATTERN, name, re.IGNORECASE) for item in items}
+        if not own:
+            return None
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as talk:
+            talk.settimeout(timeout)
+            talk.connect((address, 53))
+            if talk.getsockname()[0] not in own:
+                return None
+            talk.send(question)
+            return talk.recv(512)[:2] == question[:2]
+    except OSError:
+        return None
+
+
+def loose_tunnel():
+    """True when v2rayN's TUN is set not to keep DNS inside (StrictRoute off)."""
+    try:
+        import clients
+        import v2rayn_dns
+        client = clients.active()
+        return getattr(client, "family", "") == "v2rayn" and v2rayn_dns.leaks(client.info.exe)[1]
+    except Exception:
+        return False
+
+
+def resolver_test(vpn_exit="", *, resolve=socket.getaddrinfo, servers=None, caught=None, loose=False):
     """One Check: does the system resolver reach the internet through the VPN? servers: configured DNS addresses
     (from audit data) to name the operator."""
     method = tr("Яйцегейт спросил у сайта whoami.akamai.net, какой сервер ищет адреса для этого компьютера.",
@@ -342,6 +376,11 @@ def resolver_test(vpn_exit="", *, resolve=socket.getaddrinfo, servers=None):
         return Check("dns.resolver", "dns", CLEAR, tr("DNS идёт через VPN", "DNS goes through the VPN"),
                      tr("Адреса сайтов ищет сервер VPN. Провайдер их не видит.",
                         "The VPN server looks up site addresses. Your provider doesn't see them."), method, resolver_sent(), data=data)
+    if caught and not loose:     # a public resolver answers from its own address: the way to it is what matters
+        return Check("dns.resolver", "dns", CLEAR, tr("DNS идёт через VPN", "DNS goes through the VPN"),
+                     tr("VPN сам забирает запросы адресов, поэтому провайдер не видит названия сайтов.",
+                        "The VPN catches address requests itself, so your provider doesn't see site names."),
+                     method, resolver_sent(), data=data)
     who = known or tr("не VPN-сервер", "not the VPN server")
     detail = tr(f"Адреса сайтов ищет {net_checks.mask(address)} ({who}). Он и провайдер видят названия сайтов, "
                 f"которые программы открывают без VPN.",
@@ -350,4 +389,4 @@ def resolver_test(vpn_exit="", *, resolve=socket.getaddrinfo, servers=None):
     if not vpn_exit:
         detail += tr(" Адрес VPN неизвестен — сравнить не с чем.", " The VPN address is unknown — nothing to compare with.")
     return Check("dns.resolver", "dns", POSSIBLE, tr("Системный DNS идёт мимо VPN", "System DNS goes around the VPN"),
-                 detail, method, resolver_sent(), fix="strict", data=data)
+                 detail, method, resolver_sent(), fix="dns" if caught and loose else "strict", data=data)

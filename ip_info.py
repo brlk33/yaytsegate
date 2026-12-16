@@ -41,7 +41,7 @@ KINDS = {
 }
 
 KIND_EXPLAINED = {
-    "datacenter": ("Адрес дата-центра. Такие у серверов VPN, поэтому сайты понимают, что ты пришёл не из дома.",
+    "datacenter": ("Адрес дата-центра. Такие у серверов VPN, поэтому сайты понимают, что вы пришли не из дома.",
                    "A data centre address. VPN servers have these, so sites can tell you didn't come from home."),
     "isp": ("Домашний или офисный интернет. Провайдер знает, кому выдал этот адрес.",
             "Home or office internet. The provider knows whom it gave this address to."),
@@ -58,20 +58,20 @@ def explain_types():
     """Plain words about address types, for the help block next to the result."""
     return [
         (tr("Общий адрес", "Shared address"),
-         tr("Этим адресом сразу пользуются многие. Сайт не отличит тебя от них по адресу.", "Many people use this address at once. A site can't tell you from them by the "
+         tr("Этим адресом сразу пользуются многие. Сайт не отличит вас от них по адресу.", "Many people use this address at once. A site can't tell you from them by the "
                                      "address.")),
         (tr("Выделенный адрес", "Dedicated address"),
-         tr("Этот адрес только у тебя. Сайты понимают, что на них заходит один и тот же человек.", "Only you have this address. Sites can tell the same person is visiting.")),
+         tr("Этот адрес только у вас. Сайты понимают, что на них заходит один и тот же человек.", "Only you have this address. Sites can tell the same person is visiting.")),
         (tr("Статический адрес", "Static address"),
-         tr("Не меняется месяцами. По нему сайты узнают тебя, когда ты возвращаешься.",
+         tr("Не меняется месяцами. По нему сайты узнают вас, когда вы возвращаетесь.",
             "Doesn't change for months. Sites recognise you by it when you come back.")),
         (tr("Динамический адрес", "Dynamic address"),
          tr("Провайдер иногда меняет его, но помнит, кому и когда выдал.",
             "The provider changes it now and then but remembers whom it gave it to and when.")),
         (tr("Адрес дата-центра", "Data-centre address"),
-         tr("Адрес сервера. С такими сайты чаще просят доказать, что ты не робот.", "A server's address. Sites more often ask these to prove you aren't a robot.")),
+         tr("Адрес сервера. С такими сайты чаще просят доказать, что вы не робот.", "A server's address. Sites more often ask these to prove you aren't a robot.")),
         (tr("Важно", "Note"),
-         tr("Если ты вошёл в аккаунт, сайт узнает тебя с любого адреса. Сам адрес имени не раскрывает, но провайдер "
+         tr("Если вы вошли в аккаунт, сайт узнает вас с любого адреса. Сам адрес имени не раскрывает, но провайдер "
             "знает, чей он.",
             "If you're signed in, a site knows you from any address. The address itself doesn't give your name, but "
             "the provider knows whose it is.")),
@@ -186,9 +186,9 @@ def _opener(port):
 
 def what_is_sent(port=None, address=None):
     """Plain words for the window, shown before the request."""
-    via = tr("через VPN, поэтому твоего адреса он не увидит",
+    via = tr("через VPN, поэтому вашего адреса он не увидит",
              "through the VPN, so it won't see your address") if port else \
-        tr("без VPN, поэтому он увидит твой настоящий адрес", "without the VPN, so it sees your real address")
+        tr("без VPN, поэтому он увидит ваш настоящий адрес", "without the VPN, so it sees your real address")
     asked = tr(f" и спрошенный адрес {address}", f" and the address asked about, {address}") if address else ""
     return tr(f"Яйцегейт спросит у {SOURCE_NAME} {via}. Сервис узнает, с какого адреса пришёл запрос{asked} и что "
               f"это Яйцегейт. Ответ на диск не записывается.",

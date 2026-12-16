@@ -449,6 +449,6 @@ def clean_file(source, target_dir=None, stem=None):
     after = inspect(target)
     if leftovers(after):
         target.unlink(missing_ok=True)
-        raise OSError(tr("Убрать получилось не всё, поэтому Яйцегейт удалил копию. Не отправляй этот файл.",
+        raise OSError(tr("Убрать получилось не всё, поэтому Яйцегейт удалил копию. Не отправляйте этот файл.",
                          "Not everything was removed, so Yaytsegate deleted the copy. Don't send this file."))
     return Cleaned(source, target, removed, lossless)

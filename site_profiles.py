@@ -88,7 +88,7 @@ def reset(rule):
     if not place.exists():
         return
     if in_use(rule):
-        raise Closed(tr("Сайт уже открыт в своём профиле. Закрой это окно браузера и открой сайт снова.",
+        raise Closed(tr("Сайт уже открыт в своём профиле. Закройте это окно браузера и откройте сайт снова.",
                         "The site is already open in its own profile. Close that browser window and try again."))
     shutil.rmtree(place, ignore_errors=True)
 

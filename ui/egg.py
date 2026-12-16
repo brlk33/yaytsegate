@@ -14,12 +14,12 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QLinearGradient, QMovie, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import QWidget
 
-from ui import icons, motion, tokens
+from ui import clock, icons, motion, tokens
 
 STATES = ("plain", "working", "ok", "attention", "fail", "leak", "steel")
 OLD_MOODS = {"calm": "plain", "happy": "ok", "worried": "attention", "thinking": "working"}
-MARKS = {"ok": ("ok", "check"), "steel": ("steel", "check"), "attention": ("warn", "!"), "leak": ("bad", "!"),
-         "fail": ("bad", "cross")}
+MARKS = {"ok": ("ok", "check"), "steel": ("steel", "check"), "attention": ("accent", "i"), "leak": ("warn", "!"),
+         "fail": ("warn", "!")}
 ART = Path(__file__).resolve().parent.parent / "assets"
 SHELL = ("#FFFDF8", "#F6EBD8", "#E2CDAA")
 METAL = ("#F3F6F9", "#B9C3CD", "#7F8B98")
@@ -119,13 +119,17 @@ def _mark(p, box, state, amount):
     p.drawEllipse(spot)
     ink = QColor(tokens.color("surface"))
     inner = spot.adjusted(side * .27, side * .27, -side * .27, -side * .27)
-    if symbol == "!":
+    if symbol in "!i":
         pen = QPen(ink, side * .11)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.setPen(pen)
         x = inner.center().x()
-        p.drawLine(QPointF(x, inner.top()), QPointF(x, inner.center().y() + side * .07))
-        p.drawPoint(QPointF(x, inner.bottom()))
+        if symbol == "i":
+            p.drawLine(QPointF(x, inner.bottom()), QPointF(x, inner.center().y() - side * .07))
+            p.drawPoint(QPointF(x, inner.top()))
+        else:
+            p.drawLine(QPointF(x, inner.top()), QPointF(x, inner.center().y() + side * .07))
+            p.drawPoint(QPointF(x, inner.bottom()))
     else:
         icons.paint(p, symbol, inner, ink, 3.0)
     p.restore()
@@ -146,7 +150,7 @@ class Egg(QWidget):
         self.checking = False
         self.turning = False
         self.movie = None
-        self.tick = QTimer(self, interval=16)
+        self.tick = clock.Ticker(self)
         self.tick.timeout.connect(self.update)
         self.load_art()
 

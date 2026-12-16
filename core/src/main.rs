@@ -76,6 +76,7 @@ fn main() {
     let keeper = keeper::Keeper::new(data.clone(), policy.clone(), keeper::Registry::system(data.clone()),
                                      runtime.handle().clone());
     let tray = ygcore::tray::start(data.clone());
+    ygcore::taskclock::start(data.clone());
     let tray_for_worker = tray.clone();
     *policy.zone.tray.lock().unwrap() = Some(tray.clone());
     {

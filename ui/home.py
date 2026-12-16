@@ -7,14 +7,15 @@ import time
 
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout,
+from PySide6.QtWidgets import (QBoxLayout, QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout,
                                QWidget)
 
 from i18n import tr
 from interface import C, Switch, px
-from ui import icons, motion
+from ui import clock, icons, motion
 from ui.components import color_q
 from ui.egg import Egg
+from ui.text import Paragraph
 
 
 def soft(widget, rise=4):
@@ -22,7 +23,7 @@ def soft(widget, rise=4):
     motion.fade_in(widget, duration=240)
 
 
-EGG = (116, 145)         # the egg on Home; smaller while the steps are listed
+EGG = (92, 115)         # the egg on Home; smaller while the steps are listed
 
 
 class LinkRow(QFrame):
@@ -35,13 +36,13 @@ class LinkRow(QFrame):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAccessibleName(title)
         line = QHBoxLayout(self)
-        line.setContentsMargins(px(2), px(12), px(2), px(12))
+        line.setContentsMargins(px(2), px(16), px(2), px(16))
         line.setSpacing(px(12))
         words = QVBoxLayout()
-        words.setSpacing(px(2))
-        self.title = QLabel(title, objectName="setLabel")
+        words.setSpacing(px(4))
+        self.title = Paragraph(title, objectName="setLabel")
         words.addWidget(self.title)
-        self.note = QLabel(note, self, objectName="desc")   # a parent first: a shown label without one is a window
+        self.note = Paragraph(note, self, objectName="desc")   # a parent first: a shown label without one is a window
         self.note.setWordWrap(True)
         words.addWidget(self.note)
         self.note.setVisible(bool(note))
@@ -116,7 +117,7 @@ class StepIcon(QWidget):
         self.angle = 0
         self.scale = 1.0
         self.setFixedSize(px(20), px(20))
-        self.spin = QTimer(self, interval=16)
+        self.spin = clock.Ticker(self)
         self.spin.timeout.connect(self._turn)
 
     def set_state(self, state):
@@ -200,7 +201,7 @@ class StepList(QWidget):
             line = QHBoxLayout()
             line.setSpacing(px(10))
             mark = StepIcon()
-            words = QLabel(objectName="desc")
+            words = Paragraph(objectName="desc")
             words.setWordWrap(True)
             line.addWidget(mark)
             line.addWidget(words, 1)
@@ -274,23 +275,23 @@ class Hero(QFrame):
         super().__init__(objectName="hero")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         column = QVBoxLayout(self)
-        column.setContentsMargins(px(32), px(28), px(32), px(26))
-        column.setSpacing(px(6))
+        column.setContentsMargins(px(32), px(24), px(32), px(20))
+        column.setSpacing(px(9))
         self.egg = Egg("plain", px(EGG[0]), px(EGG[1]))
         column.addWidget(self.egg, 0, Qt.AlignmentFlag.AlignHCenter)
-        column.addSpacing(px(8))
-        self.title = QLabel(objectName="heroTitle")
+        column.addSpacing(px(11))
+        self.title = Paragraph(objectName="heroTitle")
         self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.title.setWordWrap(True)
         self.title.setAccessibleName("")
         column.addWidget(self.title)
-        self.text = QLabel(objectName="heroText")
+        self.text = Paragraph(objectName="heroText")
         self.text.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.text.setWordWrap(True)
         self.text.setFixedWidth(px(480))     # a wrapped label needs a width; resizeEvent keeps it inside
         column.addWidget(self.text, 0, Qt.AlignmentFlag.AlignHCenter)
-        column.addSpacing(px(12))
-        self.buttons = QHBoxLayout()
+        column.addSpacing(px(17))
+        self.buttons = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         self.buttons.setSpacing(px(8))
         self.buttons.addStretch()
         self.buttons.addStretch()
@@ -314,7 +315,7 @@ class Hero(QFrame):
         self.details.setFixedWidth(px(360))   # centred lists need a width, or their lines wrap and clip
         self.details.hide()
         column.addWidget(self.details, 0, Qt.AlignmentFlag.AlignHCenter)
-        column.addSpacing(px(4))
+        column.addSpacing(px(6))
         self.when = QLabel(objectName="small")
         self.when.setAlignment(Qt.AlignmentFlag.AlignCenter)
         column.addWidget(self.when)
@@ -352,20 +353,38 @@ class Hero(QFrame):
             button.setMinimumHeight(px(44) if kind == "big" else px(34))
             button.setEnabled(not busy_text)
             button.clicked.connect(lambda _c=False, k=action_key: self.action.emit(k))
+            button.ensurePolished()
+            button.setMinimumWidth(button.sizeHint().width())       # never cut the words
             self.buttons.insertWidget(1 + index, button)
         if actions and not busy_text:
             choose = Gear()
             choose.clicked.connect(lambda: self.action.emit("choose"))
-            balance = QWidget()             # the main button stays in the middle of the card
+            balance = QWidget(objectName="balance")     # the main button stays in the middle of the card
             balance.setFixedSize(choose.size())
             self.buttons.insertWidget(1, balance)
             self.buttons.insertWidget(2 + len(actions), choose, 0, Qt.AlignmentFlag.AlignVCenter)
         self.when.setText(when)
+        self.fit_buttons()
+
+    def fit_buttons(self):
+        """The buttons stand in a line; in a card too narrow for it, one under another."""
+        items = [self.buttons.itemAt(i).widget() for i in range(self.buttons.count())]
+        items = [item for item in items if item is not None]
+        room = self.width() - px(64)
+        need = lambda parts: sum(max(w.sizeHint().width(), w.minimumWidth()) for w in parts) + px(8) * len(parts)
+        shown = [item for item in items if item.objectName() != "balance"]
+        stack = need(shown) > room
+        for item in items:
+            if item.objectName() == "balance":
+                item.setVisible(not stack and need(items) <= room)
+            self.buttons.setAlignment(item, Qt.AlignmentFlag.AlignCenter if stack else Qt.AlignmentFlag.AlignVCenter)
+        self.buttons.setDirection(QBoxLayout.Direction.TopToBottom if stack else QBoxLayout.Direction.LeftToRight)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.fit_text()
         self.fit_lists()
+        self.fit_buttons()
 
     def fit_lists(self):
         width = max(px(220), min(px(360), self.width() - px(64)))
@@ -418,8 +437,10 @@ class Hero(QFrame):
             self.details.hide()
 
     def toggle_details(self):
-        self.details.setVisible(not self.details.isVisible())
-        self.more.setText(tr("Что проверили", "What was checked") + (" ▴" if self.details.isVisible() else " ▾"))
+        opening = self.more.property("open") is not True
+        self.more.setProperty("open", opening)
+        motion.expand(self.details, opening)
+        self.more.setText(tr("Что проверили", "What was checked") + (" ▴" if opening else " ▾"))
 
 
 def section(text):
@@ -472,7 +493,7 @@ class CheckList(QWidget):
             mark.setPixmap(icons.pixmap("check" if ok else "dot", C["green"] if ok else C["text3"], 14))
             mark.setFixedSize(px(16), px(16))
             line.addWidget(mark, 0, Qt.AlignmentFlag.AlignTop)
-            words = QLabel(text, self.details, objectName="desc")
+            words = Paragraph(text, self.details, objectName="desc")
             words.setWordWrap(True)
             line.addWidget(words, 1)
             lines.addLayout(line)

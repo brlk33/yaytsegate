@@ -80,30 +80,30 @@ class Drive:
                 return tr("Нет ключа восстановления из 48 цифр. Если сломается материнская плата, файлы пропадут "
                           "навсегда.",
                           "There's no 48-digit recovery key. If the motherboard breaks, the files are lost for good.")
-            return tr("Если ноутбук украдут, твои файлы не прочитают. Проверь, что ключ восстановления хранится не "
+            return tr("Если ноутбук украдут, ваши файлы не прочитают. Проверьте, что ключ восстановления хранится не "
                       "на этом компьютере: в аккаунте Microsoft или на бумаге.",
                       "If the laptop is stolen, no one reads your files. Check that the recovery key isn't kept on "
                       "this computer: use your Microsoft account or paper.")
         if self.state == "suspended":
-            return tr("Защита остановлена. Обычно это на время обновления Windows. Если она не вернётся сама, включи "
+            return tr("Защита остановлена. Обычно это на время обновления Windows. Если она не вернётся сама, включите "
                       "её в «Управление BitLocker».",
                       "Protection is paused. Usually that's for a Windows update. If it doesn't come back by itself, "
                       "turn it on in Manage BitLocker.")
         if self.state == "waiting":
-            return tr("Войди в Windows под аккаунтом Microsoft, и шифрование включится. Туда же сохранится ключ "
+            return tr("Войдите в Windows под аккаунтом Microsoft, и шифрование включится. Туда же сохранится ключ "
                       "восстановления. Где включить: «Параметры» → «Конфиденциальность и защита» → «Шифрование "
                       "устройства».",
                       "Sign in to Windows with a Microsoft account and encryption turns on. The recovery key is "
                       "saved there too. Where: Settings → Privacy & security → Device encryption.")
         if self.state == "off":
-            return tr("Если компьютер украдут, вор прочитает все файлы: пароль Windows их не защищает. Включи "
-                      "шифрование в настройках Windows. Сначала сохрани ключ восстановления, без него можно потерять "
+            return tr("Если компьютер украдут, вор прочитает все файлы: пароль Windows их не защищает. Включите "
+                      "шифрование в настройках Windows. Сначала сохраните ключ восстановления, без него можно потерять "
                       "всё.",
                       "If the computer is stolen, the thief reads every file: the Windows password doesn't protect "
                       "them. Turn encryption on in Windows settings. Save the recovery key first, or you may lose "
                       "everything.")
         if self.state in {"encrypting", "decrypting"}:
-            return tr("Не выключай компьютер, пока шифрование не закончится.",
+            return tr("Не выключайте компьютер, пока шифрование не закончится.",
                       "Don't turn the computer off until encryption finishes.")
         return ""
 

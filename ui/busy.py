@@ -7,9 +7,11 @@ caption, so nothing around them moves.
 import math
 import time
 
-from PySide6.QtCore import QRectF, Qt, QTimer
+from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QPushButton, QWidget
+
+from ui import clock
 
 DELAY = 250             # ms before the ring appears
 CLICKED = [None, 0.0]   # the button released last and when (interface.PressFeedback writes it)
@@ -37,7 +39,7 @@ class Spinner(QWidget):
         self.color, self.track, self.started = color, track, time.monotonic()
         self.setFixedSize(side, side)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        self.timer = QTimer(self, interval=16)
+        self.timer = clock.Ticker(self)
         self.timer.timeout.connect(self.update)
 
     def showEvent(self, event):

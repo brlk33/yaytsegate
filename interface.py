@@ -13,13 +13,17 @@ from pathlib import Path
 import re
 import time
 
-from PySide6.QtCore import (QEasingCurve, QEvent, QObject, QPoint, QPointF, QPropertyAnimation, QRectF, QSize, Qt,
-                            QTimer, QVariantAnimation, Signal)
+from PySide6.QtCore import (QEasingCurve, QEvent, QObject, QPoint, QPointF, QRectF, QSize, Qt,
+                            QTimer, Signal)
 from PySide6.QtGui import (QBrush, QColor, QTransform, QCursor, QIcon, QPainter, QPainterPath, QPen, QPixmap, QPolygonF,
                            )
 from PySide6.QtWidgets import (QAbstractButton, QAbstractScrollArea, QApplication, QCheckBox, QDialog,
                                QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit, QListView, QMenu,
                                QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
+
+from ui.clock import Motion, Ticker
+from ui.hub import hub
+from ui import tokens
 
 ASSETS = Path(__file__).with_name("assets")
 def _themes():
@@ -37,7 +41,7 @@ def _themes():
             "text": c["text"], "text2": c["text2"], "text3": c["text3"],
             "border": c["line"], "strong": c["line_strong"],
             "blue": c["accent"], "bluehover": c["grad_top_hover"], "bluesoft": c["accent_soft"],
-            "sunken": c["sunken"], "line2": c["line2"], "steel": c["steel"], "steelsoft": c["steel_soft"],
+            "sunken": c["sunken"], "soft": c["soft"], "softhover": c["soft_hover"], "line2": c["line2"], "steel": c["steel"], "steelsoft": c["steel_soft"],
             "toast": c["toast"], "swoff": c["sw_off"],
             "appbg": c["app_bg"], "apptx": c["app_tx"], "privbg": c["priv_bg"], "privtx": c["priv_tx"],
             "green": c["ok"], "greensoft": c["ok_soft"], "red": c["danger"], "redsoft": c["danger_soft"],
@@ -94,11 +98,11 @@ QWidget#page, QWidget#list, QScrollArea, QStackedWidget, QAbstractScrollArea > Q
 QLabel { background: transparent; }
 QLabel#appName { font-size: 16px; font-weight: 600; font-family: "TITLE_FAMILY"; }
 QLabel#status { font-size: 13px; color: %(text2)s; }
-QLabel#pageTitle { font-size: 30px; font-weight: 700; font-family: "TITLE_FAMILY"; }
+QLabel#pageTitle { font-size: 30px; font-weight: 600; font-family: "TITLE_FAMILY"; }
 QLabel#pageSub, QLabel#muted, QLabel#detail, QLabel#desc { color: %(text2)s; }
 QLabel#pageSub { font-size: 14px; }
 QLabel#desc { font-size: 13px; }
-QLabel#risk { color: %(orange)s; font-size: 13px; font-weight: 800; padding-right: 4px; }
+QLabel#risk { color: %(orange)s; font-size: 13px; font-weight: 400; padding-right: 4px; }
 QLabel#flag { color: %(text3)s; font-size: 10px; font-weight: 600; }
 QPushButton#more { border: none; border-radius: 10px; background: transparent; color: %(text2)s; padding: 0 14px;
     min-height: 38px; margin-top: 6px; font-size: 13px; }
@@ -107,8 +111,8 @@ QLabel#bannerText { color: %(text)s; font-size: 14px; }
 QLabel#section { font-size: 15px; font-weight: 600; color: %(text)s; padding: 6px 2px 4px 2px; }
 QLabel#big { font-size: 22px; font-weight: 600; font-family: "TITLE_FAMILY"; }
 QLabel#setLabel { font-size: 15px; font-weight: 400; }
-QLabel#serverName { font-size: 16px; font-weight: 500; font-family: "TITLE_FAMILY"; }
-QLabel#active { color: %(green)s; font-size: 13px; font-weight: 500; }
+QLabel#serverName { font-size: 14px; font-weight: 400; font-family: "TITLE_FAMILY"; }
+QLabel#active { color: %(green)s; font-size: 13px; font-weight: 400; }
 QLabel#warning { color: %(orange)s; }
 QLabel#topTitle { color: %(text2)s; font-size: 13px; }
 QLabel#tag { background: %(tag)s; border-radius: 9px; padding: 1px 8px; font-size: 13px; color: %(text)s; }
@@ -128,7 +132,7 @@ QFrame#ruleCard { background: %(surface)s; border: 1px solid %(border)s; border-
 QFrame#group { background: %(surface)s; border: 1px solid %(border)s; border-radius: 12px; }
 QFrame#groupLine { background: %(border)s; min-height: 1px; max-height: 1px; margin: 0 14px; }
 QLabel#ruleSub { color: %(text2)s; font-size: 13px; }
-QLabel#sheetTitle { font-size: 22px; font-weight: 700; font-family: "TITLE_FAMILY"; }
+QLabel#sheetTitle { font-size: 22px; font-weight: 400; font-family: "TITLE_FAMILY"; }
 QFrame#ruleLine { background: %(border)s; min-height: 1px; max-height: 1px; margin: 0 16px 0 64px; }
 QLabel#prop { color: %(text2)s; font-size: 14px; min-width: 110px; }
 QFrame#row:hover { background: %(hover)s; }
@@ -137,7 +141,7 @@ QFrame#disclosure { background: transparent; border-radius: 10px; }
 QFrame#disclosure:hover { background: %(hover)s; }
 QFrame#disclosure:focus { border: 1px solid %(text3)s; }
 QPushButton#nav { text-align: left; padding: 0 12px; border: none; border-radius: 10px;
-    color: %(text2)s; font-size: 15px; font-weight: 500; background: transparent; min-height: 38px; max-height: 38px; }
+    color: %(text2)s; font-size: 15px; font-weight: 400; background: transparent; min-height: 38px; max-height: 38px; }
 QPushButton#nav:hover { background: %(hover)s; color: %(text)s; }
 QPushButton#nav:checked { background: %(active)s; color: %(text)s; }
 QPushButton#lang { border: none; border-radius: 10px; background: transparent; padding: 0; color: %(text2)s;
@@ -147,7 +151,7 @@ QPushButton#tool { border: none; border-radius: 10px; background: transparent; p
 QPushButton#tool:hover { background: %(hover)s; }
 QPushButton#tool:pressed { background: %(active)s; }
 QPushButton#tab { border: none; border-radius: 0; background: transparent; padding: 6px 2px; color: %(text2)s;
-    font-weight: 500; border-bottom: 2px solid transparent; }
+    font-weight: 400; border-bottom: 2px solid transparent; }
 QPushButton#tab:hover { color: %(text)s; }
 QPushButton#link { background: transparent; border: none; padding: 2px 0; min-height: 0; color: %(text2)s;
     font-size: 13px; font-weight: 400; }
@@ -163,7 +167,7 @@ QPushButton#dialogClose { border: none; border-radius: 14px; background: transpa
     font-family: "GLYPH_FAMILY"; font-size: 9px; }
 QPushButton#dialogClose:hover { background: %(hover)s; color: %(text)s; }
 QPushButton { background: %(input)s; border: none; border-radius: 17px; padding: 7px 16px; font-size: 13px;
-    font-weight: 500; min-height: 20px; }
+    font-weight: 400; min-height: 20px; }
 QPushButton:hover { background: %(hover)s; }
 QPushButton:pressed { background: %(active)s; }
 QPushButton:disabled { color: %(text3)s; }
@@ -240,70 +244,71 @@ QLabel#sheetTitle { font-size: 20px; font-weight: 600; font-family: "TITLE_FAMIL
 QLabel#groupTitle { font-size: 19px; font-weight: 600; font-family: "TITLE_FAMILY"; }
 QLabel#heroTitle { font-size: 21px; font-weight: 600; font-family: "TITLE_FAMILY"; }
 QLabel#heroText { font-size: 14px; color: %(text2)s; }
-QLabel#section { font-size: 13px; font-weight: 600; color: %(text2)s; padding: 18px 4px 6px 4px; }
-QLabel#desc, QLabel#detail { font-size: 12.5px; color: %(text2)s; }
+QLabel#section { font-size: 14px; font-weight: 600; color: %(text)s; padding: 30px 6px 10px 6px; }
+QLabel#desc, QLabel#detail { font-size: 13px; color: %(text2)s; }
 QLabel#small { font-size: 12px; color: %(text3)s; }
 QLabel#setLabel { font-size: 14px; font-weight: 400; }
-QFrame#callout { background: %(surface)s; border: 1px solid %(border)s; border-radius: 12px; }
-QFrame#card, QWidget#card, QFrame#ruleCard { background: %(surface)s; border: none; border-radius: 16px; }
-QFrame#hero { background: %(surface)s; border: none; border-radius: 16px; }
-QFrame#tile { background: %(surface)s; border: 1px solid %(border)s; border-radius: 12px; }
+QFrame#callout { background: %(surface)s; border: none; border-radius: 18px; }
+QFrame#card, QWidget#card, QFrame#ruleCard { background: %(surface)s; border: none; border-radius: 20px; }
+QFrame#hero { background: %(surface)s; border: none; border-radius: 26px; }
+QFrame#tile { background: %(surface)s; border: none; border-radius: 18px; }
 QFrame#tile:hover { background: %(sunken)s; }
-QFrame#group { background: %(surface)s; border: none; border-radius: 12px; }
+QFrame#group { background: %(surface)s; border: none; border-radius: 18px; }
 QFrame#groupLine { background: %(border)s; }
-QFrame#record { background: %(surface)s; border: none; border-radius: 12px; }
+QFrame#record { background: %(surface)s; border: none; border-radius: 18px; }
 QFrame#recordLine { background: %(border)s; min-height: 1px; max-height: 1px; }
-QPushButton { background: %(surface)s; border: 1px solid %(line2)s; border-radius: 8px; padding: 6px 14px;
-    font-size: 14px; font-weight: 500; min-height: 20px; color: %(text)s; }
-QPushButton:hover { background: %(sunken)s; }
-QPushButton:pressed { background: %(hover)s; }
+QPushButton { background: %(soft)s; border: 1px solid transparent; border-radius: 12px; padding: 6px 15px;
+    font-size: 13px; font-weight: 400; min-height: 20px; color: %(text)s; }
+QPushButton:hover { background: %(softhover)s; }
+QPushButton:pressed { background: %(softhover)s; }
 QPushButton:focus { border: 1px solid %(blue)s; }
-QPushButton#primary { border: 1px solid %(blue)s; border-radius: 8px; color: #ffffff; font-weight: 600;
+QPushButton#primary { border: 1px solid %(blue)s; border-radius: 12px; color: #ffffff; font-weight: 600;
     padding: 6px 16px; background: %(blue)s; }
 QPushButton#primary:hover { background: %(bluehover)s; border-color: %(bluehover)s; }
 QPushButton#primary:pressed { background: %(blue)s; }
 QPushButton#primary:disabled { background: %(bluesoft)s; color: %(text3)s; border-color: transparent; }
-QPushButton#big { border: 1px solid %(blue)s; border-radius: 22px; color: #ffffff; font-weight: 600; font-size: 15px;
+QPushButton#big { border: 1px solid %(blue)s; border-radius: 21px; color: #ffffff; font-weight: 600; font-size: 15px;
     padding: 10px 26px; min-height: 22px; background: %(blue)s; }
 QPushButton#big:hover { background: %(bluehover)s; border-color: %(bluehover)s; }
 QPushButton#big:disabled { background: %(bluesoft)s; color: %(text2)s; border-color: transparent; }
-QPushButton#danger, QPushButton#privacy { color: %(red)s; background: %(surface)s; border: 1px solid %(line2)s; }
+QPushButton#danger, QPushButton#privacy { color: %(red)s; background: %(soft)s; border: 1px solid transparent; }
 QPushButton#danger:hover, QPushButton#privacy:hover { background: %(redsoft)s; border: 1px solid %(redsoft)s; }
 QPushButton#quiet, QPushButton#icon, QPushButton#priority, QPushButton#ghost {
-    border: 1px solid transparent; background: transparent; border-radius: 8px; padding: 5px 10px; color: %(blue)s; }
+    border: 1px solid transparent; background: transparent; border-radius: 12px; padding: 5px 11px; color: %(blue)s; }
 QPushButton#quiet:hover, QPushButton#icon:hover, QPushButton#priority:hover, QPushButton#ghost:hover {
     background: %(hover)s; color: %(blue)s; border: 1px solid transparent; }
 QPushButton#link { color: %(blue)s; border: none; background: transparent; padding: 2px 0; }
 QPushButton#link:hover { text-decoration: underline; background: transparent; }
-QPushButton#back { border: none; background: transparent; color: %(blue)s; padding: 4px 6px; font-weight: 500; }
+QPushButton#back { border: none; background: transparent; color: %(blue)s; padding: 5px 10px; font-weight: 400; border-radius: 12px; }
 QPushButton#back:hover { background: %(hover)s; }
-QLineEdit, QLineEdit#search { background: %(surface)s; border: 1px solid %(line2)s; border-radius: 8px; }
-QLineEdit:hover, QLineEdit#search:hover { background: %(surface)s; }
-QLineEdit:focus, QLineEdit#search:focus { border: 1px solid %(focus)s; background: %(surface)s; }
-QPlainTextEdit { background: %(surface)s; border: 1px solid %(line2)s; border-radius: 8px; }
+QLineEdit, QLineEdit#search { background: %(surface)s; border: 1px solid %(border)s; border-radius: 12px; font-size: 13px; }
+QLineEdit#search { background: %(side)s; border-radius: 9px; }
+QLineEdit:hover, QLineEdit#search:hover { border-color: %(line2)s; }
+QLineEdit:focus, QLineEdit#search:focus { border: 1px solid %(blue)s; background: %(surface)s; }
+QPlainTextEdit { background: %(surface)s; border: 1px solid %(border)s; border-radius: 14px; }
 QPlainTextEdit:focus { border: 1px solid %(focus)s; }
 QListWidget::item:selected, QTreeWidget#appTree::item:selected { background: %(hover)s; color: %(text)s; }
-QTreeWidget#appTree { background: %(surface)s; border: none; border-radius: 12px; }
-QMenu { background: %(surface)s; border: 1px solid %(line2)s; border-radius: 10px; padding: 5px; }
+QTreeWidget#appTree { background: %(surface)s; border: none; border-radius: 18px; }
+QMenu { background: %(surface)s; border: 1px solid %(border)s; border-radius: 8px; padding: 5px; font-size: 13px; }
 QMenu::item { border-radius: 6px; padding: 7px 26px 7px 12px; }
-QMenu::item:selected { background: %(hover)s; color: %(text)s; }
+QMenu::item:selected { background: %(blue)s; color: #ffffff; }
 QProgressBar { background: %(sunken)s; border: none; border-radius: 2px; min-height: 4px; max-height: 4px; }
 QProgressBar::chunk { border-radius: 2px; background: %(blue)s; }
 QScrollBar:vertical { width: 0px; background: transparent; margin: 0; }
 QScrollBar::handle:vertical { width: 0px; min-height: 0; background: transparent; }
-QToolTip { background: %(surface)s; color: %(text)s; border: 1px solid %(line2)s; border-radius: 8px; }
+QToolTip { background: %(surface)s; color: %(text)s; border: none; }
 QDialog#dialog, QWidget#dialog { background: transparent; }
-QCheckBox::indicator { width: 18px; height: 18px; border: 1px solid %(line2)s; border-radius: 5px; background: %(surface)s; }
+QCheckBox::indicator { width: 18px; height: 18px; border: 1px solid %(line2)s; border-radius: 6px; background: %(surface)s; }
 QCheckBox::indicator:hover { border-color: %(focus)s; }
 QCheckBox::indicator:checked { background: %(blue)s; border-color: %(blue)s; image: url("CHECK_PATH"); }
 QFrame#group QPushButton#field, QFrame#group QPushButton#select { background: transparent; border: none;
-    text-align: right; color: %(text2)s; padding: 6px 28px 6px 8px; font-weight: 400; }
+    text-align: right; color: %(text2)s; padding: 6px 28px 6px 12px; font-weight: 400; }
 QFrame#group QPushButton#field:hover, QFrame#group QPushButton#select:hover { background: %(hover)s; color: %(text)s; }
-QPushButton#field { text-align: left; background: %(surface)s; border: 1px solid %(line2)s; border-radius: 8px;
-    padding: 6px 26px 6px 10px; font-weight: 400; }
-QPushButton#field:hover { background: %(sunken)s; }
+QPushButton#field, QPushButton#select { text-align: left; background: %(soft)s; border: 1px solid transparent;
+    border-radius: 12px; padding: 6px 28px 6px 12px; font-weight: 400; font-size: 13px; color: %(text)s; }
+QPushButton#field:hover, QPushButton#select:hover { background: %(softhover)s; }
 QFrame#group QLabel { font-size: 14px; }
-QFrame#group QLabel#desc { font-size: 12.5px; }
+QFrame#group QLabel#desc { font-size: 13px; }
 QFrame#group QLabel#prop { color: %(text)s; }
 """ % C
 
@@ -343,7 +348,7 @@ def reveal(window, rise=12):
     """A window fades in and rises into place on a spring (only while it is being shown)."""
     if not animations_enabled():
         return
-    fade = QPropertyAnimation(window, b"windowOpacity", window)
+    fade = Motion(window, b"windowOpacity", window)
     fade.setDuration(200)
     fade.setEasingCurve(QEasingCurve.Type.OutCubic)
     fade.setStartValue(0.0)
@@ -351,9 +356,9 @@ def reveal(window, rise=12):
     group = [fade]
     if rise and window.isWindow():
         end = window.pos()
-        move = QPropertyAnimation(window, b"pos", window)
-        move.setDuration(340)
-        move.setEasingCurve(spring())
+        move = Motion(window, b"pos", window)
+        move.setDuration(320)
+        move.setEasingCurve(QEasingCurve.Type.OutCubic)
         move.setStartValue(end + QPoint(0, px(rise)))
         move.setEndValue(end)
         group.append(move)
@@ -453,25 +458,17 @@ class Frameless:
 
 
 def paint_glow(widget, painter=None, base="canvas", radius=0):
-    """The Apple canvas: a near-black (or soft grey) base lit by two wide colour glows, blue top-left and violet
-    bottom-right, like the reference app. Painted once per frame of the window, nothing animated."""
-    from PySide6.QtGui import QPainter, QRadialGradient
-    own = painter is None
+    """The window's plain background."""
+    from PySide6.QtGui import QPainter
     p = painter or QPainter(widget)
-    rect = widget.rect()
     if radius:
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        clip = QPainterPath()
-        clip.addRoundedRect(QRectF(rect), radius, radius)
-        p.setClipPath(clip)
-    p.fillRect(rect, rgba(C[base]))
-    for cx, cy, radius, key in ((.2, .02, .75, "glow1"), (.9, .95, .7, "glow2")):
-        centre = QPointF(rect.width() * cx, rect.height() * cy)
-        gradient = QRadialGradient(centre, max(rect.width(), rect.height()) * radius)
-        gradient.setColorAt(0, rgba(C[key]))
-        gradient.setColorAt(1, QColor(0, 0, 0, 0))
-        p.fillRect(rect, gradient)
-    if own:
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(rgba(C[base]))
+        p.drawRoundedRect(QRectF(widget.rect()), radius, radius)
+    else:
+        p.fillRect(widget.rect(), rgba(C[base]))
+    if painter is None:
         p.end()
 
 
@@ -557,17 +554,17 @@ class WindowControls(QWidget):
 
 
 def fonts():
-    """Notion's stack on Windows: Segoe UI Variable, falling back to Segoe UI."""
+    """The font Notion uses on Windows; Segoe UI where it is missing (Windows 10)."""
     from PySide6.QtGui import QFontDatabase
     available = set(QFontDatabase.families())
     pick = lambda *names: next((name for name in names if name in available), "Segoe UI")
-    return {"FONT_FAMILY": pick("Segoe UI Variable Text", "Segoe UI Variable Display", "Segoe UI"),
-            "TITLE_FAMILY": pick("Segoe UI Variable Display", "Segoe UI"),
+    return {"FONT_FAMILY": pick(tokens.FONT, "Segoe UI"), "TITLE_FAMILY": pick(*tokens.SEMIBOLD, tokens.FONT),
             "GLYPH_FAMILY": pick("Segoe Fluent Icons", "Segoe MDL2 Assets")}
 
 
 def styled():
-    text = stylesheet()
+    # The semibold cut is a family of its own for the light text engine (settings_app._window_args)
+    text = re.sub(r"font-weight: 600;(?! font-family)", 'font-weight: 600; font-family: "TITLE_FAMILY";', stylesheet())
     for key, value in fonts().items():
         text = text.replace(key, value)
     if SCALE[0] != 1:
@@ -577,24 +574,28 @@ def styled():
 
 
 class Dialog(Frameless, QDialog):
-    """A Notion-style modal: no title strip, just a small close cross; drag it by its top edge."""
+    """A rounded card over the window: the window behind goes a little darker, the card rises in. No title strip,
+    just a small close cross; drag it by its top edge."""
     resizable = False
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("dialog")
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.make_frameless()
+        self.setWindowFlag(Qt.WindowType.NoDropShadowWindowHint, True)
+        self.room, self.under = px(30), px(8)       # for the shadow round the card; below the content
+        self.card, self.veil = None, None
         self.shell = QVBoxLayout(self)
-        self.shell.setContentsMargins(0, 0, 0, 0)
+        self.shell.setContentsMargins(self.room, self.room, self.room, self.room + self.under)
         self.shell.setSpacing(0)
         strip = QWidget()
         strip.setFixedHeight(px(36))
         line = QHBoxLayout(strip)
-        line.setContentsMargins(0, px(8), px(8), 0)
+        line.setContentsMargins(0, px(10), px(10), 0)
         line.addStretch()
         close = QPushButton(GLYPHS["close"], objectName="dialogClose")
-        close.setFixedSize(px(28), px(28))
+        close.setFixedSize(px(26), px(26))
         close.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         close.clicked.connect(self.reject)
         line.addWidget(close, 0, Qt.AlignmentFlag.AlignTop)
@@ -613,11 +614,15 @@ class Dialog(Frameless, QDialog):
         self.body.installEventFilter(self)
         self.scroll.setWidget(self.body)
         self.shell.addWidget(self.scroll, 1)
+        self.foot = None
         self.fitting = False
         self.placed = False
 
     def paintEvent(self, event):
-        paint_glow(self, base="dialog")
+        from ui.soft import surface
+        p = QPainter(self)
+        surface(p, QRectF(self.rect()).adjusted(self.room, self.room, -self.room, -self.room - self.under), px(18), self.room * .95)
+        p.end()
 
     def eventFilter(self, watched, event):
         if watched is self.body and event.type() == QEvent.Type.LayoutRequest and self.isVisible()                 and not self.fitting:
@@ -637,25 +642,32 @@ class Dialog(Frameless, QDialog):
         host = self.parentWidget().window() if self.parentWidget() is not None else self
         screen = host.screen() or QApplication.primaryScreen()
         area = screen.availableGeometry()
-        room_w, room_h = area.width() - px(32), area.height() - px(32)
+        room_w, room_h = area.width() - 2 * self.room, area.height() - 2 * self.room - self.under
         least = layout.totalMinimumSize()
         bar = self.scroll.verticalScrollBar().sizeHint().width()
-        width = min(max(self.width(), self.minimumWidth(), least.width()), room_w)
+        if self.card is None:       # the width asked for is the card's; the shadow comes on top of it
+            self.card = max(self.width(), self.minimumWidth())
+            self.setMinimumWidth(0)
+        width = min(max(self.card, least.width()), room_w)
         content = layout.totalHeightForWidth(width) if layout.hasHeightForWidth() else layout.totalSizeHint().height()
         content = max(content, least.height())
         top = px(36)
+        if self.foot is not None and self.foot.layout().count():
+            width = min(max(width, self.foot.layout().totalMinimumSize().width()), room_w)
+            top += self.foot.layout().totalSizeHint().height()
         height = min(top + content, room_h)
         if top + content > room_h:   # it will scroll: leave room for the bar so nothing hides under it
             width = min(max(width, least.width() + bar), room_w)
         self.scroll.setMinimumWidth(min(least.width(), room_w))
+        width, height = width + 2 * self.room, height + 2 * self.room + self.under
         if (width, height) != (self.width(), self.height()):
             self.resize(width, height)
         frame = self.frameGeometry()
         if not self.placed:
             self.placed = True
             frame.moveCenter(host.frameGeometry().center() if host is not self else area.center())
-        frame.moveLeft(max(area.left() + px(16), min(frame.left(), area.right() - px(16) - frame.width())))
-        frame.moveTop(max(area.top() + px(16), min(frame.top(), area.bottom() - px(16) - frame.height())))
+        frame.moveLeft(max(area.left(), min(frame.left(), area.right() + 1 - frame.width())))
+        frame.moveTop(max(area.top(), min(frame.top(), area.bottom() + 1 - frame.height())))
         if frame.topLeft() != self.frameGeometry().topLeft():
             self.move(frame.topLeft())
 
@@ -667,31 +679,41 @@ class Dialog(Frameless, QDialog):
             QVBoxLayout(self.body)
         return self.body.layout()
 
+    def footer(self, layout):
+        """The buttons stay in sight under the content, however long it is."""
+        self.foot = QWidget()
+        self.foot.setLayout(layout)
+        self.shell.addWidget(self.foot)
+
     def showEvent(self, event):
         keep_labels(self)
         self.fit()
         super().showEvent(event)
-        if not getattr(self, "_native", False):
-            self._native = True
-            self.native_setup()
-            round_corners(self)
+        host = self.parentWidget().window() if self.parentWidget() is not None else None
+        if host is not None and host.isVisible() and not isinstance(host, Dialog) and self.veil is None:
+            from ui.soft import Veil
+            self.veil = Veil(host)
         reveal(self)
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        veil, self.veil = self.veil, None
+        if veil is not None:
+            try:
+                veil.leave()
+            except RuntimeError:        # the window was rebuilt under the dialog
+                pass
 
     def nativeEvent(self, event_type, message):
         result = self.frameless_event(event_type, message)
         return result if result is not None else super().nativeEvent(event_type, message)
 
 
-class Menu(QMenu):
-    """Notion's popover: rounded corners and a soft shadow from Windows."""
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        round_corners(self)
+from ui.soft import Menu        # noqa: E402  (needs px, defined above)
 
 
 class Switch(QCheckBox):
-    """The switch of the design (42 × 24, 260 ms). `tone="steel"`: the enhanced protection's own colour."""
+    """The switch of the design (42 × 24, 260 ms). `tone="steel"`: the the kill switch for sites's own colour."""
 
     def __init__(self, text="", tone="ok"):
         super().__init__(text)
@@ -701,13 +723,13 @@ class Switch(QCheckBox):
             self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
             self.setToolTip(text)
         self.position = 0.0
-        self.slide = QVariantAnimation(self)
+        self.slide = Motion(self)
         self.slide.setDuration(260)
         self.slide.setEasingCurve(spring())
         self.slide.valueChanged.connect(self.move_knob)
         self.toggled.connect(self.glide)
         self.busy_since = None
-        self.turn = QTimer(self, interval=16)
+        self.turn = Ticker(self)
         self.turn.timeout.connect(self.update)
 
     def set_busy(self, on):
@@ -733,15 +755,15 @@ class Switch(QCheckBox):
 
     def showEvent(self, event):
         super().showEvent(event)
-        if self.slide.state() != QVariantAnimation.State.Running:
+        if self.slide.state() != Motion.State.Running:
             self.position = 1.0 if self.isChecked() else 0.0
 
     def sizeHint(self):
         text = self.fontMetrics().horizontalAdvance(self.text()) + 10 if self.text() else 0
-        return QSize(44 + text, 26)
+        return QSize(px(44) + text, px(26))
 
     def minimumSizeHint(self):
-        return QSize(44, 26)
+        return QSize(px(44), px(26))
 
     def hitButton(self, pos):
         return self.rect().contains(pos)
@@ -749,7 +771,9 @@ class Switch(QCheckBox):
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        y = (self.height() - 24) / 2
+        p.save()
+        p.translate(0, (self.height() - px(24)) / 2)
+        p.scale(SCALE[0], SCALE[0])
         off, on = QColor(C["track"]), QColor(C["steel"] if self.tone == "steel" else C["green"])
         amount = max(0.0, min(1.0, self.position))
         track = QColor(round(off.red() + (on.red() - off.red()) * amount),
@@ -759,24 +783,27 @@ class Switch(QCheckBox):
             track.setAlpha(110)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(track)
-        p.drawRoundedRect(QRectF(1, y, 42, 24), 12, 12)
-        knob = 2 + 18 * self.position
-        p.setBrush(QColor(0, 0, 0, 40))
-        p.drawEllipse(QRectF(1 + knob, y + 2.8, 20, 20))
+        p.drawRoundedRect(QRectF(1, 0, 42, 24), 12, 12)
+        knob = 3 + 18 * self.position
+        for grow, alpha in ((1.4, 10), (.7, 16)):           # a breath of shadow, no dark rim
+            p.setBrush(QColor(0, 0, 0, alpha))
+            p.drawEllipse(QRectF(knob - grow, 2.7 - grow, 20 + 2 * grow, 20 + 2 * grow))
         p.setBrush(QColor("#ffffff"))
-        p.drawEllipse(QRectF(1 + knob, y + 2, 20, 20))
+        p.drawEllipse(QRectF(knob, 2, 20, 20))
         if self.busy_since is not None:
             from ui import busy
-            busy.ring(p, QRectF(1 + knob + 4.5, y + 6.5, 11, 11), C["steel"] if self.tone == "steel" else C["green"], 2,
+            busy.ring(p, QRectF(knob + 4.5, 6.5, 11, 11), C["steel"] if self.tone == "steel" else C["green"], 2,
                       self.busy_since)
         if self.hasFocus() and self.focusPolicy() != Qt.FocusPolicy.NoFocus and self.property("keyboard"):
             p.setPen(QColor(C["blue"]))
             p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawRoundedRect(QRectF(0, y - 1, 44, 26), 13, 13)
+            p.drawRoundedRect(QRectF(0, -1, 44, 26), 13, 13)
+        p.restore()
         if self.text():
             p.setPen(QColor(C["text"] if self.isEnabled() else C["text3"]))
-            text = self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, self.width() - 54)
-            p.drawText(QRectF(54, 0, self.width() - 54, self.height()),
+            left = px(54)
+            text = self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, self.width() - left)
+            p.drawText(QRectF(left, 0, self.width() - left, self.height()),
                        int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft), text)
         p.end()
 
@@ -785,11 +812,11 @@ Toggle = Switch
 
 
 class FadeStack(QStackedWidget):
-    """The old page dissolves into the new one. Only a picture of the old page is faded, so each frame costs a copy
-    of pixels, and the new page stands still: text is in its place from the first moment and nothing can be left
-    shifted or cut when pages change quickly."""
+    """The old page melts away while the new one floats up into its place (a page opened from a row comes from the
+    right and leaves to the right). Only two pictures move, so each frame costs a copy of pixels, and the real page
+    stands still under them: nothing can be left shifted or cut when pages change quickly."""
 
-    def show_page(self, index):
+    def show_page(self, index, way="up"):
         if index == self.currentIndex():
             return
         veil = getattr(self, "_veil", None)
@@ -799,43 +826,54 @@ class FadeStack(QStackedWidget):
             veil.hide()
             veil.deleteLater()
         before = self.currentWidget()
-        picture = before.grab() if before is not None and self.isVisible() and animations_enabled() else None
+        moving = before is not None and self.isVisible() and animations_enabled()
+        picture = before.grab() if moving else None
         self.setCurrentIndex(index)
         if picture is not None:
-            self._veil = PageVeil(self, picture)
+            self._veil = PageVeil(self, picture, self.currentWidget().grab(), way)
 
 
 class PageVeil(QWidget):
-    def __init__(self, host, picture):
+    def __init__(self, host, old, new, way):
         super().__init__(host)
-        self.picture, self.opacity = picture, 1.0
+        self.old, self.new, self.at = old, new, 0.0
+        self.way = {"up": (0, 14), "right": (34, 0), "left": (-34, 0)}[way]
+        self.ease = QEasingCurve(QEasingCurve.Type.OutCubic)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, True)
         self.setGeometry(host.rect())
-        self.motion = QVariantAnimation(self)
-        self.motion.setStartValue(1.0)
-        self.motion.setEndValue(0.0)
-        self.motion.setDuration(180)
-        self.motion.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self.motion.valueChanged.connect(self.fade)
+        self.motion = Motion(self)
+        self.motion.setStartValue(0.0)
+        self.motion.setEndValue(1.0)
+        self.motion.setDuration(300)
+        self.motion.valueChanged.connect(self.move_on)
         self.motion.finished.connect(self.gone)
         self.show()
         self.raise_()
         self.motion.start()
 
-    def fade(self, value):
-        self.opacity = float(value)
+    def move_on(self, value):
+        self.at = float(value)
         self.update()
 
     def gone(self):
         if getattr(self.parentWidget(), "_veil", None) is self:
             self.parentWidget()._veil = None
+        self.hide()
         self.deleteLater()
 
     def paintEvent(self, event):
         p = QPainter(self)
-        p.setOpacity(self.opacity)
-        p.fillRect(self.rect(), QColor(C["bg"]))      # the ground first: the new page doesn't shine through old text
-        p.drawPixmap(0, 0, self.picture)
+        p.fillRect(self.rect(), QColor(C["bg"]))
+        out = min(1.0, self.at / .45)
+        if out < 1:
+            p.setOpacity(1 - self.ease.valueForProgress(out))
+            p.drawPixmap(0, 0, self.old)
+        into = max(0.0, (self.at - .12) / .88)
+        if into > 0:
+            eased = self.ease.valueForProgress(into)
+            p.setOpacity(eased)
+            p.drawPixmap(QPointF(px(self.way[0]) * (1 - eased), px(self.way[1]) * (1 - eased)), self.new)
         p.end()
 
 
@@ -1218,13 +1256,15 @@ circular = tile
 
 
 def draw_chevron(widget):
-    """The small down chevron of Notion's dropdowns, at the right edge of a button."""
+    """The up-and-down chevrons of a macOS pop-up button, at its right edge."""
     p = QPainter(widget)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setPen(QPen(QColor(C["text2"]), 1.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
                   Qt.PenJoinStyle.RoundJoin))
     x, y = widget.width() - px(14), widget.height() / 2
-    p.drawPolyline(QPolygonF([QPointF(x - 3.5, y - 1.5), QPointF(x, y + 2), QPointF(x + 3.5, y - 1.5)]))
+    for side in (-1, 1):
+        p.drawPolyline(QPolygonF([QPointF(x - 3, y + side * 2.5), QPointF(x, y + side * 5.5),
+                                  QPointF(x + 3, y + side * 2.5)]))
     p.end()
 
 
@@ -1324,19 +1364,24 @@ class Select(QPushButton):
 
     def popup(self):
         menu = Menu(self)
-        menu.setMinimumWidth(max(self.width(), px(180)))
+        current = None
         for index, (item_icon, text, _data) in enumerate(self.entries):
             note = getattr(self, "notes", {}).get(index)
             action = menu.addAction(item_icon or QIcon(), text + (f"   ·  {note}" if note else ""))
             if self.hints.get(index):
                 action.setToolTip(self.hints[index])
             if index == self.index:
-                font = action.font()
-                font.setWeight(font.Weight.DemiBold)
-                action.setFont(font)
+                current = action
             action.triggered.connect(lambda _checked=False, index=index: self.choose(index))
         menu.setToolTipsVisible(True)
-        menu.exec(self.mapToGlobal(QPoint(0, self.height() + px(4))))
+        menu.drop(self, current, right=self.in_row())
+
+    def in_row(self):
+        """In a settings row the control stands at the right edge, so its list does too."""
+        place = self.parentWidget()
+        while place is not None and place.objectName() not in ("group", "setRow"):
+            place = place.parentWidget()
+        return place is not None
 
     def choose(self, index):
         self.setCurrentIndex(index)
@@ -1384,12 +1429,12 @@ class SmoothScroll(QObject):
             return False
         motion = self.motions.get(id(bar))
         if motion is None:
-            motion = QPropertyAnimation(bar, b"value", bar)
+            motion = Motion(bar, b"value", bar)
             motion.setDuration(320)
             motion.setEasingCurve(QEasingCurve.Type.OutCubic)
             motion.destroyed.connect(lambda *_: self.motions.pop(id(bar), None))
             self.motions[id(bar)] = motion
-        running = motion.state() == QPropertyAnimation.State.Running
+        running = motion.state() == Motion.State.Running
         start = bar.value()
         target = (motion.endValue() if running else start) - event.angleDelta().y() / 120 * px(110)
         target = max(bar.minimum(), min(bar.maximum(), round(target)))
@@ -1408,7 +1453,7 @@ class CrossFade(QWidget):
         self.old, self.opacity = old, 1.0
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setGeometry(host.rect())
-        self.motion = QVariantAnimation(self)
+        self.motion = Motion(self)
         self.motion.setStartValue(1.0)
         self.motion.setEndValue(0.0)
         self.motion.setDuration(280)
@@ -1447,7 +1492,7 @@ class ThemeReveal(QWidget):
                    QPointF(self.width(), self.height()))
         far = max(((corner.x() - self.origin.x()) ** 2 + (corner.y() - self.origin.y()) ** 2) ** .5
                   for corner in corners)
-        self.motion = QVariantAnimation(self)
+        self.motion = Motion(self)
         self.motion.setStartValue(0.0)
         self.motion.setEndValue(far + 2)
         self.motion.setDuration(620)
@@ -1526,7 +1571,7 @@ class PressFeedback(QObject):
         widget._pressed_effect = None
         if effect is None or widget.graphicsEffect() is not effect:
             return
-        back = QPropertyAnimation(effect, b"opacity", effect)
+        back = Motion(effect, b"opacity", effect)
         back.setDuration(220)
         back.setEasingCurve(QEasingCurve.Type.OutCubic)
         back.setStartValue(effect.opacity())
@@ -1545,7 +1590,7 @@ class PressFeedback(QObject):
 def install_motion(app):
     if animations_enabled() and not hasattr(app, "_press_feedback"):
         app._press_feedback = PressFeedback(app)
-        app.installEventFilter(app._press_feedback)
+        hub(app).add((QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease), app._press_feedback.eventFilter)
 
 
 class Waves(QWidget):
@@ -1557,7 +1602,7 @@ class Waves(QWidget):
         self.color = QColor(color or C["blue"])
         self.rings, self.phase = rings, 0.0
         self.center = None
-        self.clock = QVariantAnimation(self)
+        self.clock = Motion(self)
         self.clock.setStartValue(0.0)
         self.clock.setEndValue(1.0)
         self.clock.setDuration(duration)
@@ -1577,7 +1622,7 @@ class Waves(QWidget):
         self.update()
 
     def paintEvent(self, event):
-        if self.clock.state() != QVariantAnimation.State.Running:
+        if self.clock.state() != Motion.State.Running:
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)

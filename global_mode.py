@@ -54,7 +54,7 @@ def check_protected_apps():
     active = routing_rules.processes(protected_apps())
     if active:
         names = ", ".join(sorted({item.name for item in active.values()}))
-        raise gate.Closed(tr(f"Сервер не переключён, чтобы не прервать загрузки: {names}. Дождись их конца и закрой "
+        raise gate.Closed(tr(f"Сервер не переключён, чтобы не прервать загрузки: {names}. Дождитесь их конца и закройте "
                              f"эти программы.",
                              f"The server wasn't switched so as not to break downloads: {names}. Wait for them to "
                              f"finish and close these programs."))
@@ -163,7 +163,7 @@ if(!$dry){
 def select_profile(rows, approvals, priority, active, delay):
     allowed = [row for row in rows if row.approval in approvals]
     if not allowed:
-        raise gate.Closed(tr("Отметь хотя бы один сервер.", "Select at least one server."))
+        raise gate.Closed(tr("Отметьте хотя бы один сервер.", "Select at least one server."))
     # weak servers only when nothing else is ticked
     allowed = [row for row in allowed if not getattr(row, "risk", "")] or allowed
     return min(allowed, key=lambda row: (
@@ -195,7 +195,7 @@ def switch(root, row, *, dry=False):
     keys = lambda item: (item.name, item.address.casefold(), item.port,
                          "tcp" if item.transport in ("tcp", "raw", "") else item.transport.casefold())
     if sum(keys(item) == keys(row) for item in records) != 1:
-        raise gate.Closed(tr("В v2rayN несколько серверов с одинаковым названием. Переименуй нужный.", "v2rayN "
+        raise gate.Closed(tr("В v2rayN несколько серверов с одинаковым названием. Переименуйте нужный.", "v2rayN "
                                                                                                                         "has "
                                                                                                                         "several "
                                                                                                                         "servers "
@@ -211,21 +211,21 @@ def switch(root, row, *, dry=False):
     payload = json.dumps({"name": row.name, "address": row.address, "port": str(row.port),
                           "network": row.transport}, ensure_ascii=False)
     messages = json.dumps({
-        "start": tr("Сначала открой v2rayN.", "Open v2rayN first."),
-        "window": tr("Открой окно v2rayN из трея и повтори.", "Open v2rayN from the tray and try again."),
+        "start": tr("Сначала откройте v2rayN.", "Open v2rayN first."),
+        "window": tr("Откройте окно v2rayN из трея и повторите.", "Open v2rayN from the tray and try again."),
         "grid": tr("Список серверов v2rayN не найден.", "The v2rayN server list was not found."),
-        "row": tr("Сервер не найден. Проверь фильтр v2rayN.", "Server not found. Check the v2rayN filter."),
+        "row": tr("Сервер не найден. Проверьте фильтр v2rayN.", "Server not found. Check the v2rayN filter."),
         "blocked": tr("Windows не дала переключить сервер в v2rayN.", "Windows didn't let the server in v2rayN be "
                                                                     "switched."),
     }, ensure_ascii=False)
     found = v2rayn_pid(root)
     if found is None:
-        raise gate.Closed(tr("Сначала открой v2rayN.", "Open v2rayN first."))
+        raise gate.Closed(tr("Сначала откройте v2rayN.", "Open v2rayN first."))
     script = (f"$messages={integration.literal(messages)} | ConvertFrom-Json; $pidV2={found}; "
               f"$profile={integration.literal(payload)} | ConvertFrom-Json; "
               f"$dry=${'true' if dry else 'false'}; ")
     if integration.ps(script + UI, tr("Переключение профиля v2rayN", "Switching v2rayN profile")) != "FOUND":
-        raise gate.Closed(tr("v2rayN не переключил сервер. Попробуй выбрать его в самом v2rayN.", "v2rayN didn't switch the server. Try "
+        raise gate.Closed(tr("v2rayN не переключил сервер. Попробуйте выбрать его в самом v2rayN.", "v2rayN didn't switch the server. Try "
                                                                              "choosing it in v2rayN itself."))
 
 
@@ -238,12 +238,12 @@ def local_port():
     from browser_setup import INET
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, INET) as key:
         if winreg.QueryValueEx(key, "ProxyEnable")[0] != 1:
-            raise gate.Closed(tr("Включи в v2rayN «Установить системный прокси».", "Turn on “Set system "
+            raise gate.Closed(tr("Включите в v2rayN «Установить системный прокси».", "Turn on “Set system "
                                                                                            "proxy” in v2rayN."))
         setting = str(winreg.QueryValueEx(key, "ProxyServer")[0])
     match = re.search(r"(?:^|;)(?:https?=)?(?:127\.0\.0\.1|localhost):(\d+)(?:;|$)", setting, re.I)
     if not match:
-        raise gate.Closed(tr("Прокси Windows занят не v2rayN. Включи в v2rayN «Установить системный прокси».", "The Windows proxy "
+        raise gate.Closed(tr("Прокси Windows занят не v2rayN. Включите в v2rayN «Установить системный прокси».", "The Windows proxy "
                                                                                                 "isn't v2rayN's. "
                                                                                                 "Turn on “Set system "
                                                                                                 "proxy” in v2rayN."))
@@ -383,14 +383,14 @@ def prepare(profile=None, *, client=None):
         if profile:
             matching = [row for row in rows if row.id == profile]
             if not matching:
-                raise gate.Closed(tr("Сервера для этой записи больше нет. Выбери другой.",
+                raise gate.Closed(tr("Сервера для этой записи больше нет. Выберите другой.",
                                      "This record's server is gone. Choose another one."))
             target = matching[0]
         else:
             if not approvals:
                 if previous:
                     return previous
-                raise gate.Closed(tr("Отметь хотя бы один сервер.", "Select at least one server."))
+                raise gate.Closed(tr("Отметьте хотя бы один сервер.", "Select at least one server."))
             target = select_profile(rows, approvals, priority, previous, client.delays())
         if target.id != previous:
             check_protected_apps()
@@ -422,7 +422,7 @@ def run():
         try:
             keeper.tick()
         except Exception as error:  # the gate must never stop the worker loop
-            issue = tr("Усиленная защита: ", "Enhanced protection: ") + str(error)
+            issue = tr("Kill switch для сайтов: ", "The kill switch for sites: ") + str(error)
         try:
             import firewall
             firewall.follow_network(network_state)
@@ -479,7 +479,7 @@ def run():
             seen, previous_foreground = present, focused
             if keeper.issue:
                 issue = keeper.issue
-            elif issue.startswith(tr("Усиленная защита: ", "Enhanced protection: ")):
+            elif issue.startswith(tr("Kill switch для сайтов: ", "The kill switch for sites: ")):
                 issue = ""
         except (OSError, ValueError, KeyError, sqlite3.Error, gate.Closed) as error:
             issue = str(error)

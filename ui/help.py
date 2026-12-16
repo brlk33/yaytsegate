@@ -1,10 +1,12 @@
 """«?»: a small round button next to a word that may be unclear; a click shows a short plain explanation in a
 soft popover under it (like macOS help tags). One click elsewhere or Esc closes it."""
-from PySide6.QtCore import QPoint, QPropertyAnimation, QEasingCurve, QSize, Qt
+from PySide6.QtCore import QPoint, QEasingCurve, QSize, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QFrame, QGraphicsDropShadowEffect, QLabel, QPushButton, QVBoxLayout
 
 from interface import C, px
+from ui.clock import Motion
+from ui.text import Paragraph
 
 
 class HelpTip(QFrame):
@@ -24,13 +26,13 @@ class HelpTip(QFrame):
         shadow.setColor(QColor(0, 0, 0, 40))
         card.setGraphicsEffect(shadow)
         box = QVBoxLayout(card)
-        box.setContentsMargins(px(14), px(12), px(14), px(13))
+        box.setContentsMargins(px(14), px(16), px(14), px(17))
         box.setSpacing(px(4))
         if title:
             head = QLabel(title, card)
             head.setStyleSheet(f"font-size: 13.5px; font-weight: 600; color: {C['text']}; background: transparent;")
             box.addWidget(head)
-        body = QLabel(text, card)
+        body = Paragraph(text, card)
         body.setWordWrap(True)
         body.setStyleSheet(f"font-size: 13px; color: {C['text2']}; background: transparent;")
         body.setFixedWidth(px(280))
@@ -48,7 +50,7 @@ class HelpTip(QFrame):
         self.move(x, y)
         self.setWindowOpacity(0.0)
         self.show()
-        fade = QPropertyAnimation(self, b"windowOpacity", self)
+        fade = Motion(self, b"windowOpacity", self)
         fade.setDuration(140)
         fade.setStartValue(0.0)
         fade.setEndValue(1.0)

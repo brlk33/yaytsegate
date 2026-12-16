@@ -103,7 +103,7 @@ def run(ops, stage, *, allow_prompt=True, wait=30.0):
     try:
         answer = RESULT.read_text(encoding="utf-8-sig").strip()
     except OSError:
-        raise OSError(tr("Помощник не ответил. Попробуй ещё раз.", "The helper did not answer. Try again.")) from None
+        raise OSError(tr("Помощник не ответил. Попробуйте ещё раз.", "The helper did not answer. Try again.")) from None
     diagnostics.log("admin", answer[:200])
     done, refused = parse(answer)
     if refused or done < len(ops):

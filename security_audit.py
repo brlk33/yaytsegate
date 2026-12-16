@@ -151,11 +151,11 @@ def check_antivirus(data, now=None):
     if not defender.get("realtime") or not defender.get("antivirus"):
         found.append(Finding("security.defender.off", "security", "high",
                              tr("Постоянная защита антивируса выключена", "Real-time antivirus protection is off"),
-                             tr("Защитник Windows не проверяет файлы, когда ты их открываешь. Другого антивируса нет.",
+                             tr("Защитник Windows не проверяет файлы, когда вы их открываете. Другого антивируса нет.",
                                 "Windows Defender doesn't check files when you open them. There's no other antivirus."),
-                             tr("Вирус запустится, и ты этого не заметишь.",
+                             tr("Вирус запустится, и вы этого не заметите.",
                                 "A virus can start without you noticing."),
-                             tr("Включи «Защиту в реальном времени» в «Безопасности Windows».",
+                             tr("Включите «Защиту в реальном времени» в «Безопасности Windows».",
                                 "Turn on Real-time protection in Windows Security."),
                              open_uri="windowsdefender://threat"))
     signatures = parse_time(defender.get("signatures"))
@@ -165,16 +165,16 @@ def check_antivirus(data, now=None):
                              tr(f"Последнее обновление: {date(signatures)} ({days(now - signatures)} дн. назад).",
                                 f"Last update: {date(signatures)} ({days(now - signatures)} days ago)."),
                              tr("Новые угрозы антивирус не узнает.", "The antivirus will not recognise new threats."),
-                             tr("Запусти «Проверить наличие обновлений» в «Безопасности Windows».",
+                             tr("Запустите «Проверить наличие обновлений» в «Безопасности Windows».",
                                 "Run Check for updates in Windows Security."), open_uri="windowsdefender://threat"))
     if defender.get("tamper") is False:
         found.append(Finding("security.defender.tamper", "security", "low",
                              tr("Защита от подделки выключена", "Tamper protection is off"),
                              tr("Программы могут менять настройки Защитника.",
                                 "Programs can change Defender's settings."),
-                             tr("Вирус может выключить антивирус незаметно для тебя.",
+                             tr("Вирус может выключить антивирус незаметно для вас.",
                                 "A virus can turn the antivirus off without you noticing."),
-                             tr("Включи «Защиту от подделки» в параметрах защиты от вирусов.",
+                             tr("Включите «Защиту от подделки» в параметрах защиты от вирусов.",
                                 "Turn on Tamper protection in virus protection settings."),
                              open_uri="windowsdefender://threatsettings"))
     return found
@@ -194,7 +194,7 @@ def check_firewall():
                     tr("Без защиты: ", "Unprotected: ") + ", ".join(off) + ".",
                     tr("К компьютеру может подключиться любое устройство в сети.",
                        "Any device on the network can connect to the computer."),
-                    tr("Включи брандмауэр в «Безопасности Windows».", "Turn it on in Windows Security."),
+                    tr("Включите брандмауэр в «Безопасности Windows».", "Turn it on in Windows Security."),
                     open_uri="windowsdefender://network")]
 
 
@@ -208,15 +208,15 @@ def check_uac():
                                                                "Yaytsegate couldn't tell whether Windows asks for "
                                                                "permission."))]
     found = []
-    advice = tr("Верни уровень по умолчанию в «Изменение параметров контроля учётных записей».",
+    advice = tr("Верните уровень по умолчанию в «Изменение параметров контроля учётных записей».",
                 "Restore the default level in Change User Account Control settings.")
     if lua == 0 or prompt == 0:
         found.append(Finding("security.uac.off", "security", "high",
-                             tr("Windows не спрашивает разрешения у тебя", "Windows doesn't ask for your "
+                             tr("Windows не спрашивает разрешения у вас", "Windows doesn't ask for your "
                                                                                      "permission"),
                              tr("Любая программа может менять систему без вопроса.",
                                 "Any program can change the system without asking."),
-                             tr("Вирус поменяет систему, и ты этого не заметишь.",
+                             tr("Вирус поменяет систему, и вы этого не заметите.",
                                 "A virus can change the system without you noticing."), advice,
                              open_uri="ms-settings:signinoptions"))
     elif secure == 0:
@@ -225,7 +225,7 @@ def check_uac():
                                 "UAC prompts are not on the secure desktop"),
                              tr("Окно с вопросом Windows показывает поверх остальных, а экран не затемняет.",
                                 "Windows shows the question over other windows without dimming the screen."),
-                             tr("Другая программа может нажать «Да» за тебя.",
+                             tr("Другая программа может нажать «Да» за вас.",
                                 "Another program may press Yes for you."), advice))
     return found
 
@@ -246,7 +246,7 @@ def check_updates(data, now=None):
                        f"Last install: {date(last)} ({days(now - last)} days ago)."),
                     tr("Через дыры, которые Microsoft уже закрыла, компьютер могут взломать.", "The computer can be broken into through holes "
                                                                    "Microsoft has already fixed."),
-                    tr("Открой Центр обновления Windows и установи обновления.",
+                    tr("Откройте Центр обновления Windows и установите обновления.",
                        "Open Windows Update and install updates."), open_uri="ms-settings:windowsupdate")]
 
 
@@ -264,7 +264,7 @@ def check_platform(data):
                              tr("Если ноутбук или диск украдут, файлы можно прочитать, подключив диск к другому "
                                 "компьютеру.", "If the laptop or disk is stolen, files can be read by connecting the "
                                                "disk to another computer."),
-                             tr("Включи шифрование устройства или BitLocker и сохрани ключ восстановления.",
+                             tr("Включите шифрование устройства или BitLocker и сохраните ключ восстановления.",
                                 "Turn on device encryption or BitLocker and keep the recovery key."),
                              fix=bitlocker_wizard, fix_label=tr("Включить шифрование", "Turn on encryption")))
     secure_boot = reg(HKLM, SECURE_BOOT, "UEFISecureBootEnabled")
@@ -275,7 +275,7 @@ def check_platform(data):
                                 "The computer doesn't check what starts before Windows."),
                              tr("Вирус может запуститься раньше Windows и спрятаться от антивируса.",
                                 "A virus may start before Windows and hide from the antivirus."),
-                             tr("Она включается в настройках UEFI (BIOS). Если не знаешь, как туда зайти, оставь как "
+                             tr("Она включается в настройках UEFI (BIOS). Если не знаете, как туда зайти, оставьте как "
                                 "есть.",
                                 "It's turned on in the UEFI (BIOS) settings. If you don't know how to get there, "
                                 "leave it as it is.")))
@@ -327,7 +327,7 @@ def lock_delay():
 def check_screen_lock():
     delay = lock_delay()
     goodbye = reg(HKCU, r"Software\Microsoft\Windows NT\CurrentVersion\Winlogon", "EnableGoodbye") == 1
-    advice = tr("Задай блокировку: «Параметры» → «Учётные записи» → «Варианты входа» (вход после сна) и "
+    advice = tr("Задайте блокировку: «Параметры» → «Учётные записи» → «Варианты входа» (вход после сна) и "
                 "отключение экрана или сон через несколько минут.",
                 "Set a lock: Settings → Accounts → Sign-in options (sign in after sleep) and screen off or sleep "
                 "after a few minutes.")
@@ -336,7 +336,7 @@ def check_screen_lock():
                         tr("Компьютер не блокируется сам", "The computer does not lock by itself"),
                         tr("Экран сам не блокируется, даже если долго не трогать компьютер.",
                            "The screen doesn't lock by itself, even if the computer is left for a long time."),
-                        tr("Отойдёшь — за компьютер сможет сесть кто угодно.",
+                        tr("Отойдёте — за компьютер сможет сесть кто угодно.",
                            "Step away and anyone can sit down at the computer."), advice, open_uri="ms-settings:signinoptions")]
     if delay and delay > LOCK_SLOW and not goodbye:
         return [Finding("security.lock.slow", "security", "low",
@@ -345,7 +345,7 @@ def check_screen_lock():
                            f"The computer locks after {delay // 60} min of inactivity."),
                         tr("Всё это время за него может сесть кто угодно.", "All this time anyone can sit down at "
                                                                              "it."),
-                        advice + tr(" Нажимай Win+L, когда отходишь.", " Press Win+L when you step away."),
+                        advice + tr(" Нажимайте Win+L, когда отходите.", " Press Win+L when you step away."),
                         open_uri="ms-settings:powersleep")]
     return []
 
@@ -355,12 +355,12 @@ def check_admin(data):
     if not data.get("admin_member"):
         return []
     return [Finding("security.admin", "security", "low",
-                    tr("Ты работаешь под учётной записью администратора", "You work under an administrator account"),
-                    tr("Программам, которые ты запускаешь, можно больше, чем нужно.",
+                    tr("Вы работаете под учётной записью администратора", "You work under an administrator account"),
+                    tr("Программам, которые вы запускаете, можно больше, чем нужно.",
                        "Programs you start are allowed more than they need."),
-                    tr("Нажмёшь «Да» не глядя — и программа получит полный доступ к компьютеру.",
+                    tr("Нажмёте «Да» не глядя — и программа получит полный доступ к компьютеру.",
                        "Press Yes without looking and a program gets full access to the computer."),
-                    tr("Заведи для себя обычную учётную запись, а под администратором только устанавливай программы.",
+                    tr("Заведите для себя обычную учётную запись, а под администратором только устанавливайте программы.",
                        "Make an ordinary account for yourself and use the administrator one only to install programs."), open_uri="ms-settings:otherusers")]
 
 
@@ -376,7 +376,7 @@ def check_folder_access(data):
     need_facts(data, "folders")
     defender = data.get("defender") or {}
     state = CFA.get(data.get("cfa"))
-    note = tr("Эта защита не даёт незнакомым программам менять и шифровать твои документы. Читать их она не "
+    note = tr("Эта защита не даёт незнакомым программам менять и шифровать ваши документы. Читать их она не "
               "запрещает.",
               "This protection keeps unknown programs from changing and encrypting your documents. It doesn't keep "
               "them from reading.")
@@ -414,7 +414,7 @@ def check_shares(data):
                              tr(f"Общих папок: {len(shares)}.", f"Shared folders: {len(shares)}."),
                              tr("Другие устройства сети могут видеть или читать эти папки.",
                                 "Other devices on the network may see or read these folders."),
-                             tr("Если общий доступ не нужен — отключи его в свойствах папки (вкладка «Доступ»).",
+                             tr("Если общий доступ не нужен — отключите его в свойствах папки (вкладка «Доступ»).",
                                 "If sharing is not needed, turn it off in the folder's properties (Sharing tab)."),
                              entries=[Entry(str(item["name"]), str(item.get("path") or "")) for item in shares]))
     wide = []
@@ -424,14 +424,14 @@ def check_shares(data):
             wide.append(tr(*WIDE_SIDS[rule["sid"]]))
     if wide:
         found.append(Finding("folders.profile_acl", "folders", "medium",
-                             tr("Твою папку пользователя могут читать другие учётные записи",
+                             tr("Вашу папку пользователя могут читать другие учётные записи",
                                 "Other accounts can read your user folder"),
                              tr("Доступ на чтение есть у: ", "Read access is granted to: ") +
                              ", ".join(dict.fromkeys(wide)) + ".",
-                             tr("Другие пользователи этого компьютера видят твои файлы.",
+                             tr("Другие пользователи этого компьютера видят ваши файлы.",
                                 "Other users of this computer see your files."),
-                             tr("Обычно так бывает, если права меняли вручную. Сначала узнай, какой программе это "
-                                "понадобилось, и только потом возвращай.",
+                             tr("Обычно так бывает, если права меняли вручную. Сначала узнайте, какой программе это "
+                                "понадобилось, и только потом возвращайте.",
                                 "This usually happens when permissions were changed by hand. First find out which "
                                 "program needed it, then change them back.")))
     return found
@@ -512,12 +512,12 @@ def check_cloud():
                              tr("Личные папки копируются в облако", "Personal folders are copied to the cloud"),
                              tr("Всё, что лежит в этих папках, копируется в облако.",
                                 "Everything in these folders is copied to the cloud."),
-                             tr("Владелец облака хранит копии твоих документов и фото. Открыть их можно с любого "
-                                "устройства, где ты вошёл.",
+                             tr("Владелец облака хранит копии ваших документов и фото. Открыть их можно с любого "
+                                "устройства, где вы вошли.",
                                 "The cloud's owner keeps copies of your documents and photos. They open on any "
                                 "device where you're signed in."),
-                             tr("Если ты этого хотел, всё в порядке. Если нет, убери папки в настройках OneDrive: "
-                                "«Синхронизация и резервное копирование». Прежде чем удалять файлы, убедись, что "
+                             tr("Если вы этого хотели, всё в порядке. Если нет, уберите папки в настройках OneDrive: "
+                                "«Синхронизация и резервное копирование». Прежде чем удалять файлы, убедитесь, что "
                                 "копия есть.",
                                 "If you wanted this, all is well. If not, remove the folders in OneDrive settings: "
                                 "Sync and backup. Before deleting files make sure there's a copy."),
@@ -527,7 +527,7 @@ def check_cloud():
                              tr("Найдены синхронизируемые папки", "Synced folders found"),
                              tr("Файлы из этих папок копируются на чужой сервер.",
                                 "Files from these folders are copied to someone else's server."),
-                             tr("Не храни там то, что не хочешь показывать.",
+                             tr("Не храните там то, что не хотите показывать.",
                                 "Don't keep there what you don't want to show."),
                              entries=[Entry(service, folder) for service, folder in clouds]))
     temp = os.environ.get("TEMP", "")
@@ -539,17 +539,17 @@ def check_cloud():
                                     f"The temp folder is inside {service}: {temp}"),
                                  tr("В облако уходят черновики, распакованные архивы и кэш программ.",
                                     "Drafts, unpacked archives and program cache go to the cloud."),
-                                 tr("Верни переменную TEMP на локальный диск.", "Move the TEMP variable back to a local "
+                                 tr("Верните переменную TEMP на локальный диск.", "Move the TEMP variable back to a local "
                                                                                 "disk.")))
             break
     if reg(HKCU, CLIPBOARD, "EnableCloudClipboard") == 1:
         found.append(Finding("cloud.clipboard", "cloud", "medium",
                              tr("Буфер обмена синхронизируется между устройствами", "The clipboard syncs across devices"),
-                             tr("Всё, что ты копируешь, уходит в облако Microsoft.",
+                             tr("Всё, что вы копируете, уходит в облако Microsoft.",
                                 "Everything you copy goes to Microsoft's cloud."),
                              tr("Скопированные пароли и коды попадают на другие устройства.",
                                 "Copied passwords and codes reach other devices."),
-                             tr("Выключи «Синхронизацию между устройствами» в параметрах буфера обмена.",
+                             tr("Выключите «Синхронизацию между устройствами» в параметрах буфера обмена.",
                                 "Turn off Sync across devices in clipboard settings."), open_uri="ms-settings:clipboard",
                              fix=clipboard_off("EnableCloudClipboard", tr("Синхронизация буфера обмена выключена",
                                                                           "Clipboard sync turned off")),
@@ -589,7 +589,7 @@ def check_recall(data):
                        "компьютере.",
                        "Windows takes screenshots so you can search them. They're encrypted and stay on the computer."),
                     tr("На снимках могут быть переписка, документы и пароли. Откроет их только тот, кто войдёт по "
-                       "твоему лицу или ПИН-коду.",
+                       "вашему лицу или ПИН-коду.",
                        "Screenshots may show chats, documents and passwords. Only someone who signs in with your "
                        "face or PIN can open them."),
                     tr("В настройках Recall можно исключить приложения и сайты, ограничить срок хранения, удалить "
@@ -606,7 +606,7 @@ def check_clipboard_history():
                        "Windows keeps recently copied items (Win+V)."),
                     tr("Скопированный пароль останется там до перезагрузки.",
                        "A copied password stays there until a restart."),
-                    tr("Очисти журнал или выключи его в настройках буфера обмена.",
+                    tr("Очистите журнал или выключите его в настройках буфера обмена.",
                        "Clear the history or turn it off in clipboard settings."), open_uri="ms-settings:clipboard",
                     fix=clipboard_off("EnableClipboardHistory", tr("Журнал буфера обмена выключен",
                                                                    "Clipboard history turned off")),
@@ -660,7 +660,7 @@ def check_account(data):
     if kind == "MicrosoftAccount":
         found.append(Finding("accounts.type.microsoft", "accounts", "ok",
                              tr("Вход через учётную запись Microsoft", "Signed in with a Microsoft account"),
-                             tr("Ты входишь в Windows с паролем от Microsoft. Включи для него код из приложения, "
+                             tr("Вы входите в Windows с паролем от Microsoft. Включите для него код из приложения, "
                                 "тогда одного пароля для взлома не хватит.",
                                 "You sign in to Windows with your Microsoft password. Add a code from an app and the "
                                 "password alone won't be enough to break in."),
@@ -668,8 +668,8 @@ def check_account(data):
     elif kind == "Local":
         found.append(Finding("accounts.type.local", "accounts", "ok",
                              tr("Локальная учётная запись", "Local account"),
-                             tr("Microsoft не поможет, если забудешь пароль. Заранее задай контрольные вопросы или "
-                                "сделай диск сброса.",
+                             tr("Microsoft не поможет, если забудете пароль. Заранее задайте контрольные вопросы или "
+                                "сделайте диск сброса.",
                                 "Microsoft can't help if you forget the password. Set security questions or make a "
                                 "reset disk in advance.")))
         if not data.get("password_set"):
@@ -679,12 +679,12 @@ def check_account(data):
                                     "Windows reports no password set date for this account."),
                                  tr("За компьютер может сесть кто угодно.",
                                     "Anyone can sit down at the computer."),
-                                 tr("Задай пароль или ПИН-код в «Вариантах входа».",
+                                 tr("Задайте пароль или ПИН-код в «Вариантах входа».",
                                     "Set a password or PIN in Sign-in options."), open_uri="ms-settings:signinoptions"))
     elif kind:
         found.append(Finding("accounts.type.work", "accounts", "ok",
                              tr("Рабочая или учебная учётная запись", "Work or school account"),
-                             tr("Часть настроек задаёт твоя организация.",
+                             tr("Часть настроек задаёт ваша организация.",
                                 "Your organization controls some settings.")))
     method = sign_in_method()
     passwordless = reg(HKLM, PASSWORDLESS, "DevicePasswordLessBuildVersion") == 2
@@ -696,7 +696,7 @@ def check_account(data):
                                 "откроется и она.",
                                 "A password can be spied on. If your mail has the same one, it opens along with the "
                                 "computer."),
-                             tr("Входи по ПИН-коду, лицу или отпечатку. Они работают только на этом компьютере, "
+                             tr("Входите по ПИН-коду, лицу или отпечатку. Они работают только на этом компьютере, "
                                 "украсть их по сети нельзя.", "Sign in with a PIN, face or fingerprint. They work only on "
                                                      "this computer and can't be stolen over the network."), open_uri="ms-settings:signinoptions"))
     elif method:
@@ -713,36 +713,36 @@ TIPS = [
      ("Для каждого сайта свой пароль. Если один украдут, остальные сайты не пострадают.",
       "A separate password for each site. If one is stolen, the others are safe.")),
     (("Менеджер паролей", "Password manager"),
-     ("Придумывает и помнит пароли за тебя. Подойдёт и тот, что встроен в браузер: это лучше, чем один пароль на всё.",
+     ("Придумывает и помнит пароли за вас. Подойдёт и тот, что встроен в браузер: это лучше, чем один пароль на всё.",
       "Makes up and remembers passwords for you. The one built into the browser will do: it's better than one "
       "password for everything.")),
     (("Двухэтапная проверка", "Two-step verification"),
-     ("Включи её для почты, банка, облака и мессенджеров. Приложение-генератор кодов надёжнее SMS.",
+     ("Включите её для почты, банка, облака и мессенджеров. Приложение-генератор кодов надёжнее SMS.",
       "Turn it on for mail, bank, cloud and messengers. An authenticator app is safer than SMS.")),
     (("Ключи доступа (passkeys)", "Passkeys"),
-     ("Вход без пароля. Поддельный сайт его не украдёт. Включай везде, где предлагают.",
+     ("Вход без пароля. Поддельный сайт его не украдёт. Включайте везде, где предлагают.",
       "Signing in without a password. A fake site can't steal it. Turn it on wherever it's offered.")),
     (("Аппаратные ключи", "Hardware keys"),
-     ("Без ключа в руках в аккаунт не войти, даже если знать пароль. Купи сразу два: один запасной.",
+     ("Без ключа в руках в аккаунт не войти, даже если знать пароль. Купите сразу два: один запасной.",
       "No one can sign in without the key in hand, even with the password. Buy two: one is a spare.")),
     (("Активные сеансы", "Active sessions"),
-     ("Раз в несколько месяцев смотри список устройств в настройках почты и мессенджеров и завершай чужие.",
+     ("Раз в несколько месяцев смотрите список устройств в настройках почты и мессенджеров и завершайте чужие.",
       "Every few months check the device list in mail and messenger settings and end unknown ones.")),
     (("Восстановление", "Recovery"),
-     ("Проверь, что запасные почта и телефон твои и работают. Коды восстановления распечатай.",
+     ("Проверьте, что запасные почта и телефон ваши и работают. Коды восстановления распечатайте.",
       "Check that the backup email and phone are yours and work. Print the recovery codes.")),
     (("Если пароль или токен утёк", "If a password or token leaked"),
-     ("Поменяй пароль там и везде, где он такой же. Выйди со всех устройств. Посмотри, не пересылается ли твоя почта "
+     ("Поменяйте пароль там и везде, где он такой же. Выйдите со всех устройств. Посмотрите, не пересылается ли ваша почта "
       "кому-то ещё.",
       "Change the password there and everywhere it's the same. Sign out on all devices. Check whether your mail is "
       "being forwarded to someone.")),
     (("Фишинг", "Phishing"),
-     ("Не вводи пароль на сайте, куда попал по ссылке из письма. Открой его сам. Ссылку можно проверить в Яйцегейте.",
+     ("Не вводите пароль на сайте, куда попал по ссылке из письма. Откройте его сами. Ссылку можно проверить в Яйцегейте.",
       "Don't enter a password on a site you reached from a link in an email. Open it yourself. You can check the "
       "link in Yaytsegate.")),
 ]
 TIPS_NOTE = (("Пароли и входы, которые уже украли, нужно менять на самих сайтах: с компьютера этого не сделать. "
-              "Яйцегейт твои пароли не собирает.",
+              "Яйцегейт ваши пароли не собирает.",
               "Passwords and sign-ins already stolen have to be changed on the sites: it can't be done from the "
               "computer. Yaytsegate doesn't collect your passwords."))
 
@@ -843,7 +843,7 @@ def check_retention(folder=None):
     total = sum(row[3] for row in rows)
     found.append(Finding("retention.own", "retention", "ok",
                          tr("Что хранит Яйцегейт", "What Yaytsegate keeps"),
-                         tr(f"Всего {size_text(total)} на этом компьютере. Пароли и то, что ты делаешь на сайтах, "
+                         tr(f"Всего {size_text(total)} на этом компьютере. Пароли и то, что вы делаете на сайтах, "
                             f"Яйцегейт не записывает.",
                             f"{size_text(total)} in all on this computer. Yaytsegate doesn't record passwords or "
                             f"what you do on sites."),
@@ -855,11 +855,11 @@ def check_retention(folder=None):
     if publish != 0 and reg(HKCU, r"Software\Microsoft\Windows\CurrentVersion\ActivityDataModel", "ActivityAccessDisabled") != 1:
         found.append(Finding("retention.activity", "retention", "low",
                              tr("Windows ведёт журнал действий", "Windows keeps an activity history"),
-                             tr("Windows записывает, какие файлы, сайты и программы ты открывал.",
+                             tr("Windows записывает, какие файлы, сайты и программы вы открывали.",
                                 "Windows records which files, sites and programs you opened."),
-                             tr("Тот, кто войдёт под твоим именем, увидит, чем ты занимался.",
+                             tr("Тот, кто войдёт под вашим именем, увидит, чем вы занимались.",
                                 "Whoever signs in as you sees what you were doing."),
-                             tr("Выключи «Хранить мой журнал действий на этом устройстве» и очисти журнал.",
+                             tr("Выключите «Хранить мой журнал действий на этом устройстве» и очистите журнал.",
                                 "Turn off Store my activity history on this device and clear it."),
                              open_uri="ms-settings:privacy-activityhistory"))
     if activity == 1:
@@ -868,9 +868,9 @@ def check_retention(folder=None):
                                 "Diagnostic data is used for tailored experiences"),
                              tr("Microsoft подбирает советы и рекламу по диагностическим данным этого компьютера.",
                                 "Microsoft tailors tips and ads from this computer's diagnostic data."),
-                             tr("Microsoft хранит сведения о том, как ты пользуешься компьютером.", "Microsoft keeps records of how "
+                             tr("Microsoft хранит сведения о том, как вы пользуетесь компьютером.", "Microsoft keeps records of how "
                                                                                    "you use the computer."),
-                             tr("Выключи «Персонализированные возможности» и при желании удали диагностические данные.",
+                             tr("Выключите «Персонализированные возможности» и при желании удалите диагностические данные.",
                                 "Turn off Tailored experiences and delete diagnostic data if you like."),
                              open_uri="ms-settings:privacy-feedback"))
     keep = reg(HKCU, WINDOWS_AI, "MaximumStorageDurationForRecallSnapshots") or \

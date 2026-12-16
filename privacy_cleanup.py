@@ -76,7 +76,7 @@ def normalize_exception(text):
     parsed = urlsplit(text)
     value = (parsed.hostname or "").casefold().strip(".")
     if parsed.scheme not in ("", "http", "https") or parsed.username or not value:
-        raise ValueError(tr("Введи домен или адрес сайта.", "Enter a domain or website address."))
+        raise ValueError(tr("Введите домен или адрес сайта.", "Enter a domain or website address."))
     try:
         return str(ipaddress.ip_address(value))
     except ValueError:
@@ -87,7 +87,7 @@ def normalize_exception(text):
         value,
     ):
         return value
-    raise ValueError(tr("Введи домен или адрес сайта.", "Enter a domain or website address."))
+    raise ValueError(tr("Введите домен или адрес сайта.", "Enter a domain or website address."))
 
 
 def cookie_exceptions():
@@ -434,7 +434,7 @@ def clean_browser(browser, exe, profiles, exceptions, step):
     close_windows(list(browser_processes(exe)), timeout=4)
     if list(browser_processes(exe)):
         outcome.complete = False
-        outcome.note = tr("Браузер ещё работает. Закрой его и повтори.", "The browser is still "
+        outcome.note = tr("Браузер ещё работает. Закройте его и повторите.", "The browser is still "
                                                                                           "running. Close it and try "
                                                                                           "again.")
         step(browser.name, len(profiles))
@@ -447,7 +447,7 @@ def clean_browser(browser, exe, profiles, exceptions, step):
                 outcome.cookies += cookie_rows(profile.folder / name, gecko, exceptions=exceptions)
         except (OSError, sqlite3.Error, subprocess.SubprocessError):
             outcome.complete = False
-            outcome.note = tr("Часть файлов не очистилась. Проверь, что браузер закрыт, и повтори.", "Some files "
+            outcome.note = tr("Часть файлов не очистилась. Проверьте, что браузер закрыт, и повторите.", "Some files "
                                                                                                         "weren't "
                                                                                                         "cleaned. "
                                                                                                         "Check that "

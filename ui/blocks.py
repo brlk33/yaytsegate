@@ -18,7 +18,7 @@ class Editor(QWidget):
         self.normalise = normalise
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(px(6))
+        column.setSpacing(px(9))
         column.addWidget(label(title, "section"))
         column.addWidget(wrapped(hint, "desc"))
         row = QHBoxLayout()
@@ -88,7 +88,7 @@ def open_blocks(window):
         "Windows asks for permission."), "muted"))
     saved = system_block.load()
     sites = Editor(tr("Сайты", "Sites"), tr(
-        "Не откроются ни в браузере, ни в программах. Запретишь example.com — закроется и mail.example.com.",
+        "Не откроются ни в браузере, ни в программах. Запретите example.com — закроется и mail.example.com.",
         "Won't open in the browser or in programs. Forbid example.com and mail.example.com closes too."), "example.com", system_block.site)
     sites.set_values(saved["sites"])
     body.addWidget(sites)
@@ -130,3 +130,12 @@ def open_blocks(window):
         run_task(dialog, lambda: system_block.apply(wanted_sites, wanted_apps), done)
     apply.clicked.connect(go)
     dialog.exec()
+
+
+def used():
+    """Is anything forbidden now?"""
+    import system_block
+    try:
+        return any(system_block.load().values())
+    except (OSError, ValueError, AttributeError):
+        return False

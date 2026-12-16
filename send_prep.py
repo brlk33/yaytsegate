@@ -67,7 +67,7 @@ def painted(source, rects, folder, stem):
     target = image_meta.write_clean(image, image_meta.free_name(Path(folder) / f"{stem}{suffix}"))
     if image_meta.leftovers(image_meta.inspect(target)):
         target.unlink(missing_ok=True)
-        raise OSError(tr("Убрать получилось не всё, поэтому Яйцегейт удалил копию. Не отправляй этот файл.",
+        raise OSError(tr("Убрать получилось не всё, поэтому Яйцегейт удалил копию. Не отправляйте этот файл.",
                          "Not everything was removed, so Yaytsegate deleted the copy. Don't send this file."))
     return target
 
@@ -209,7 +209,7 @@ class SendPrep(Dialog):
         self.canvas = Canvas()
         body.addWidget(self.canvas, 1)
         tools = QHBoxLayout()
-        self.hint = QLabel(tr("Выдели мышью, что закрасить", "Drag over what to paint over"), objectName="desc")
+        self.hint = QLabel(tr("Выделите мышью, что закрасить", "Drag over what to paint over"), objectName="desc")
         tools.addWidget(self.hint)
         tools.addStretch()
         self.undo_button = QPushButton(tr("Отменить закраску", "Undo painting"), objectName="link")
@@ -249,7 +249,7 @@ class SendPrep(Dialog):
             button.setEnabled(bool(sources))
         self.status.setText("")
         if not sources:
-            self.found.setText(tr("Вставь картинку, которую скопировал, или выбери файлы.",
+            self.found.setText(tr("Вставьте картинку, которую скопировал, или выберите файлы.",
                                   "Paste a picture you copied or choose files."))
             return
         found = set()
@@ -337,7 +337,7 @@ class SendPrep(Dialog):
                     data.setImageData(QImage(str(paths[0])))
                 QApplication.clipboard().setMimeData(data)
             self.report(paths, removed, failed, tr(
-                f"Скопировано: {len(paths)}. Вставь в мессенджер или письмо (Ctrl+V).",
+                f"Скопировано: {len(paths)}. Вставьте в мессенджер или письмо (Ctrl+V).",
                 f"Copied: {len(paths)}. Paste into a messenger or e-mail (Ctrl+V)."))
         self.run(folder, finished)
 

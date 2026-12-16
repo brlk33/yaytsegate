@@ -110,6 +110,7 @@ class FixFlow(unittest.TestCase):
         for fail in (True, False):
             with self.subTest(fail=fail):
                 win = Fixes()
+                win.show()
                 threads = []
                 def apply(on):
                     threads.append(threading.current_thread())

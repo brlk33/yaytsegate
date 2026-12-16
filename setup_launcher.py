@@ -43,67 +43,127 @@ def installation_folder(value):
         path = with_app_folder(path.resolve())
         if len(path.drive) == 2 and path != Path(path.anchor):
             return path
-    raise ValueError(tr("Укажи подпапку на локальном диске, например D:\\Program Files\\Яйцегейт.",
+    raise ValueError(tr("Укажите подпапку на локальном диске, например D:\\Program Files\\Яйцегейт.",
                         "Choose a folder on a local drive, for example D:\\Program Files\\Яйцегейт."))
 
 
-INK = {"bg": "#191919", "field": "#252525", "border": "#373737", "text": "#e6e6e6", "text2": "#9b9b9b",
-       "blue": "#2383e2", "blue_hover": "#3a91e6", "hover": "#2c2c2c", "red": "#eb5757"}
+LIGHT = {"bg": "#F4EFEE", "card": "#FDFBFA", "field": "#F4EFEE", "text": "#2B2829", "text2": "#686264", "soft": "#EAE3E2",
+         "soft2": "#E0D8D7", "blue": "#0A66D8", "blue2": "#0B5BC0", "red": "#B8322A", "white": "#FFFFFF"}
+DARK = {"bg": "#1E1C1D", "card": "#2B292A", "field": "#333132", "text": "#EBE8E8", "text2": "#ABA6A7", "soft": "#3B393A",
+        "soft2": "#464344", "blue": "#2F74E8", "blue2": "#4C8DFF", "red": "#FF6B60", "white": "#FFFFFF"}
+INK = dict(LIGHT)
+SCALE = [1.0]
 
 
-def dark_titlebar(window):
-    """Dark Windows caption that blends into the page, like the app."""
+def px(value):
+    return round(value * SCALE[0])
+
+
+def look():
+    """The same light or dark look as Windows and the app, drawn at the real size of the screen."""
+    import ctypes
+    import winreg
     try:
-        import ctypes
-        window.update_idletasks()
-        hwnd = ctypes.windll.user32.GetParent(window.winfo_id())
-        on = ctypes.c_int(1)
-        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(on), 4)
-        color = ctypes.c_int(0x00191919)
-        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 35, ctypes.byref(color), 4)
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as key:
+            dark = winreg.QueryValueEx(key, "AppsUseLightTheme")[0] == 0
+    except OSError:
+        dark = False
+    INK.update(DARK if dark else LIGHT)
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+        SCALE[0] = max(1.0, ctypes.windll.user32.GetDpiForSystem() / 96)
     except (OSError, AttributeError):
         pass
 
 
-def font(size, weight="normal", display=False):
+def calm_titlebar(window):
+    """The caption takes the colour of the window; its words would only repeat the big title."""
+    try:
+        import ctypes
+        window.update_idletasks()
+        hwnd = ctypes.windll.user32.GetParent(window.winfo_id())
+        red, green, blue = (int(INK["bg"][i:i + 2], 16) for i in (1, 3, 5))
+        tone = red | green << 8 | blue << 16
+        for attribute, value in ((20, int(INK["bg"] == DARK["bg"])), (35, tone), (36, tone)):
+            data = ctypes.c_int(value)
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attribute, ctypes.byref(data), 4)
+    except (OSError, AttributeError):
+        pass
+
+
+def font(size, weight="normal"):
+    """size in pixels of a 100 % screen."""
     import tkinter.font as tkfont
     families = set(tkfont.families())
-    for name in (("Segoe UI Variable Display", "Segoe UI Variable Text") if display else ("Segoe UI Variable Text",)) + ("Segoe UI",):
+    bold = weight != "normal"
+    for name in (("Segoe UI Variable Display Semib",) if bold else ()) + ("Segoe UI Variable Display", "Segoe UI"):
         if name in families:
-            return (name, size, weight)
-    return ("TkDefaultFont", size, weight)
+            return (name, -px(size), "normal" if name.endswith("Semib") else weight)
+    return ("TkDefaultFont", -px(size), weight)
+
+
+def blend(first, second, amount):
+    return "#" + "".join(f"{round(int(first[i:i + 2], 16) * (1 - amount) + int(second[i:i + 2], 16) * amount):02x}"
+                         for i in (1, 3, 5))
+
+
+def rounded(window, width, height, radius, fill, under):
+    """A smooth rounded shape: Tk itself draws corners with steps."""
+    import tkinter as tk
+    image = tk.PhotoImage(master=window, width=width, height=height)
+    radius = min(radius, height / 2, width / 2)
+    image.put(fill, to=(0, 0, width, height))
+    edge = int(radius + 1)
+    for y in range(edge):
+        for x in range(edge):
+            distance = ((radius - x - .5) ** 2 + (radius - y - .5) ** 2) ** .5
+            cover = 1.0 if x >= radius or y >= radius else min(1.0, max(0.0, radius - distance + .5))
+            if cover < 1:
+                tone = blend(under, fill, cover)
+                for left, top in ((x, y), (width - 1 - x, y), (x, height - 1 - y), (width - 1 - x, height - 1 - y)):
+                    image.put(tone, to=(left, top, left + 1, top + 1))
+    return image
 
 
 class Button:
-    """A rounded Notion button drawn on a canvas."""
+    """The app's soft button; its colour flows when the pointer comes."""
+    TONES = 6
 
-    def __init__(self, parent, text, command, primary=False, width=128):
+    def __init__(self, parent, text, command, primary=False, width=128, under="bg", height=40):
         import tkinter as tk
         self.command, self.primary, self.enabled = command, primary, True
-        self.canvas = tk.Canvas(parent, width=width, height=36, bg=INK["bg"], highlightthickness=0, bd=0,
+        self.width, self.height, self.text = px(width), px(height), text
+        self.canvas = tk.Canvas(parent, width=self.width, height=self.height, bg=INK[under], highlightthickness=0, bd=0,
                                 cursor="hand2")
-        self.width, self.text = width, text
-        self.draw(False)
-        self.canvas.bind("<Enter>", lambda _e: self.draw(True))
-        self.canvas.bind("<Leave>", lambda _e: self.draw(False))
-        self.canvas.bind("<Button-1>", lambda _e: self.enabled and self.command())
+        calm, near = (INK["blue"], INK["blue2"]) if primary else (INK["soft"], INK["soft2"])
+        self.tones = [rounded(parent, self.width, self.height, px(12 if height > 34 else 10),
+                              blend(calm, near, step / (self.TONES - 1)), INK[under]) for step in range(self.TONES)]
+        self.off = rounded(parent, self.width, self.height, px(12 if height > 34 else 10),
+                           blend(calm, INK[under], .45), INK[under])
+        self.tone, self.goal = 0, 0
+        self.plate = self.canvas.create_image(0, 0, anchor="nw", image=self.tones[0])
+        self.words = self.canvas.create_text(self.width / 2, self.height / 2, text=text, font=font(14 if height > 34 else 13))
+        self.canvas.bind("<Enter>", lambda _e: self.flow(self.TONES - 1))
+        self.canvas.bind("<Leave>", lambda _e: self.flow(0))
+        self.canvas.bind("<ButtonRelease-1>", lambda _e: self.enabled and self.command())
+        self.draw()
 
-    def draw(self, hover):
-        c, w, h, r = self.canvas, self.width, 36, 8
-        c.delete("all")
-        if self.primary:
-            fill = INK["blue_hover"] if hover and self.enabled else INK["blue"]
-            outline = fill
-            color = "#ffffff"
-        else:
-            fill = INK["hover"] if hover and self.enabled else INK["bg"]
-            outline = INK["border"]
-            color = INK["text"]
-        if not self.enabled:
-            color = INK["text2"] if not self.primary else "#bcd7f3"
-        points = [r, 0, w - r, 0, w, 0, w, r, w, h - r, w, h, w - r, h, r, h, 0, h, 0, h - r, 0, r, 0, 0]
-        c.create_polygon(points, smooth=True, fill=fill, outline=outline, width=1)
-        c.create_text(w / 2, h / 2, text=self.text, fill=color, font=font(10, "bold" if self.primary else "normal"))
+    def flow(self, goal):
+        self.goal = goal
+        self.step()
+
+    def step(self):
+        if self.tone == self.goal or not self.canvas.winfo_exists():
+            return
+        self.tone += 1 if self.goal > self.tone else -1
+        self.draw()
+        self.canvas.after(16, self.step)
+
+    def draw(self):
+        self.canvas.itemconfigure(self.plate, image=self.tones[self.tone] if self.enabled else self.off)
+        self.canvas.itemconfigure(self.words, text=self.text, fill=INK["white"] if self.primary else
+                                  INK["text"] if self.enabled else INK["text2"])
 
     def set(self, text=None, enabled=None):
         if text is not None:
@@ -111,53 +171,100 @@ class Button:
         if enabled is not None:
             self.enabled = enabled
             self.canvas.configure(cursor="hand2" if enabled else "arrow")
-        self.draw(False)
+        self.draw()
 
 
-def logo_image(window, size=56):
+class Progress:
+    """A thin rounded line with a light that runs along it."""
+
+    def __init__(self, parent, width):
+        import tkinter as tk
+        self.width, self.height, self.run = px(width), px(6), px(width * .34)
+        self.canvas = tk.Canvas(parent, width=self.width, height=self.height, bg=INK["bg"], highlightthickness=0, bd=0)
+        self.track = rounded(parent, self.width, self.height, self.height / 2, INK["soft"], INK["bg"])
+        self.light = rounded(parent, self.run, self.height, self.height / 2, INK["blue"], INK["soft"])
+        self.since = None
+
+    def start(self):
+        from time import perf_counter
+        self.canvas.delete("all")
+        self.canvas.create_image(0, 0, anchor="nw", image=self.track)
+        self.item = self.canvas.create_image(0, 0, anchor="nw", image=self.light)
+        self.since = perf_counter()
+        self.move()
+
+    def move(self):
+        from math import cos, pi
+        from time import perf_counter
+        if self.since is None or not self.canvas.winfo_exists():
+            return
+        there = (1 - cos((perf_counter() - self.since) / 1.5 * 2 * pi)) / 2      # there and back, slow at the ends
+        self.canvas.coords(self.item, (self.width - self.run) * there, 0)
+        self.canvas.after(15, self.move)
+
+    def stop(self):
+        self.since = None
+        self.canvas.delete("all")
+
+
+def logo_image(window, size=92):
     import tkinter as tk
-    base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
-    path = base / "assets" / "logo.png"
-    try:
-        image = tk.PhotoImage(master=window, file=str(path))
-        step = max(1, round(image.width() / size))
-        return image.subsample(step, step) if step > 1 else image
-    except (tk.TclError, OSError):
-        return None
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "assets"
+    for wanted in sorted((92, 138, 184), key=lambda side: abs(side - px(size))):
+        try:
+            return tk.PhotoImage(master=window, file=str(base / f"setup-{wanted}.png"))
+        except (tk.TclError, OSError):
+            continue
+    return None
 
 
-def shell(title_text):
+WIDTH = 420
+
+
+def shell(title_text, words=""):
+    """The egg, the name and one quiet line, in the middle, with a lot of air round them."""
     import tkinter as tk
+    look()
     window = tk.Tk()
+    window.attributes("-alpha", 0.0)
     window.title(tr("Установка ", "Installing ") + product.NAME)
     window.configure(bg=INK["bg"])
     window.resizable(False, False)
-    dark_titlebar(window)
-    panel = tk.Frame(window, bg=INK["bg"], padx=36, pady=30)
-    panel.pack(fill="both", expand=True)
-    head = tk.Frame(panel, bg=INK["bg"])
-    head.pack(fill="x")
+    calm_titlebar(window)
+    panel = tk.Frame(window, bg=INK["bg"], padx=px(44))
+    panel.pack(fill="both", expand=True, pady=(px(14), px(36)))
     picture = logo_image(window)
     if picture is not None:
         window.logo = picture
-        tk.Label(head, image=picture, bg=INK["bg"]).pack(side="left", padx=(0, 16))
+        tk.Label(panel, image=picture, bg=INK["bg"], bd=0).pack(pady=(0, px(16)))
         try:
             window.iconphoto(True, picture)
         except tk.TclError:
             pass
-    names = tk.Frame(head, bg=INK["bg"])
-    names.pack(side="left", fill="y")
-    tk.Label(names, text=product.NAME, bg=INK["bg"], fg=INK["text"], font=font(20, "bold", True)).pack(anchor="w")
-    tk.Label(names, text=title_text, bg=INK["bg"], fg=INK["text2"], font=font(10)).pack(anchor="w")
+    tk.Label(panel, text=title_text, bg=INK["bg"], fg=INK["text"], font=font(26, "bold"), wraplength=px(WIDTH),
+             justify="center").pack()
+    if words:
+        tk.Label(panel, text=words, bg=INK["bg"], fg=INK["text2"], font=font(14), wraplength=px(WIDTH - 30),
+                 justify="center").pack(pady=(px(10), 0))
     return window, panel
 
 
 def center(window):
+    """In the middle of the screen, coming in softly."""
+    from time import perf_counter
     window.update_idletasks()
     w, h = window.winfo_reqwidth(), window.winfo_reqheight()
     x = (window.winfo_screenwidth() - w) // 2
     y = (window.winfo_screenheight() - h) // 3
     window.geometry(f"+{x}+{y}")
+    began = perf_counter()
+
+    def appear():
+        part = min(1.0, (perf_counter() - began) / .18)
+        window.attributes("-alpha", 1 - (1 - part) ** 3)
+        if part < 1:
+            window.after(15, appear)
+    window.after(1, appear)
 
 
 def run_installer(default, work, update=False):
@@ -168,46 +275,44 @@ def run_installer(default, work, update=False):
     from tkinter import filedialog
 
     outcome = {"folder": None, "error": None}
-    window, panel = shell(tr("Обновление до " + product.VERSION, "Update to " + product.VERSION) if update else
-                          tr("Установка " + product.VERSION, "Version " + product.VERSION))
+    window, panel = shell(
+        tr(f"Обновление {product.NAME}а", f"Update {product.NAME}") if update else product.NAME,
+        tr(f"Установится версия {product.VERSION}. Настройки и список сайтов останутся.",
+           f"Version {product.VERSION} will be installed. Your settings and list of sites stay.") if update else
+        tr("Решает, какие сайты и программы открывать через VPN, и закрывает утечки.",
+           "Decides which sites and programs use the VPN and closes leaks."))
     value = tk.StringVar(value=str(default))
+    card = tk.Canvas(panel, width=px(WIDTH), height=px(84), bg=INK["bg"], highlightthickness=0, bd=0)
+    window.card = rounded(window, px(WIDTH), px(84), px(18), INK["card"], INK["bg"])
+    card.create_image(0, 0, anchor="nw", image=window.card)
+    card.create_text(px(20), px(28), anchor="w", text=tr("Папка", "Folder"), font=font(13), fill=INK["text2"])
+    field = tk.Entry(card, textvariable=value, bg=INK["card"], fg=INK["text"], insertbackground=INK["text"],
+                     relief="flat", bd=0, highlightthickness=0, font=font(14), selectbackground=INK["blue"],
+                     selectforeground=INK["white"])
+    card.create_window(px(20), px(54), anchor="w", window=field, width=px(WIDTH - (40 if update else 150)), height=px(26))
+    card.pack(pady=(px(30), 0))
+    change = None
     if update:
-        tk.Label(panel, text=tr(f"{product.NAME} уже установлен и сейчас обновится. Настройки и список сайтов "
-                                f"останутся.",
-                                f"{product.NAME} is already installed and will be updated. Settings and the list of "
-                                f"sites stay."),
-                 bg=INK["bg"], fg=INK["text"], font=font(10), wraplength=440, justify="left").pack(
-            anchor="w", pady=(26, 0))
-    tk.Label(panel, text=tr("Папка", "Folder") if not update else tr("Папка установки", "Installed in"),
-             bg=INK["bg"], fg=INK["text2"], font=font(9, "bold")).pack(anchor="w", pady=(20 if update else 28, 6))
-    box = tk.Frame(panel, bg=INK["field"], highlightthickness=1, highlightbackground=INK["border"],
-                   highlightcolor=INK["blue"])
-    box.pack(fill="x")
-    field = tk.Entry(box, textvariable=value, bg=INK["field"], fg=INK["text"], insertbackground=INK["text"],
-                     relief="flat", font=font(10), width=46, selectbackground=INK["blue"])
-    field.pack(side="left", fill="x", expand=True, padx=(12, 6), ipady=8)
-    change = tk.Label(box, text=tr("Изменить", "Change"), bg=INK["field"], fg=INK["text2"], font=font(10),
-                      cursor="hand2", padx=12)
-    if update:
-        field.configure(state="readonly", readonlybackground=INK["field"])
+        field.configure(state="readonly", readonlybackground=INK["card"])
     else:
-        change.pack(side="right")
-    message = tk.Label(panel, text="" if update else tr(f"Внутри выбранной папки создастся папка «{product.NAME}».",
-                                                        f"A “{product.NAME}” folder is created inside the one chosen."),
-                       bg=INK["bg"], fg=INK["text2"], font=font(9), wraplength=440, justify="left")
-    message.pack(anchor="w", pady=(10, 0))
-    bar = tk.Canvas(panel, height=3, bg=INK["bg"], highlightthickness=0, bd=0)
-    bar.pack(fill="x", pady=(6, 18))
+        change = Button(card, tr("Изменить", "Change"), lambda: browse(), width=98, under="card", height=34)
+        card.create_window(px(WIDTH - 18), px(42), anchor="e", window=change.canvas)
+    hint = "" if update else tr(f"Внутри появится папка «{product.NAME}».", f"A “{product.NAME}” folder appears inside it.")
+    message = tk.Label(panel, text=hint, bg=INK["bg"], fg=INK["text2"], font=font(13), wraplength=px(WIDTH - 20),
+                       justify="center")
+    message.pack(pady=(px(14), 0))
+    bar = Progress(panel, WIDTH)
+    bar.canvas.pack(pady=(px(12), px(20)))
     buttons = tk.Frame(panel, bg=INK["bg"])
-    buttons.pack(fill="x")
+    buttons.pack()
     action = tr("Обновить", "Update") if update else tr("Установить", "Install")
-    install_button = Button(buttons, action, lambda: accept(), primary=True)
-    install_button.canvas.pack(side="right")
-    cancel = Button(buttons, tr("Отмена", "Cancel"), window.destroy, width=96)
-    cancel.canvas.pack(side="right", padx=(0, 10))
-    busy = {"on": False, "x": 0}
+    cancel = Button(buttons, tr("Отмена", "Cancel"), window.destroy, width=124)
+    cancel.canvas.pack(side="left", padx=(0, px(10)))
+    install_button = Button(buttons, action, lambda: accept(), primary=True, width=156)
+    install_button.canvas.pack(side="left")
+    busy = {"on": False}
 
-    def browse(_event=None):
+    def browse():
         if busy["on"]:
             return
         current = Path(value.get())
@@ -215,26 +320,18 @@ def run_installer(default, work, update=False):
         if folder:
             value.set(str(with_app_folder(Path(folder))))
 
-    def animate():
-        if not busy["on"]:
-            bar.delete("all")
-            return
-        width = max(bar.winfo_width(), 1)
-        busy["x"] = (busy["x"] + 6) % (width + 120)
-        bar.delete("all")
-        bar.create_rectangle(0, 0, width, 3, fill=INK["field"], width=0)
-        bar.create_rectangle(busy["x"] - 120, 0, busy["x"], 3, fill=INK["blue"], width=0)
-        window.after(16, animate)
-
     def finished():
         busy["on"] = False
+        bar.stop()
         if outcome["error"] is None:
             window.destroy()
             return
         message.configure(text=str(outcome["error"]), fg=INK["red"])
         install_button.set(action, True)
         cancel.set(enabled=True)
-        field.configure(state="normal")
+        if change is not None:
+            change.set(enabled=True)
+        field.configure(state="readonly" if update else "normal")
 
     def accept(_event=None):
         if busy["on"]:
@@ -246,12 +343,15 @@ def run_installer(default, work, update=False):
             return
         busy["on"] = True
         outcome["error"] = None
-        message.configure(text=tr("Обновляю…", "Updating…") if update else tr("Устанавливаю…", "Installing…"),
-                          fg=INK["text2"])
-        install_button.set(tr("Подожди…", "Please wait…"), False)
+        message.configure(text=tr("Обновляем. Это займёт меньше минуты.", "Updating. It takes less than a minute.")
+                          if update else tr("Устанавливаем. Это займёт меньше минуты.",
+                                            "Installing. It takes less than a minute."), fg=INK["text2"])
+        install_button.set(tr("Подождите…", "Please wait…"), False)
         cancel.set(enabled=False)
-        field.configure(state="disabled", disabledbackground=INK["field"], disabledforeground=INK["text2"])
-        animate()
+        if change is not None:
+            change.set(enabled=False)
+        field.configure(state="disabled", disabledbackground=INK["card"], disabledforeground=INK["text2"])
+        bar.start()
 
         def job():
             try:
@@ -262,9 +362,6 @@ def run_installer(default, work, update=False):
             window.after(0, finished)
         threading.Thread(target=job, daemon=True).start()
 
-    change.bind("<Button-1>", browse)
-    change.bind("<Enter>", lambda _e: change.configure(fg=INK["text"]))
-    change.bind("<Leave>", lambda _e: change.configure(fg=INK["text2"]))
     window.bind("<Return>", accept)
     window.bind("<Escape>", lambda _event: None if busy["on"] else window.destroy())
     window.protocol("WM_DELETE_WINDOW", lambda: None if busy["on"] else window.destroy())
@@ -273,7 +370,6 @@ def run_installer(default, work, update=False):
     field.icursor("end")
     window.mainloop()
     return outcome["folder"]
-
 
 
 @contextmanager
@@ -346,7 +442,7 @@ def close_previous_window(executable):
     result = subprocess.run([str(powershell), "-NoProfile", "-NonInteractive", "-EncodedCommand", args],
                             capture_output=True, timeout=45, creationflags=subprocess.CREATE_NO_WINDOW)
     if result.returncode == 2:
-        raise OSError(tr(f"Закрой окно «{product.NAME}» и запусти установщик ещё раз.",
+        raise OSError(tr(f"Закройте окно «{product.NAME}» и запустите установщик ещё раз.",
                          f"Close {product.NAME} and run the installer again."))
     if result.returncode:
         raise OSError(tr(f"Проверка предыдущей версии завершилась с кодом Windows {result.returncode}.",
@@ -387,12 +483,9 @@ def refresh_shortcuts(executable):
 
 
 def show_error(error):
-    import tkinter as tk
-    window, panel = shell(tr("Установка не завершилась", "Installation failed"))
-    tk.Label(panel, text=str(error), bg=INK["bg"], fg=INK["text"], font=font(10), wraplength=440,
-             justify="left").pack(anchor="w", pady=(26, 22))
-    close = Button(panel, tr("Закрыть", "Close"), window.destroy, primary=True, width=110)
-    close.canvas.pack(anchor="e")
+    window, panel = shell(tr("Не получилось установить", "The installation failed"), str(error))
+    close = Button(panel, tr("Закрыть", "Close"), window.destroy, primary=True, width=140)
+    close.canvas.pack(pady=(px(30), 0))
     window.bind("<Escape>", lambda _event: window.destroy())
     window.bind("<Return>", lambda _event: window.destroy())
     center(window)
@@ -408,13 +501,13 @@ def finish(payload, root, previous):
         code = subprocess.run([str(exe), "--apply-install-location"], cwd=folder, timeout=240,
                               creationflags=subprocess.CREATE_NO_WINDOW).returncode
         if code == 2:
-            raise OSError(tr(f"{product.NAME} сейчас что-то настраивает или чистит. Подожди минуту и запусти "
+            raise OSError(tr(f"{product.NAME} сейчас что-то настраивает или чистит. Подождите минуту и запустите "
                              f"установщик ещё раз. Прежняя версия пока работает.",
                              f"{product.NAME} is setting up or cleaning something now. Wait a minute and run the "
                              f"installer again. The old version keeps working."))
         if code:
-            raise OSError(tr(f"Новая версия установлена, но защита ещё работает на старой. Открой {product.NAME} и "
-                             f"нажми «Настроить» на главной.",
+            raise OSError(tr(f"Новая версия установлена, но защита ещё работает на старой. Откройте {product.NAME} и "
+                             f"нажмите «Настроить» на главной.",
                              f"The new version is installed, but protection still runs on the old one. Open "
                              f"{product.NAME} and press Set up on Home."))
     refresh_shortcuts(exe)

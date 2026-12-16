@@ -295,28 +295,28 @@ def telemetry_rows():
         ("advertising", tr("Рекламный идентификатор включён", "Advertising ID is on"),
          tr("Windows даёт программам рекламный номер этого компьютера.", "Windows gives programs this computer's "
                                                                        "advertising ID."),
-         tr("По нему рекламные сети видят, чем ты пользуешься в разных программах.", "Ad networks use it to see what you do in "
+         tr("По нему рекламные сети видят, чем вы пользуетесь в разных программах.", "Ad networks use it to see what you do in "
                                                                            "different programs."),
          [(advertising, "Enabled", *guard[(advertising, "Enabled")])], False),
-        ("language", tr("Сайты видят список твоих языков", "Sites see your language list"),
+        ("language", tr("Сайты видят список ваших языков", "Sites see your language list"),
          tr("Сайты видят все языки, которые добавлены в Windows.",
             "Sites see every language added in Windows."),
-         tr("Если языков несколько, по ним тебя легче узнать.",
+         tr("Если языков несколько, по ним вас легче узнать.",
             "If there are several, they make you easier to recognise."),
          [(language, "HttpAcceptLanguageOptOut", *guard[(language, "HttpAcceptLanguageOptOut")])], False),
         ("tailored", tr("Советы и реклама по диагностическим данным", "Tips and ads from diagnostic data"),
-         tr("Microsoft подбирает советы и рекламу по тому, как ты пользуешься Windows.",
+         tr("Microsoft подбирает советы и рекламу по тому, как вы пользуетесь Windows.",
             "Microsoft picks tips and ads based on how you use Windows."),
-         tr("То, как ты пользуешься компьютером, идёт в рекламу.", "How you use the computer is used for ads."),
+         tr("То, как вы пользуетесь компьютером, идёт в рекламу.", "How you use the computer is used for ads."),
          [(r"Software\Microsoft\Windows\CurrentVersion\Privacy", "TailoredExperiencesWithDiagnosticDataEnabled",
            DWORD, 0)], False),
         ("track_programs", tr("Windows запоминает запуски программ", "Windows tracks app launches"),
          tr("По этому списку меню «Пуск» подсказывает программы.", "The Start menu uses this list to suggest "
                                                                            "programs."),
-         tr("Любой, кто сядет за компьютер, увидит, чем ты пользуешься.", "Anyone at the PC can see what you use."),
+         tr("Любой, кто сядет за компьютер, увидит, чем вы пользуетесь.", "Anyone at the PC can see what you use."),
          [(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "Start_TrackProgs", DWORD, 0)], False),
-        ("typing", tr("Windows запоминает, что ты печатаешь", "Windows remembers what you type"),
-         tr("Windows собирает твои слова и имена контактов, чтобы подсказывать при вводе.",
+        ("typing", tr("Windows запоминает, что вы печатаете", "Windows remembers what you type"),
+         tr("Windows собирает ваши слова и имена контактов, чтобы подсказывать при вводе.",
             "Windows collects your words and contact names to suggest text as you type."),
          tr("Часть текста и имена контактов уходят в Microsoft.",
             "Parts of the text and contact names go to Microsoft."),
@@ -324,18 +324,18 @@ def telemetry_rows():
           (r"Software\Microsoft\InputPersonalization", "RestrictImplicitInkCollection", DWORD, 1),
           (r"Software\Microsoft\InputPersonalization\TrainedDataStore", "HarvestContacts", DWORD, 0)], False),
         ("speech", tr("Голос отправляется в облако", "Voice is sent to the cloud"),
-         tr("Когда ты диктуешь, записи голоса уходят в Microsoft.",
+         tr("Когда вы диктуете, записи голоса уходят в Microsoft.",
             "When you dictate, voice recordings go to Microsoft."),
          tr("Записи остаются у Microsoft.", "The recordings stay with Microsoft."),
          [(r"Software\Microsoft\Speech_OneCore\Settings\OnlineSpeechPrivacy", "HasAccepted", DWORD, 0)], True),
         ("feedback", tr("Windows просит отзывы", "Windows asks for feedback"),
-         tr("Вместе с отзывом Windows отправляет, как ты ею пользуешься.", "With feedback, Windows sends how you use it."),
-         tr("Microsoft узнаёт немного о твоей работе с Windows.", "Microsoft learns a little about how you use Windows."),
+         tr("Вместе с отзывом Windows отправляет, как вы ею пользуетесь.", "With feedback, Windows sends how you use it."),
+         tr("Microsoft узнаёт немного о вашей работе с Windows.", "Microsoft learns a little about how you use Windows."),
          [(r"Software\Microsoft\Siuf\Rules", "NumberOfSIUFInPeriod", DWORD, 0)], False),
         ("suggestions", tr("Реклама и «рекомендации» в Windows", "Ads and “suggestions” in Windows"),
          tr("Windows показывает рекламу и тихо ставит рекомендуемые приложения.",
             "Windows shows ads and quietly installs suggested apps."),
-         tr("Появляются программы, которые ты не ставил. Реклама подбирается по тому, что ты делаешь.",
+         tr("Появляются программы, которые вы не ставили. Реклама подбирается по тому, что вы делаете.",
             "Programs appear that you didn't install. Ads are chosen by what you do."),
          [(content, "SubscribedContent-338388Enabled", DWORD, 0), (content, "SubscribedContent-338389Enabled", DWORD, 0),
           (content, "SubscribedContent-353694Enabled", DWORD, 0), (content, "SubscribedContent-353696Enabled", DWORD, 0),
@@ -369,7 +369,7 @@ def check_telemetry():
             continue
         level = "low" if ident in ("feedback", "track_programs") else "medium"
         found.append(Finding("telemetry." + ident, "telemetry", level, title, why, impact,
-                             tr("Выключи здесь. Это обычная настройка Windows, вернуть её можно в «Истории».",
+                             tr("Выключите здесь. Это обычная настройка Windows, вернуть её можно в «Истории».",
                                 "Turn it off here. It's an ordinary Windows setting; you can bring it back in "
                                 "History."),
                              lambda ident=ident: apply_row(ident), tr("Выключить", "Turn off")))
@@ -383,12 +383,12 @@ def check_telemetry():
         found.append(Finding("telemetry.diagnostics", "telemetry", "medium",
                              tr("Windows отправляет необязательные диагностические данные",
                                 "Windows sends optional diagnostic data"),
-                             tr("Microsoft узнаёт, какие сайты и программы ты открываешь. Для работы Windows это не "
+                             tr("Microsoft узнаёт, какие сайты и программы вы открываете. Для работы Windows это не "
                                 "нужно.", "Microsoft learns which sites and programs you open. Windows doesn't "
                                                "need this to work."),
-                             tr("Microsoft получает подробности о том, как ты пользуешься компьютером.",
+                             tr("Microsoft получает подробности о том, как вы пользуетесь компьютером.",
                                 "Microsoft gets the details of how you use the computer."),
-                             tr("Открой «Диагностика и отзывы» и выключи «Отправлять необязательные диагностические "
+                             tr("Откройте «Диагностика и отзывы» и выключите «Отправлять необязательные диагностические "
                                 "данные». Понадобится разрешение Windows.",
                                 "Open Diagnostics & feedback and turn off “Send optional diagnostic data”. Windows "
                                 "will ask for permission."), open_uri="ms-settings:privacy-feedback"))
@@ -515,7 +515,7 @@ def check_permissions(now=None):
         found.append(Finding("permissions." + capability, "permissions", level, f"{title}", text,
                              tr("Программа с разрешением может включить их, не спрашивая.",
                                 "A program with permission can turn these on without asking."),
-                             tr("Запрети тем, кому это не нужно. Вернуть можно в любой момент.",
+                             tr("Запретите тем, кому это не нужно. Вернуть можно в любой момент.",
                                 "Forbid it to those that don't need it. You can bring it back any time."),
                              open_uri=uri, entries=entries))
     found.extend(check_background_apps())
@@ -550,10 +550,10 @@ def check_background_apps():
                     tr("Работа приложений в фоне", "Apps running in the background"),
                     tr(f"Работают, даже когда закрыты: {len(allowed)}.",
                        f"Work even when closed: {len(allowed)}."),
-                    tr("Они тратят батарею и трафик и выходят в интернет, когда ты их не видишь.",
+                    tr("Они тратят батарею и трафик и выходят в интернет, когда вы их не видите.",
                        "They use battery and traffic and go online when you don't see them."),
-                    tr("Запрети тем, чьи уведомления не нужны. Здесь только приложения из Microsoft Store, остальные "
-                       "ищи в «Фоновой активности».",
+                    tr("Запретите тем, чьи уведомления не нужны. Здесь только приложения из Microsoft Store, остальные "
+                       "ищите в «Фоновой активности».",
                        "Forbid it to those whose notifications you don't need. These are Microsoft Store apps only; "
                        "the rest are in Background activity."), open_uri="ms-settings:privacy-backgroundapps",
                     entries=entries)]
@@ -579,7 +579,7 @@ def check_notifications():
                     tr(f"Показывать уведомления могут: {len(allowed)}.", f"Allowed to show notifications: {len(allowed)}."),
                     tr("Сообщения видны на заблокированном экране. Их прочитает любой, кто окажется рядом.",
                        "Messages are visible on the lock screen. Anyone nearby can read them."),
-                    tr("Выключи уведомления программам, от которых они не нужны.",
+                    tr("Выключите уведомления программам, от которых они не нужны.",
                        "Turn notifications off for apps you do not need them from."),
                     open_uri="ms-settings:notifications", entries=entries)]
 
@@ -754,11 +754,11 @@ def check_background(matcher=None, tasks=None, service_list=None):
         if broken:
             text += tr(" Записи удалённых программ: ", " Entries of removed apps: ") + ", ".join(broken) + "."
         found.append(Finding("background.startup", "background", level, tr("Автозагрузка", "Startup apps"), text,
-                             tr("Эти программы работают, даже если ты их не открывал. Если программа запускается из "
+                             tr("Эти программы работают, даже если вы их не открывали. Если программа запускается из "
                                 "«Загрузок» или временной папки, это может быть вирус.",
                                 "These programs run even if you didn't open them. If a program starts from Downloads "
                                 "or a temporary folder, it may be a virus."),
-                             tr("Выключи лишнее переключателем. Сама программа останется, включить обратно можно "
+                             tr("Выключите лишнее переключателем. Сама программа останется, включить обратно можно "
                                 "здесь же.",
                                 "Switch off what you don't need. The program itself stays; you can switch it back on "
                                 "here."), entries=entries, open_uri="ms-settings:startupapps"))
@@ -810,7 +810,7 @@ def check_background(matcher=None, tasks=None, service_list=None):
                                 "ordinary programs."),
                              tr("Они постоянно что-то делают и выходят в интернет.", "They're always doing something and "
                                                                                  "going online."),
-                             tr("Ненужную службу выключи. Вернуть её можно в «Истории».",
+                             tr("Ненужную службу выключите. Вернуть её можно в «Истории».",
                                 "Turn off a service you don't need. You can bring it back in History."), entries=rows))
     if matcher is not None:
         running = processes_by_app(matcher)
@@ -834,14 +834,16 @@ INTERFACES = r"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces"
 FIREWALL = r"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy"
 INTERNET = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings"
 ROOTS = r"Software\Microsoft\SystemCertificates\Root\Certificates"
+# What changes by itself all day: a cable, another Wi-Fi, the VPN, an installed program. Told, never alarmed about.
+ROUTINE = ("adapters", "routes", "protection", "firewall_rules", "privacy")
 PARTS = {
-    "dns": (("DNS-серверы", "DNS servers"), ("Названия сайтов, которые ты открываешь, теперь видит другой сервер.",
+    "dns": (("DNS-серверы", "DNS servers"), ("Названия сайтов, которые вы открываете, теперь видит другой сервер.",
                                              "Another server now sees the names of sites you open.")),
     "hosts": (("Файл hosts", "The hosts file"), ("Вместо настоящего сайта может открыться поддельный.",
                                                   "A fake site may open instead of the real one.")),
     "proxy": (("Системный прокси", "System proxy"), ("Программы выходят в интернет через чужой сервер.",
                                                     "Programs go online through someone else's server.")),
-    "roots": (("Корневые сертификаты", "Root certificates"), ("Тот, кто добавил сертификат, может читать твой "
+    "roots": (("Корневые сертификаты", "Root certificates"), ("Тот, кто добавил сертификат, может читать ваш "
                                                               "зашифрованный трафик.",
                                                                "Whoever added the certificate can read your "
                                                                "encrypted traffic.")),
@@ -855,7 +857,7 @@ PARTS = {
                                                             "A new adapter can route traffic around the VPN.")),
     "routes": (("Маршруты по умолчанию", "Default routes"), ("Трафик может идти мимо VPN.",
                                                              "Traffic may bypass the VPN.")),
-    "protection": (("VPN, усиленная защита и kill switch", "VPN, enhanced protection and the kill switch"),
+    "protection": (("VPN и kill switch", "The VPN and the kill switch"),
                    ("Защита от утечек могла выключиться.", "Leak protection may have turned off.")),
     "privacy": (("Настройки приватности Windows", "Windows privacy settings"),
                 ("Обновление Windows могло снова включить сбор данных.", "A Windows update may have turned data collection "
@@ -946,6 +948,22 @@ def accept(state):
     automatic.write_json(BASELINE, {"saved": time.time(), "state": state, "detected": {}})
 
 
+def close_leaks():
+    """What Windows tells about the person is turned off in one go (values of this user, each can be undone in
+    «История») and stays off after a Windows update."""
+    import privacy_guard
+    rows = [row[0] for row in telemetry_rows()]
+    for ident in rows:
+        apply_row(ident)
+    privacy_guard.set_windows(True)
+    save_settings(auto_restore=sorted(set(settings()["auto_restore"]) | set(rows)))
+
+
+def accept_now():
+    """The network settings as they are now are the right ones (after «Настроить»)."""
+    accept(configuration())
+
+
 def deviations(state):
     """[(part, before, now, first detected)] against the reference; first-detection times are kept."""
     data = baseline()
@@ -988,7 +1006,7 @@ def check_configuration(hosts=None, system=True):
         found.append(Finding("network.firewall", "network", "high", tr("Брандмауэр Windows выключен",
                                                                        "Windows Firewall is off"),
                              tr("Профили без защиты: ", "Unprotected profiles: ") + ", ".join(off) + ".",
-                             tr(*PARTS["firewall"][1]), tr("Включи брандмауэр в «Безопасности Windows». Без него не "
+                             tr(*PARTS["firewall"][1]), tr("Включите брандмауэр в «Безопасности Windows». Без него не "
                                                            "работают kill switch и запрет интернета программам.",
                                                            "Turn on the firewall in Windows Security. The kill "
                                                            "switch and closing the internet to programs don't work "
@@ -1003,7 +1021,7 @@ def check_configuration(hosts=None, system=True):
                                                                           "An outside system proxy is on"),
                                  tr(f"Трафик программ идёт через {server}.", f"App traffic goes through {server}."),
                                  tr(*PARTS["proxy"][1]),
-                                 tr("Если адрес незнаком, выключи прокси в «Параметрах».",
+                                 tr("Если адрес незнаком, выключите прокси в «Параметрах».",
                                     "If you don't know the address, turn the proxy off in Settings."),
                                  open_uri="ms-settings:network-proxy"))
     if baseline() is None:
@@ -1011,15 +1029,15 @@ def check_configuration(hosts=None, system=True):
         return found
     for part, before, now, detected in deviations(state):
         name, impact = PARTS[part]
-        level = "high" if part in ("roots", "firewall") else "medium"
+        level = "high" if part in ("roots", "firewall") else "low" if part in ROUTINE else "medium"
         found.append(Finding("network.change." + part, "network", level,
                              tr("Изменилось: ", "Changed: ") + tr(*name),
                              describe_change(part, before, now) + tr(" · замечено ", " · noticed ") +
                              time.strftime("%d.%m.%Y %H:%M", time.localtime(detected)),
                              tr(*impact),
-                             tr("Если это сделал ты или знакомая программа, нажми «Принять как эталон».",
-                                "If you or a program you know did this, press “Accept as baseline”."),
-                             lambda: accept(configuration(hosts, system)), tr("Принять как эталон", "Accept as reference")))
+                             tr("Если это сделал вы или знакомая программа, нажмите «Всё верно».",
+                                "If you or a program you know did this, press “That's right”."),
+                             lambda: accept(configuration(hosts, system)), tr("Всё верно", "That's right")))
     return found
 
 
@@ -1040,9 +1058,9 @@ def check_secrets(home=None):
                              tr("Ключ от программы VPN хранится без шифрования", "The VPN app's key is stored without "
                                                                             "encryption"),
                              tr("Ключ лежит в файле настроек Яйцегейта.", "The key sits in Yaytsegate's settings file."),
-                             tr("Любая программа может прочитать его и переключить твой VPN.",
+                             tr("Любая программа может прочитать его и переключить ваш VPN.",
                                 "Any program can read it and switch your VPN."),
-                             tr("Зашифруй его. Тогда прочитать ключ сможет только тот, кто вошёл в Windows под тобой.",
+                             tr("Зашифруйте его. Тогда прочитать ключ сможет только тот, кто вошёл в Windows под вами.",
                                 "Encrypt it. Then only someone signed in to Windows as you can read the key."), fix,
                              tr("Зашифровать", "Seal")))
     home = Path(home or Path.home())
@@ -1068,7 +1086,7 @@ def check_secrets(home=None):
                              ", ".join(entry.name for entry in exposed) + ".",
                              tr("Любая запущенная программа может их прочитать и отправить.",
                                 "Any running app can read and send them."),
-                             tr("Перенеси их в «Диспетчер учётных данных» Windows и удали из файлов. Для Git это "
+                             tr("Перенесите их в «Диспетчер учётных данных» Windows и удалите из файлов. Для Git это "
                                 "настройка credential.helper manager, для Docker credsStore wincred. Сам Яйцегейт "
                                 "эти файлы не меняет.",
                                 "Move them to Windows Credential Manager and delete them from the files. For Git "
@@ -1089,7 +1107,7 @@ def check_self():
                                                                     "Yaytsegate's data is outside the profile"),
                              str(data), tr("Их могут читать другие пользователи компьютера.",
                                            "Other users of the PC may read them."),
-                             tr("Верни LOCALAPPDATA к папке профиля.", "Point LOCALAPPDATA back to the profile.")))
+                             tr("Верните LOCALAPPDATA к папке профиля.", "Point LOCALAPPDATA back to the profile.")))
     sensitive = []
     for backup in app_cleanup.backups():
         try:
@@ -1103,9 +1121,9 @@ def check_self():
                                 f"Backups holding sign-in data: {len(sensitive)}"),
                              tr("В копии остались cookies и ключи для входа.",
                                 "Cookies and sign-in keys are in the copies."),
-                             tr("Тот, кто получит эти копии, сможет войти в твои аккаунты.",
+                             tr("Тот, кто получит эти копии, сможет войти в ваши аккаунты.",
                                 "Whoever gets these copies can sign in to your accounts."),
-                             tr(f"Удали ненужные копии в «Истории». Яйцегейт сам удалит их через "
+                             tr(f"Удалите ненужные копии в «Истории». Яйцегейт сам удалит их через "
                                 f"{app_cleanup.BACKUP_DAYS} дней.",
                                 f"Delete the copies you don't need in History. Yaytsegate deletes them itself after "
                                 f"{app_cleanup.BACKUP_DAYS} days.")))
@@ -1123,7 +1141,7 @@ def check_backups():
                                 "Yaytsegate closed or the computer turned off during the deletion."),
                              tr("Программа может не открыться: часть её данных удалена.", "The program may not open: some of "
                                                                                 "its data is deleted."),
-                             tr("Верни данные из копии, она цела.", "Bring the data back from the copy, it's "
+                             tr("Верните данные из копии, она цела.", "Bring the data back from the copy, it's "
                                                                             "intact."),
                              lambda path=pending["archive"]: app_cleanup.restore(Path(path)),
                              tr("Восстановить", "Restore")))
@@ -1134,7 +1152,7 @@ def check_backups():
                              ", ".join(backup.app for backup in broken),
                              tr("Вернуть из них получится не всё.", "Not everything can be brought back "
                                                                                "from them."),
-                             tr("Проверь диск на ошибки. Целые файлы из копии вернутся, повреждённые нет.",
+                             tr("Проверьте диск на ошибки. Целые файлы из копии вернутся, повреждённые нет.",
                                 "Check the disk for errors. Intact files come back from the copy, damaged ones don't.")))
     return found
 
@@ -1172,7 +1190,7 @@ def check_apps(groups):
                              tr("По номеру разработчик узнает компьютер, даже если переустановить программу.",
                                 "By the number the developer recognises the computer even after the program is "
                                 "reinstalled."),
-                             tr("Чтобы убрать номер, сбрось программу в «Данных программ». Возможно, придётся войти "
+                             tr("Чтобы убрать номер, сбросьте программу в «Данных программ». Возможно, придётся войти "
                                 "или активировать её заново.",
                                 "To remove the number, reset the program in Program data. You may have to sign in or "
                                 "activate it again.")))
@@ -1183,7 +1201,7 @@ def check_apps(groups):
                                 f"Cache and temporary files: {app_cleanup.size_text(safe)}"),
                              tr("Их можно удалить, программы создадут их заново.", "You can delete them, programs create them "
                                                                           "again."),
-                             tr("Они занимают место. В кэше остаются картинки и страницы, которые ты смотрел.",
+                             tr("Они занимают место. В кэше остаются картинки и страницы, которые вы смотрели.",
                                 "They take up space. The cache keeps pictures and pages you looked at."),
                              tr("Очистить можно в «Данных программ».", "You can clean them in Program data.")))
     return found
@@ -1196,7 +1214,7 @@ def check_blocked():
         return []
     return [Finding("network.blocked", "network", "ok",
                     tr(f"Без доступа в сеть: {len(items)} программ", f"Cut off from the network: {len(items)} apps"),
-                    tr("Ты закрыл этим программам интернет. Через Яйцегейт и VPN они работать могут.",
+                    tr("Вы закрыли этим программам интернет. Через Яйцегейт и VPN они работать могут.",
                        "You closed the internet to these programs. They can still work through Yaytsegate and the "
                        "VPN."),
                     entries=[Entry(Path(exe).stem, exe, False, lambda on, exe=exe: block(exe, not on)) for exe in items])]
@@ -1228,9 +1246,9 @@ def check_leaks():
         data = None
     if not isinstance(data, dict):
         return [Finding("unavailable.leaks", "network", "low", tr("Утечки ещё не проверялись", "Leaks not checked yet"),
-                        tr("Включи VPN, чтобы узнать, какой адрес и страну видят сайты.",
+                        tr("Включите VPN, чтобы узнать, какой адрес и страну видят сайты.",
                            "Turn on the VPN to find out which address and country sites see."),
-                        advice=tr("Нажми «Проверить» в разделе «Проверка утечек».",
+                        advice=tr("Нажмите «Проверить» в разделе «Проверка утечек».",
                                   "Press Check in Leak check."))]
     if stale({"at": data.get("at", 0)}):
         return [Finding("unavailable.leaks", "network", "low", tr("Проверка утечек устарела", "The leak check is out of date"),
@@ -1238,7 +1256,7 @@ def check_leaks():
                         time.strftime("%d.%m.%Y", time.localtime(data.get("at", 0))),
                         tr("За это время могли поменяться сервер, браузер или настройки.",
                            "The server, browser or settings may have changed since."),
-                        tr("Проверь ещё раз в разделе «Проверка утечек».",
+                        tr("Проверьте ещё раз в разделе «Проверка утечек».",
                            "Check again in Leak check."))]
     bad = [item for item in data.get("items", []) if item.get("state") == "bad"]
     warn = [item for item in data.get("items", []) if item.get("state") == "warn"]
@@ -1249,9 +1267,9 @@ def check_leaks():
     return [Finding("network.leaks", "network", "high" if bad else "medium",
                     tr("Проверка утечек нашла проблемы", "The leak check found problems"),
                     "; ".join(item.get("title", "") for item in bad + warn) + tr(" · проверено ", " · checked ") + when,
-                    tr("Сайты могут узнать твой настоящий адрес или страну.",
+                    tr("Сайты могут узнать ваш настоящий адрес или страну.",
                        "Sites may learn your real address or country."),
-                    tr("Открой «Проверку утечек». Там написано, как исправить.",
+                    tr("Откройте «Проверку утечек». Там написано, как исправить.",
                        "Open Leak check. It says how to fix it."))]
 
 

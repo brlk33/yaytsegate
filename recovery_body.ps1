@@ -28,7 +28,7 @@ function Ask($question) {
     return ($reply -match '^\s*(д|да|y|yes)\s*$')
 }
 function Finish($code) {
-    if (-not $NoPause) { [void](Read-Host 'Нажми Enter, чтобы закрыть окно') }
+    if (-not $NoPause) { [void](Read-Host 'Нажмите Enter, чтобы закрыть окно') }
     exit $code
 }
 function IsAdmin {
@@ -96,7 +96,7 @@ function WriteIntent($killOn) {
             $s | Add-Member -NotePropertyName kill_firewall -NotePropertyValue $false -Force
             WriteJson $s $P.strict
         } elseif (Test-Path -LiteralPath $P.strict) {
-            Say 'Файл настроек Яйцегейта повреждён: блокировку снимаю всё равно. Открыв Яйцегейт, проверь «Защиту».'
+            Say 'Файл настроек Яйцегейта повреждён: блокировку снимаю всё равно. Открыв Яйцегейт, проверьте «Защиту».'
         }
     }
 }
@@ -122,7 +122,7 @@ function Protected {
     if (-not $r.ok) { Say ('Не удалось применить правила: ' + $r.error); return 6 }
     if ($r.damaged.Count) { Say ('Повреждённые файлы Яйцегейта пропущены: ' + ($r.damaged -join ', ') + '.') }
     if ($r.vpn -and $r.vpn -ne 'none' -and $r.vpn -notlike 'restored:*') {
-        Say 'Восстановление v2rayN не завершено. Повтори попытку после завершения настройки.'
+        Say 'Восстановление v2rayN не завершено. Повторите попытку после завершения настройки.'
         return 6
     }
     if ([string]$r.vpn -like 'restored*') {
@@ -137,7 +137,7 @@ function Protected {
     elseif ($wantKill) { Say 'Общая блокировка не включена: не найдено ни одной программы VPN.' }
     if ($r.conflicts.Count) { Say ('ВНИМАНИЕ: правило другой программы разрешает выход всем: ' + ($r.conflicts -join ', ') + '. Его Яйцегейт не трогает; отключить его может администратор в «Брандмауэре Windows → Дополнительные параметры».') }
     if (-not $vpn.Count) {
-        Say 'VPN не запущен. Запусти свою программу VPN (например, v2rayN) и выбери это действие снова.'
+        Say 'VPN не запущен. Запустите свою программу VPN (например, v2rayN) и выберите это действие снова.'
         if ($r.kill -eq 'on') { Say 'До этого прямого выхода в интернет нет — так и задумано.' }
         return 3
     }
@@ -149,7 +149,7 @@ function Protected {
     }
     if (-not $route) { foreach ($port in ProxyPorts) { if (ThroughProxy $port) { $route = "через прокси VPN-программы (порт $port)"; break } } }
     if ($route) { Say "Защищённый маршрут работает: $route."; return 0 }
-    Say 'VPN запущен, но защищённый маршрут не подтвердился: ни VPN-адаптер, ни прокси VPN-программы не пропустили контрольный запрос. Проверь сервер в VPN-программе.'
+    Say 'VPN запущен, но защищённый маршрут не подтвердился: ни VPN-адаптер, ни прокси VPN-программы не пропустили контрольный запрос. Проверьте сервер в VPN-программе.'
     return 4
 }
 
@@ -158,7 +158,7 @@ function Normal {
     $r = YgApply $P 45
     if (-not $r.ok) { Say ('Не удалось применить правила: ' + $r.error); return 6 }
     if ($r.vpn -and $r.vpn -ne 'none' -and $r.vpn -notlike 'restored:*') {
-        Say 'Восстановление v2rayN не завершено. Повтори попытку после завершения настройки.'
+        Say 'Восстановление v2rayN не завершено. Повторите попытку после завершения настройки.'
         return 6
     }
     if ([string]$r.vpn -like 'restored*') { Say 'Прерванная настройка v2rayN отменена: возвращены прежние настройки v2rayN и его автозапуск.' }
@@ -182,11 +182,11 @@ function Normal {
         foreach ($f in $P.previous, $P.tunfile) { if (Test-Path -LiteralPath $f) { Move-Item -LiteralPath $f -Destination ($f + '.damaged') -Force } }
         YgSync $P.kgroup @()
     }
-    if (YgBlocked) { Say 'Windows всё ещё блокирует исходящие соединения (групповая политика?). Обратись к администратору.'; return 4 }
+    if (YgBlocked) { Say 'Windows всё ещё блокирует исходящие соединения (групповая политика?). Обратитесь к администратору.'; return 4 }
     $count = PerApp
     if ($count) { Say "У программ с правилом «только через VPN» ($count) прямого выхода по-прежнему нет: это их собственное правило." }
     if (Online) { Say 'Блокировка Яйцегейта снята. Контрольное подключение прошло: обычный интернет работает.'; return 0 }
-    Say 'Блокировка Яйцегейта снята, но контрольное подключение не прошло: похоже, нет сети. Проверь Wi-Fi или кабель.'
+    Say 'Блокировка Яйцегейта снята, но контрольное подключение не прошло: похоже, нет сети. Проверьте Wi-Fi или кабель.'
     return 4
 }
 
@@ -196,13 +196,13 @@ if (-not $Action) {
     Say '1 — Восстановить защищённый доступ: проверить VPN и вернуть защищённый маршрут, прямой выход останется закрытым.'
     Say '2 — Вернуть обычный интернет: снять блокировку Яйцегейта.'
     Say '0 — Выход'
-    $choice = if ($Answer -match '^[012]$') { $Answer } else { Read-Host 'Выбери 1, 2 или 0' }
+    $choice = if ($Answer -match '^[012]$') { $Answer } else { Read-Host 'Выберите 1, 2 или 0' }
     switch ($choice.Trim()) { '1' { $Action = 'protected' } '2' { $Action = 'normal' } default { Finish 0 } }
 }
 if ($Action -eq 'status') { ShowStatus; Finish 0 }
 if ($Action -eq 'normal' -and -not $Confirmed) {
     Say ''
-    Say 'Если вернуть обычный интернет, программы смогут выходить в интернет напрямую, мимо VPN: сайты и сервисы увидят твой настоящий адрес, а провайдер — куда ты ходишь.'
+    Say 'Если вернуть обычный интернет, программы смогут выходить в интернет напрямую, мимо VPN: сайты и сервисы увидят ваш настоящий адрес, а провайдер — куда вы ходите.'
     if (-not (Ask 'Вернуть обычный интернет?')) { Say 'Ничего не изменено.'; Finish 2 }
     $Confirmed = $true
 }
@@ -215,7 +215,7 @@ if (-not (IsAdmin)) {
         $child = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $arguments -Verb RunAs -Wait -PassThru -ErrorAction Stop
         exit $child.ExitCode
     } catch {
-        Say 'Без разрешения администратора ничего не изменено. Запусти восстановление снова и нажми «Да» в запросе Windows.'
+        Say 'Без разрешения администратора ничего не изменено. Запустите восстановление снова и нажмите «Да» в запросе Windows.'
         Finish 5
     }
 }

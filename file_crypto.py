@@ -74,7 +74,7 @@ def _not_age():
 
 
 def _damaged(detail=""):
-    return Damaged(tr("Файл повреждён. Попроси прислать его ещё раз.", "The file is damaged. Ask for it to be sent "
+    return Damaged(tr("Файл повреждён. Попросите прислать его ещё раз.", "The file is damaged. Ask for it to be sent "
                                                                       "again.") + (f" ({detail})" if detail else ""))
 
 
@@ -277,7 +277,7 @@ def _unwrap(key, body):
 
 def _scrypt(passphrase, salt, work):
     if not passphrase:
-        raise CryptoError(tr("Введи пароль.", "Enter a password."))
+        raise CryptoError(tr("Введите пароль.", "Enter a password."))
     secret = passphrase.encode("utf-8") if isinstance(passphrase, str) else bytes(passphrase)
     return Scrypt(salt=SCRYPT_LABEL + salt, length=32, n=1 << work, r=8, p=1).derive(secret)
 
@@ -418,7 +418,7 @@ def encrypt_stream(source, sink, *, recipients=(), passphrase=None, work=DEFAULT
     """Read plaintext from `source`, write an age file to `sink`. Exactly one of recipients / passphrase."""
     recipients = [check_recipient(item) for item in recipients]
     if bool(recipients) == bool(passphrase):
-        raise CryptoError(tr("Выбери пароль или ключ получателя.",
+        raise CryptoError(tr("Выберите пароль или ключ получателя.",
                              "Choose a password or the recipient's key."))
     file_key = secrets.token_bytes(16)
     stanzas = []
@@ -429,7 +429,7 @@ def encrypt_stream(source, sink, *, recipients=(), passphrase=None, work=DEFAULT
         stanzas.append(_stanza(b"scrypt", [_b64(salt), str(work).encode()], _wrap(_scrypt(passphrase, salt, work),
                                                                                        file_key)))
     if len({r.startswith("age1pq1") for r in recipients}) > 1:
-        raise CryptoError(tr("Среди ключей есть старый, с ним файл проще взломать. Попроси у всех новые ключи, они "
+        raise CryptoError(tr("Среди ключей есть старый, с ним файл проще взломать. Попросите у всех новые ключи, они "
                              "начинаются с age1pq1.",
                              "One of the keys is old and makes the file easier to break. Ask everyone for new keys, "
                              "they start with age1pq1."))
@@ -469,7 +469,7 @@ def _file_key(stanzas, identities, passphrase, max_work):
         if len(salt) != 16:
             raise _damaged("scrypt")
         if not passphrase:
-            raise WrongKey(tr("Файл закрыт паролем. Введи его.", "The file has a password. Enter it."))
+            raise WrongKey(tr("Файл закрыт паролем. Введите его.", "The file has a password. Enter it."))
         if work > max_work:
             raise CryptoError(tr("Чтобы открыть этот файл, нужно слишком много памяти. Возможно, он повреждён.",
                                  "Opening this file needs too much memory. It may be damaged."))
@@ -521,7 +521,7 @@ def _file_key(stanzas, identities, passphrase, max_work):
                 return file_key
     if passphrase and not keys:
         raise WrongKey(tr("Файл закрыт ключом, а не паролем.", "The file is locked with a key, not a passphrase."))
-    raise WrongKey(tr("Файл зашифрован для другого ключа. Если у тебя есть копия старого ключа, восстанови его.", "The file is encrypted for another key. "
+    raise WrongKey(tr("Файл зашифрован для другого ключа. Если у вас есть копия старого ключа, восстановите его.", "The file is encrypted for another key. "
                                                                             "If you have a copy of an old key, "
                                                                             "restore it."))
 
@@ -667,13 +667,13 @@ def instructions(passphrase):
     if passphrase:
         return tr(
             "Готово. Открыть файл можно в Яйцегейте или в программе age (age-encryption.org): «age -d файл.age > "
-            "файл».\nПароль скажи голосом или отправь в другом мессенджере: если прочитают переписку, узнают и его.",
+            "файл».\nПароль скажите голосом или отправьте в другом мессенджере: если прочитают переписку, узнают и его.",
             "Done. The file opens in Yaytsegate or in the age program (age-encryption.org): “age -d file.age > "
             "file”.\nTell the password by voice or send it in another messenger: whoever reads this chat would learn "
             "it too.")
     return tr(
         "Готово. Файл откроет только получатель, пароль ему не нужен. Подойдёт Яйцегейт или программа age: «age -d "
-        "-i ключ.txt файл.age > файл».\nСверь с ним открытый ключ голосом или в другом мессенджере. Если ключ "
+        "-i ключ.txt файл.age > файл».\nСверьте с ним открытый ключ голосом или в другом мессенджере. Если ключ "
         "подменили, файл прочитает чужой.",
         "Done. Only the recipient can open the file and needs no password. Yaytsegate or the age program will do: "
         "“age -d -i key.txt file.age > file”.\nCompare the public key with them by voice or in another messenger. If "

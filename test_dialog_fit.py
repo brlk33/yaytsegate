@@ -10,6 +10,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import shiboken6
 from PySide6.QtCore import QPoint
 from PySide6.QtWidgets import QApplication, QWidget
 
@@ -66,6 +67,7 @@ class DialogFitTest(unittest.TestCase):
     def tearDown(self):
         self.patch.stop()
         self.window.close()
+        shiboken6.delete(self.window)       # as the app does it; left to Python's collector, Qt layouts crash it
 
     def check(self):
         self.assertTrue(self.seen, "no dialog opened")

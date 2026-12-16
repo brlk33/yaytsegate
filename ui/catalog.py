@@ -23,13 +23,13 @@ FAMILY_MEANING = {
               "Pictures and pages the program already downloaded. If needed, it downloads them again."),
     "temp": ("Временные файлы, которые программа за собой не убрала.", "Temporary files the program didn't clean up."),
     "logs": ("Записи о том, что и когда программа делала.", "Records of what the program did and when."),
-    "diagnostic": ("Сведения об ошибках и твоём компьютере для разработчика.",
+    "diagnostic": ("Сведения об ошибках и вашем компьютере для разработчика.",
                    "Information about errors and your computer for the developer."),
     "config": ("Как программа настроена.", "How the app is configured."),
-    "settings": ("Твои настройки и история в программе.", "Your settings and history in the app."),
+    "settings": ("Ваши настройки и история в программе.", "Your settings and history in the app."),
     "auth": ("Вход в аккаунт и ключи. Прежде чем удалить, Яйцегейт спросит отдельно.",
              "Account sign-in and keys. Yaytsegate asks separately before deleting."),
-    "project": ("Твои файлы и проекты. Яйцегейт их не удаляет.", "Your files and projects. Yaytsegate doesn't delete "
+    "project": ("Ваши файлы и проекты. Яйцегейт их не удаляет.", "Your files and projects. Yaytsegate doesn't delete "
                                                               "them."),
     "service": ("Служебные данные самой программы.", "The app's own service data."),
     "unknown": ("Непонятно, что это. Яйцегейт такое не удаляет.", "It's unclear what this is. Yaytsegate doesn't "
@@ -173,7 +173,7 @@ class AppRow(QFrame):
         self.group = group
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         line = QHBoxLayout(self)
-        line.setContentsMargins(0, scaled(9), 0, scaled(9))
+        line.setContentsMargins(0, scaled(13), 0, scaled(13))
         line.setSpacing(scaled(12))
         picture = QLabel()
         picture.setPixmap(icons.pixmap("apps", tokens.color("text3"), scaled(32)))   # the real one comes later
@@ -181,7 +181,7 @@ class AppRow(QFrame):
         self.picture = picture
         line.addWidget(picture)
         words = QVBoxLayout()
-        words.setSpacing(scaled(1))
+        words.setSpacing(scaled(4))
         words.addWidget(label(group.name, "setLabel"))
         self.detail = label(summary(group), "desc")
         words.addWidget(self.detail)
@@ -423,7 +423,7 @@ class Passport(QWidget):
         picture.setPixmap(app_icon(group, 48))
         line.addWidget(picture, 0, Qt.AlignmentFlag.AlignTop)
         words = QVBoxLayout()
-        words.setSpacing(scaled(3))
+        words.setSpacing(scaled(4))
         title = label(group.name, "heroTitle")
         title.setWordWrap(True)
         words.addWidget(title)
@@ -461,11 +461,11 @@ class Passport(QWidget):
         for family, items in sorted(kinds.items(), key=lambda pair: -sum(item.size for item in pair[1])):
             row = QFrame(objectName="setRow")
             row_line = QHBoxLayout(row)
-            row_line.setContentsMargins(0, scaled(10), 0, scaled(10))
+            row_line.setContentsMargins(0, scaled(14), 0, scaled(14))
             row_line.setSpacing(scaled(12))
             row_line.addWidget(Plate(FAMILY_SYMBOLS.get(family, "search"), FAMILY_TINTS.get(family, "stone")))
             text = QVBoxLayout()
-            text.setSpacing(scaled(1))
+            text.setSpacing(scaled(4))
             text.addWidget(label(tr(*app_cleanup.FAMILIES[family]), "setLabel"))
             text.addWidget(wrapped(tr(*FAMILY_MEANING.get(family, ("", ""))), "desc"))
             row_line.addLayout(text, 1)
@@ -479,7 +479,7 @@ class Passport(QWidget):
             block.add(row)
         self.column.addWidget(block)
         # facts about this computer
-        self.column.addWidget(label(tr("Что программа знает о тебе", "What the app knows about you"), "section"))
+        self.column.addWidget(label(tr("Что программа знает о вас", "What the app knows about you"), "section"))
         facts = self.center.passport_entry(group)
         self.column.addWidget(facts)
         # sites and accounts it is tied to
@@ -490,8 +490,8 @@ class Passport(QWidget):
             ask = Grouped()
             row = QFrame(objectName="setRow")
             row_line = QHBoxLayout(row)
-            row_line.setContentsMargins(0, scaled(10), 0, scaled(10))
-            row_line.addWidget(wrapped(tr("На каких сайтах ты вошёл из этой программы",
+            row_line.setContentsMargins(0, scaled(14), 0, scaled(14))
+            row_line.addWidget(wrapped(tr("На каких сайтах вы вошли из этой программы",
                                           "Which sites you signed in to from this program"),
                                        "desc"), 1)
             find = QPushButton(tr("Найти", "Find"), objectName="quiet")

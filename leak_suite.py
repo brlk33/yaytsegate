@@ -238,7 +238,7 @@ def part_udp(ctx, probe=None):
                       method, sent, fix="strict", data=data)]
     return [Check("udp.stun", "udp", FOUND, tr("UDP идёт мимо VPN", "UDP goes around the VPN"),
                   tr(f"Запрос пришёл с адреса {data['address']}, а не с адреса VPN. Значит, звонки и игры могут "
-                     f"выдать твой настоящий адрес. Включи TUN или kill switch для всех программ.",
+                     f"выдать ваш настоящий адрес. Включите TUN или kill switch для всех программ.",
                      f"The request came from {data['address']}, not the VPN's address. So calls and games may give "
                      f"away your real address. Turn on TUN or the kill switch for all programs."), method, sent, fix="strict", data=data)]
 
@@ -250,7 +250,8 @@ def part_dns(ctx):
         for adapter in (check.data or {}).get("adapters", []):
             ctx.dns_servers.extend(server["address"] for server in adapter["servers"])
     ctx.used.append("whoami.akamai.net")
-    checks.append(dns_audit.resolver_test(ctx.vpn_exit, servers=ctx.dns_servers))
+    checks.append(dns_audit.resolver_test(ctx.vpn_exit, servers=ctx.dns_servers,
+                                          caught=dns_audit.through_tunnel(), loose=dns_audit.loose_tunnel()))
     return checks
 
 
@@ -271,7 +272,7 @@ def part_proxy(ctx, read=None):
                          f"Browsers and programs using the Windows proxy go through {server}."), method)]
     if enabled:
         return [Check("proxy.system", "proxy", POSSIBLE, tr("Системный прокси — внешний узел", "The system proxy is an outside host"),
-                      tr(f"Программы выходят в интернет через {server}. Если адрес незнаком, выключи прокси в "
+                      tr(f"Программы выходят в интернет через {server}. Если адрес незнаком, выключите прокси в "
                          f"«Параметрах».",
                          f"Programs go online through {server}. If you don't know the address, turn the proxy off in "
                          f"Settings."),
@@ -314,7 +315,7 @@ def part_rules(ctx):
                       tr("Программы из списка без VPN не откроются. Остальные могут выйти напрямую.",
                          "Programs on the list won't work without the VPN. The rest may go online directly."), method, fix="strict")]
     return [Check("rules.kill", "rules", POSSIBLE, tr("Блокировка без VPN выключена", "The no-VPN block is off"),
-                  tr("Если VPN отключится, программы выйдут в интернет с твоим настоящим адресом.",
+                  tr("Если VPN отключится, программы выйдут в интернет с вашим настоящим адресом.",
                      "If the VPN drops, programs go online with your real address."), method, fix="strict")]
 
 

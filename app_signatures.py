@@ -134,7 +134,7 @@ def findings_for(area, rows, checked, place):
                                 f"{place}: the signature does not match the file's contents."),
                              tr("Файл повреждён, или его подменил вирус.",
                                 "The file is damaged, or a virus replaced it."),
-                             tr("Переустанови программу с официального сайта и проверь компьютер антивирусом.",
+                             tr("Переустановите программу с официального сайта и проверьте компьютер антивирусом.",
                                 "Reinstall the program from its official site and scan the computer."),
                              entries=[entry(name, signature) for name, signature in changed]))
     if risky:
@@ -146,7 +146,7 @@ def findings_for(area, rows, checked, place):
                              tr("Обычные программы здесь не лежат. Файл мог остаться от установщика, а может быть "
                                 "вирусом.", "Ordinary programs aren't kept here. The file may be left by an "
                                                      "installer, or be a virus."),
-                             tr("Не знаешь эту программу — выключи её запуск и проверь файл антивирусом.",
+                             tr("Не знаете эту программу — выключите её запуск и проверьте файл антивирусом.",
                                 "If you don't know this program, turn off its start and check the file with an "
                                 "antivirus."),
                              entries=[entry(name, signature) for name, signature in risky]))
@@ -181,7 +181,7 @@ def check_autostart():
                                 "The program was removed but its startup entry remains."),
                              tr("Если на это место попадёт другой файл, Windows его запустит.",
                                 "If another file gets to this place, Windows starts it."),
-                             tr("Убери запись в «Диспетчере задач» → «Автозагрузка».",
+                             tr("Уберите запись в «Диспетчере задач» → «Автозагрузка».",
                                 "Remove the entry in Task Manager → Startup apps."),
                              entries=[Entry(name, path) for name, path in missing]))
     return found

@@ -213,8 +213,8 @@ def default():
 def leaked_key_steps():
     """What to do when a private key may have leaked (shown by the window)."""
     return tr(
-        "1. Нажми «Обновить ключ».\n2. Отправь новый открытый ключ тем, кто шлёт тебе файлы.\n3. Старый ключ не "
-        "удаляй, пока нужны файлы, которые им зашифрованы.\n4. Если старый ключ мог попасть к чужим, удали и его, и "
+        "1. Нажмите «Обновить ключ».\n2. Отправьте новый открытый ключ тем, кто шлёт вам файлы.\n3. Старый ключ не "
+        "удаляйте, пока нужны файлы, которые им зашифрованы.\n4. Если старый ключ мог попасть к чужим, удалите и его, и "
         "эти файлы.",
         "1. Press “Renew key”.\n2. Send the new public key to those who send you files.\n3. Don't delete the old key "
         "while you need files encrypted with it.\n4. If strangers may have got the old key, delete both it and those "

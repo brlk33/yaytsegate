@@ -5,6 +5,7 @@ from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QLineE
                                QVBoxLayout, QWidget)
 
 from i18n import tr
+from ui.text import Paragraph
 from interface import C, Dialog, Menu, icon, icon_button, px
 
 
@@ -15,8 +16,8 @@ def label(text="", style=""):
 
 
 def wrapped(text="", style="detail"):
-    element = label(text, style)
-    element.setWordWrap(True)
+    element = Paragraph(text, objectName=style)
+    element.setTextFormat(Qt.TextFormat.PlainText)
     return element
 
 
@@ -24,11 +25,11 @@ def set_row(title, desc="", control=None):
     """A Notion settings row: name and a grey explanation on the left, the control on the right."""
     frame = QFrame(objectName="setRow")
     line = QHBoxLayout(frame)
-    line.setContentsMargins(px(2), px(12), px(2), px(12))
+    line.setContentsMargins(px(2), px(16), px(2), px(16))
     line.setSpacing(px(24))
     text = QVBoxLayout()
-    text.setSpacing(2)
-    text.addWidget(label(title, "setLabel"))
+    text.setSpacing(px(4))
+    text.addWidget(wrapped(title, "setLabel"))
     frame.note = wrapped(desc, "desc")
     if not desc:  # showing a widget that has no parent yet would open it as a separate window
         frame.note.hide()
@@ -63,7 +64,7 @@ class Grouped(QFrame):
     def __init__(self):
         super().__init__(objectName="group")
         self.column = QVBoxLayout(self)
-        self.column.setContentsMargins(px(16), px(2), px(16), px(2))
+        self.column.setContentsMargins(px(20), px(4), px(20), px(4))
         self.column.setSpacing(0)
 
     def add(self, widget):
@@ -81,11 +82,12 @@ class Grouped(QFrame):
         seen = False
         for index in range(self.column.count()):
             widget = self.column.itemAt(index).widget()
-            if widget is None or not widget.isVisible() or widget.objectName() not in ("setRow", "row", "disclosure"):
+            if widget is None or not widget.isVisible() or not (
+                    isinstance(widget, Disclosure) or widget.objectName() in ("setRow", "row", "disclosure")):
                 continue
             if seen:
                 y = widget.geometry().top()
-                painter.drawLine(widget.geometry().left(), y, self.width() - px(16), y)
+                painter.drawLine(widget.geometry().left(), y, self.width() - px(20), y)
             seen = True
         painter.end()
 
@@ -108,10 +110,10 @@ def regroup(box):
                 index += 1
             box.removeWidget(widget)
             if note:
-                widget.setContentsMargins(0, 0, 0, px(10))
+                widget.setContentsMargins(0, 0, 0, px(14))
             group.add(widget)
             if row:
-                widget.layout().setContentsMargins(0, px(12), 0, px(12))
+                widget.layout().setContentsMargins(0, px(16), 0, px(16))
             continue
         group = None
         index += 1
@@ -151,7 +153,7 @@ class Disclosure(QWidget):
         column.setSpacing(0)
         self.head = Pressable("disclosure")
         line = QHBoxLayout(self.head)
-        line.setContentsMargins(px(2), px(10), px(6), px(10))
+        line.setContentsMargins(0, px(14), px(4), px(14))
         line.setSpacing(px(8))
         self.title = label(title, "setLabel")
         self.note = label(note, "desc")
@@ -186,7 +188,11 @@ class Disclosure(QWidget):
         if opened:
             pixmap = pixmap.transformed(QTransform().rotate(90))
         self.chevron.setPixmap(pixmap)
-        self.content.setVisible(opened)
+        if changed and self.isVisible():
+            from ui import motion
+            motion.expand(self.content, opened)
+        else:
+            self.content.setVisible(opened)
         if changed:
             self.toggled.emit(opened)
 
@@ -208,7 +214,7 @@ def more_button(entries, tooltip=None):
             action = menu.addAction(text)
             action.setEnabled(bool(enabled))
             action.triggered.connect(lambda _checked=False, callback=callback: callback())
-        menu.exec(button.mapToGlobal(QPoint(0, button.height() + px(4))))
+        menu.drop(button, right=True)
     button.clicked.connect(open_menu)
     return button
 
@@ -222,7 +228,7 @@ def empty_state(title, text, action=None):
     column.addWidget(label(title, "setLabel"))
     column.addWidget(wrapped(text, "desc"))
     if action is not None:
-        column.addSpacing(px(10))
+        column.addSpacing(px(14))
         column.addWidget(action, 0, Qt.AlignmentFlag.AlignLeft)
     column.addStretch()
     return holder
@@ -239,7 +245,7 @@ def show_dialog(parent, title, headline, details="", *, actions=None, default="c
     dialog.setMinimumWidth(420)
     dialog.resize(490, 0)
     body = dialog.content()
-    body.setContentsMargins(28, 0, 28, 24)
+    body.setContentsMargins(28, 0, 28, 6)
     body.setSpacing(14)
     main = label(headline, "sheetTitle")
     main.setWordWrap(True)
@@ -263,7 +269,6 @@ def show_dialog(parent, title, headline, details="", *, actions=None, default="c
     stacked = len(actions) > 2 and sum(widths) + 8 * (len(actions) - 1) > 430
     row = QVBoxLayout() if stacked else QHBoxLayout()
     row.setSpacing(8)
-    body.addSpacing(6)
     if not stacked:
         row.addStretch()
     else:
@@ -298,7 +303,8 @@ def show_dialog(parent, title, headline, details="", *, actions=None, default="c
         if key == default:
             button.setDefault(True)
             button.setFocus()
-    body.addLayout(row)
+    row.setContentsMargins(28, 14, 28, 24)
+    dialog.footer(row)
     result = dialog.exec()
     return actions[result - 1][0] if 0 < result <= len(actions) else None
 

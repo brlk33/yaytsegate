@@ -95,7 +95,7 @@ def internet(column):
     left.setSpacing(SPACE[1])
     left.addWidget(Badge("Подключено", "ok"))
     left.addWidget(Text("Сайты видят Нидерланды", "title"))
-    left.addWidget(Text("Твой настоящий адрес скрыт · сервер Amsterdam-2 · 42 мс", "body", "text2"))
+    left.addWidget(Text("Ваш настоящий адрес скрыт · сервер Amsterdam-2 · 42 мс", "body", "text2"))
     top.addLayout(left, 1)
     top.addWidget(Button("Отключить", "secondary", "large", icon="power"), 0, Qt.AlignmentFlag.AlignTop)
     body.addLayout(top)

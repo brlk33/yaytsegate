@@ -186,7 +186,7 @@ def run_helper(allow_prompt=True, wait=40.0):
     try:
         answer = RESULT.read_text(encoding="utf-8-sig").strip()
     except OSError:
-        raise OSError(tr("Помощник не ответил. Попробуй ещё раз.", "The helper did not answer. Try again.")) from None
+        raise OSError(tr("Помощник не ответил. Попробуйте ещё раз.", "The helper did not answer. Try again.")) from None
     diagnostics.log("system-block", answer[:200])
     if not answer.startswith("ok"):
         raise OSError(answer.removeprefix("error ").strip())

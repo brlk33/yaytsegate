@@ -117,8 +117,8 @@ def vpn_watch():
     if problem:
         tray_notice(tr("TUN не работает", "TUN is down") if problem[0] == "no-tun" else
                     tr("Нужно подтвердить v2rayN", "v2rayN needs confirming") if problem[0] == "changed" else
-                    tr("Проверь сервер VPN", "Check the VPN server"),
-                    problem[1] + " " + tr("Открой Яйцегейт.", "Open Yaytsegate."))
+                    tr("Проверьте сервер VPN", "Check the VPN server"),
+                    problem[1] + " " + tr("Откройте Яйцегейт.", "Open Yaytsegate."))
 
 
 def lists():
@@ -143,6 +143,7 @@ def risk_check(port):
     """Ask the VPN's exit country; answer {"risk": text, "zone": iana} (empty when the clocks agree)."""
     import risk_check as risks
     risks.refresh(int(port))
+    risks.remember()
     answer(json.dumps({"risk": risks.current() or "", "zone": risks.zone_name()}, ensure_ascii=False))
 
 
@@ -251,9 +252,9 @@ def confirm_off():
     from widgets import confirm
     settings_app.create_application()
     if confirm(None, product.NAME, tr(f"Выключить {product.NAME}?", f"Turn {product.NAME} off?"),
-               tr("Усиленная защита и kill switch выключатся. Без VPN сайты из списка откроются напрямую. Включить "
+               tr("Kill switch выключится. Без VPN сайты из списка откроются напрямую. Включить "
                   "всё снова можно в окне Яйцегейта.",
-                  "Enhanced protection and the kill switch turn off. Without the VPN, sites on the list open "
+                  "The kill switch turns off. Without the VPN, sites on the list open "
                   "directly. Turn everything on again in Yaytsegate's window."),
                action=tr("Выключить", "Turn off"), danger=True):
         answer("off")

@@ -562,18 +562,18 @@ def sync(programs=None, *, allow_prompt=True):
     elif allow_prompt:
         start = install_helper   # registers the task and starts it once
     else:
-        raise OSError(tr("Яйцегейт ещё не может менять брандмауэр. Нажми «Настроить» на главной.", "Yaytsegate can't change the firewall yet. Press Set "
+        raise OSError(tr("Яйцегейт ещё не может менять брандмауэр. Нажмите «Настроить» на главной.", "Yaytsegate can't change the firewall yet. Press Set "
                                                                 "up on Home."))
     data = run_request(start, start_helper)
     diagnostics.log("firewall", f"sync result: ok={data.get('ok')} kill={data.get('kill')} prev={data.get('previous')} "
                                 f"tun={data.get('tun')} conflicts={len(data.get('conflicts') or [])}")
     if not data.get("ok"):
-        raise OSError(data.get("error") or tr("Брандмауэр Windows не принял правила. Попробуй ещё раз.", "Windows Firewall didn't accept the "
+        raise OSError(data.get("error") or tr("Брандмауэр Windows не принял правила. Попробуйте ещё раз.", "Windows Firewall didn't accept the "
                                                                                  "rules. Try again."))
     count = data["blocked"]
     automatic.write_json(STATE, {"at": time.time(), **data})
     if count < len(programs):   # say so instead of silently asking to update again
-        raise OSError(tr(f"Закрыто программ: {count} из {len(programs)}. Остальные могут выйти мимо VPN. Отправь "
+        raise OSError(tr(f"Закрыто программ: {count} из {len(programs)}. Остальные могут выйти мимо VPN. Отправьте "
                          f"отчёт: «Помощь» → «Диагностика».",
                          f"Programs held: {count} of {len(programs)}. The others may go around the VPN. Send a "
                          f"report: Help → Diagnostics."))
@@ -692,7 +692,7 @@ def run_request(start, again, timeout=45.0, every=10.0):
             except OSError:
                 pass
         time.sleep(.3)
-    raise OSError(tr("Брандмауэр Windows не ответил. Попробуй ещё раз.", "Windows Firewall didn't answer. Try again."))
+    raise OSError(tr("Брандмауэр Windows не ответил. Попробуйте ещё раз.", "Windows Firewall didn't answer. Try again."))
 
 
 def remove_all():
@@ -769,7 +769,7 @@ def set_kill(mode, apps=None):
     before = strict_gate.settings()
     keep = {name: before.get(name) for name in ("kill_firewall", "kill_mode", "kill_apps", "kill_all")}
     if mode == "all" and not vpn_programs():
-        raise OSError(tr("Программа VPN не найдена. Без неё интернет закроется совсем. Запусти VPN и включи ещё раз.",
+        raise OSError(tr("Программа VPN не найдена. Без неё интернет закроется совсем. Запустите VPN и включите ещё раз.",
                          "No VPN app found. Without it the internet would close completely. Start the VPN and try again."))
     worked = mode == "all" and online()
     changes = {"kill_firewall": mode != "off", "kill_all": False}
@@ -807,7 +807,7 @@ def set_kill(mode, apps=None):
         if not working:
             put_back()
             sync(allow_prompt=False)
-            raise OSError(tr("С блокировкой перестал работать и сам VPN. Яйцегейт вернул всё как было. Отправь отчёт: "
+            raise OSError(tr("С блокировкой перестал работать и сам VPN. Яйцегейт вернул всё как было. Отправьте отчёт: "
                              "«Помощь» → «Диагностика».",
                              "With the block on, the VPN stopped working too. Yaytsegate put everything back. Send the "
                              "report: Help → Diagnostics."))

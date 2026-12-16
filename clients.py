@@ -466,12 +466,12 @@ class Backend:
 
     def launch(self):
         if not self.info.exe or not Path(self.info.exe).is_file():
-            raise Closed(tr(f"Запусти {self.name} вручную.", f"Start {self.name} manually."))
+            raise Closed(tr(f"Запустите {self.name} вручную.", f"Start {self.name} manually."))
         subprocess.Popen([str(self.info.exe)], cwd=Path(self.info.exe).parent,
                          creationflags=subprocess.CREATE_NO_WINDOW)
 
     def select(self, server):
-        raise Closed(tr(f"{self.name} не даёт переключать серверы из других программ. Переключи в нём самом.",
+        raise Closed(tr(f"{self.name} не даёт переключать серверы из других программ. Переключите в нём самом.",
                         f"{self.name} doesn't let other programs switch servers. Switch in it yourself."))
 
     def describe(self):
@@ -542,7 +542,7 @@ class V2rayN(Backend):
             except (OSError, ValueError, Closed):
                 pass
             time.sleep(.25)
-        raise Closed(tr("v2rayN не подтвердил, что переключил сервер. Посмотри в его окне, какой выбран.",
+        raise Closed(tr("v2rayN не подтвердил, что переключил сервер. Посмотрите в его окне, какой выбран.",
                         "v2rayN didn't confirm the switch. Look in its window to see which server is chosen."))
 
     def wait_ready(self, seconds=12):
@@ -587,7 +587,7 @@ class Clash(Backend):
 
     def request(self, method="GET", path="/", body=None):
         if not self.info.controller:
-            raise Closed(tr(f"Яйцегейт не видит серверы {self.name}. Включи в его настройках «Внешний контроллер».",
+            raise Closed(tr(f"Яйцегейт не видит серверы {self.name}. Включите в его настройках «Внешний контроллер».",
                             f"Yaytsegate can't see {self.name}'s servers. Turn on “External controller” in its "
                             f"settings."))
         try:
@@ -595,7 +595,7 @@ class Clash(Backend):
         except HTTPError as error:
             if error.code == 401:
                 self.info.locked = True
-                raise Closed(tr(f"{self.name} не принял ключ. Укажи в Яйцегейте новый.",
+                raise Closed(tr(f"{self.name} не принял ключ. Укажите в Яйцегейте новый.",
                                 f"{self.name} didn't accept the key. Enter a new one in Yaytsegate.")) from error
             raise Closed(f"{self.name}: HTTP {error.code}") from error
         except (URLError, OSError, ValueError) as error:
@@ -689,7 +689,7 @@ class Clash(Backend):
                 self.info = fresh
                 return
             time.sleep(.5)
-        raise Closed(tr(f"{self.name} запустился, но не отвечает Яйцегейту. Проверь в его настройках «Внешний "
+        raise Closed(tr(f"{self.name} запустился, но не отвечает Яйцегейту. Проверьте в его настройках «Внешний "
                         f"контроллер».",
                         f"{self.name} started but doesn't answer Yaytsegate. Check “External controller” in its "
                         f"settings."))
@@ -714,12 +714,12 @@ def active(items=None):
     """The client chosen by the user, or the best guess when nothing was chosen yet."""
     items = discover() if items is None else items
     if not items:
-        raise Closed(tr("Программа VPN не нашлась. Установи v2rayN, Hiddify или Clash.",
+        raise Closed(tr("Программа VPN не нашлась. Установите v2rayN, Hiddify или Clash.",
                         "No VPN app found. Install v2rayN, Hiddify or Clash."))
     key = chosen_key()
     chosen = next((item for item in items if item.key == key), None)
     if chosen is None and key:
-        raise Closed(tr("Выбранной программы VPN больше нет на компьютере. Выбери другую в «Подключении».",
+        raise Closed(tr("Выбранной программы VPN больше нет на компьютере. Выберите другую в «Подключении».",
                         "The chosen VPN app is no longer on the computer. Choose another in Connection."))
     if chosen is None:
         usable = [item for item in items if item.family in ("v2rayn", "clash")]

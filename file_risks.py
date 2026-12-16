@@ -94,7 +94,7 @@ def inspect(path):
                                f"Pretends to be {suffixes[-2]} but is really {last}."))
     if re.search(r"\s{4,}\.[^.]+$", clean) or name != name.rstrip(" ."):
         risk.kinds.append(DISGUISED)
-        risk.reasons.append(tr("В имени много пробелов, чтобы ты не увидел его конец.",
+        risk.reasons.append(tr("В имени много пробелов, чтобы вы не увидели его конец.",
                                "The name has many spaces so you don't see its end."))
     if last in EXECUTABLE:
         risk.kinds.append(EXECUTABLE_KIND)
@@ -153,7 +153,7 @@ def findings(risks, seen, complete, folder):
     runnable = [risk for risk in risks if EXECUTABLE_KIND in risk.kinds and DISGUISED not in risk.kinds]
     macro = [risk for risk in risks if MACRO_KIND in risk.kinds and DISGUISED not in risk.kinds]
     images = [risk for risk in risks if CONTAINER_KIND in risk.kinds]
-    advice_open = tr("Не ждал этот файл — не открывай. Проверь его антивирусом или удали.",
+    advice_open = tr("Не ждал этот файл — не открывайте. Проверьте его антивирусом или удалите.",
                      "If you didn't expect this file, don't open it. Check it with an antivirus or delete it.")
     if disguised:
         found.append(Finding("files.disguised", "files", "high",
@@ -169,11 +169,11 @@ def findings(risks, seen, complete, folder):
                              tr("Запускаемые файлы в загрузках", "Files that run, in downloads"),
                              tr(f"Всего {len(runnable)}, из них скачано из интернета: {len(internet)}.",
                                 f"{len(runnable)} in total, {len(internet)} downloaded from the internet."),
-                             tr("Запустишь такой файл — он сможет всё, что можешь ты. О некоторых Windows даже не "
+                             tr("Запустите такой файл — он сможет всё, что можете вы. О некоторых Windows даже не "
                                 "предупредит.",
                                 "Run such a file and it can do whatever you can. Windows won't even warn you about "
                                 "some of them."),
-                             tr("Ненужные установщики удали, незнакомые проверь антивирусом.",
+                             tr("Ненужные установщики удалите, незнакомые проверьте антивирусом.",
                                 "Delete installers you don't need and check unknown ones with an antivirus."),
                              entries=[entry(risk, folder) for risk in runnable]))
     if macro:
@@ -183,7 +183,7 @@ def findings(risks, seen, complete, folder):
                              tr("Макрос — это программа внутри документа. Вирус попросит её включить и заразит "
                                 "компьютер.", "A macro is a program inside a document. A virus asks you to "
                                                      "turn it on and infects the computer."),
-                             tr("Открывать такие документы можно, но макросы не включай.", "You can open such documents, "
+                             tr("Открывать такие документы можно, но макросы не включайте.", "You can open such documents, "
                                                                                     "but don't turn the macros on."),
                              entries=[entry(risk, folder) for risk in macro]))
     if images:
@@ -192,7 +192,7 @@ def findings(risks, seen, complete, folder):
                              tr(f"Найдено: {len(images)}.", f"Found: {len(images)}."),
                              tr("Windows может не предупредить, что файл внутри образа опасен.", "Windows may not warn you that a file inside the image is "
                                                    "dangerous."),
-                             tr("Подключай образы только из известных источников.", "Mount images only from known "
+                             tr("Подключайте образы только из известных источников.", "Mount images only from known "
                                                                                      "sources."),
                              entries=[entry(risk, folder) for risk in images]))
     found.append(Finding("files.scanned", "files", "ok", tr("Проверено файлов", "Files looked at"),
