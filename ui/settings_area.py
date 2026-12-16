@@ -140,9 +140,11 @@ class SettingsArea(QWidget):
             if item.widget():
                 item.widget().hide()
                 item.widget().deleteLater()
-        hits = [hit for hit in self.rows() if query in (hit[1] + " " + hit[2] + " " + hit[3]).casefold()]
-        hits.sort(key=lambda hit: query not in hit[2].casefold())       # named so first, then only mentioned
-        named = [(place, title) for place, title in places if query in title.casefold()]
+        rows = self.rows()
+        hits = [hit for hit in rows if matches(query, " ".join(hit[1:4]))]
+        # named so first, then by the section's name, then only mentioned in the note
+        hits.sort(key=lambda hit: 0 if matches(query, hit[2]) else 1 if matches(query, hit[1] + " " + hit[2]) else 2)
+        named = [(place, title) for place, title in places if matches(query, title)]
         count = len(hits) + len(named)
         self.results.addWidget(QLabel(tr(f"Найдено: {count}", f"Found: {count}") if count else
                                       tr("Ничего не нашлось", "Nothing found"), objectName="pageTitle"))
@@ -177,6 +179,48 @@ class SettingsArea(QWidget):
             label = title[0]
             label.setStyleSheet(f"color: {C['blue']};")
             QTimer.singleShot(1800, label, lambda: label.setStyleSheet(""))
+
+
+# What people type, in either language -> how it may be written in the window. A word of a group finds all of it.
+SAME = (("location", "локаци", "геолокац", "геопозиц", "местополож", "gps", "координат", "geo"),
+        ("spoof", "спуф", "подмен", "подмён", "fake", "фейк", "change the", "pretend"),
+        ("kill", "килл", "килсв", "свич", "свитч", "switch", "аварийн", "kill switch"),
+        ("firewall", "брандмауэр", "фаервол", "файрвол"),
+        ("cookie", "куки", "кук"),
+        ("theme", "тема", "тему", "тёмн", "темн", "dark"),
+        ("language", "язык"),
+        ("autostart", "автозапуск", "автозагруз", "вместе с windows", "with windows"),
+        ("tracker", "трекер", "реклам", "tracking"),
+        ("leak", "утечк", "webrtc"),
+        ("tab", "вкладк"),
+        ("update", "обновлен"),
+        ("browser", "браузер", "brave", "chrome", "firefox"),
+        ("server", "сервер"),
+        ("history", "истори"),
+        ("report", "отчёт", "отчет"))
+
+
+def _stem(word):
+    """Without the ending: «локацию», «локации» and «локация» are the same word."""
+    return word[:-2] if len(word) > 6 else word[:-1] if len(word) > 4 else word
+
+
+def matches(query, text):
+    """Every word of the query is in the text: itself, in another form, or as a word of the same meaning."""
+    text = text.casefold()
+    query = query.strip().casefold()
+    if query in text:
+        return True
+    words = [word for word in query.replace("-", " ").split() if len(word) > 2]
+    for word in words:
+        stem = _stem(word)
+        forms = {stem}
+        for group in SAME:
+            if any(word.startswith(item) or (len(stem) > 2 and item.startswith(stem)) for item in group):
+                forms.update(group)
+        if not any(form in text for form in forms):
+            return False
+    return bool(words)
 
 
 def _section_of(row):

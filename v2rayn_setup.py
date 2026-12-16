@@ -168,6 +168,9 @@ def task_state(expected=None):
         return "missing"
     if output == "disabled":
         return "other"
+    _program, _sep, arguments = output.partition("|")
+    if "-EncodedCommand" in arguments:
+        return "other"   # up to 1.19.0: Defender stops the packed script and the task reports success
     wanted = expected if expected is not None else load().get("action")
     if wanted and output.split("|", 1)[-1].strip() != wanted.strip():
         return "other"
@@ -316,8 +319,10 @@ def task_action(exe, digest):
 
 def register_code(exe, digest, user):
     import integration
+    import firewall
     program, arguments = task_action(exe, digest)
     return (
+        firewall.store_code(launcher_script(exe, digest)) +
         f"$task={integration.literal(TASK)}; $user={integration.literal(user)}; "
         f"$a=New-ScheduledTaskAction -Execute {integration.literal(program)} -Argument {integration.literal(arguments)}; "
         "$t=New-ScheduledTaskTrigger -AtLogOn -User $user; "

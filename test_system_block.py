@@ -94,7 +94,7 @@ class Helper(unittest.TestCase):
 
     def test_helper_fits_the_windows_command_line(self):
         program, arguments = firewall.launch(firewall.sync_script())
-        self.assertLess(len(program) + len(arguments) + 3, 32000)
+        self.assertLess(len(program) + len(arguments) + 3, 8000)
 
 
 if __name__ == "__main__":

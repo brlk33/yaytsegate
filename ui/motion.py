@@ -176,7 +176,7 @@ class Hover(QObject):
 
     def __init__(self, widget: QWidget):
         super().__init__(widget)
-        self.widget, self.amount, self.target = widget, 0.0, 0.0
+        self.widget, self.amount, self.target, self.running = widget, 0.0, 0.0, None
         widget.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         widget.installEventFilter(self)
 
@@ -197,7 +197,14 @@ class Hover(QObject):
         if target == self.target:
             return
         self.target = target
-        tween(self, self.amount, target, MOTION["micro"], self._set)
+        # The way there is stopped first: a pointer that only crossed the widget leaves before the first frame,
+        # and a 0 -> 0 animation reports no value, so the old one would run on and leave the hover lit for good.
+        if self.running is not None:
+            try:
+                self.running.stop()
+            except RuntimeError:
+                pass
+        self.running = tween(self, self.amount, target, MOTION["micro"], self._set)
 
     def _set(self, value):
         self.amount = float(value)

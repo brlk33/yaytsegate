@@ -3,6 +3,7 @@ import ast
 import json
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -42,16 +43,44 @@ class NoConsole(unittest.TestCase):
         program, arguments = firewall.launch(firewall.sync_script())
         self.assertTrue(program.casefold().endswith("conhost.exe"))
         self.assertTrue(arguments.startswith("--headless "))
-        self.assertLess(len(program) + len(arguments), 32000)
+        self.assertLess(len(arguments), 4000)     # a path, not the script
         code = firewall.helper_install_code("pc\\me")
         self.assertIn("Test-Path -LiteralPath $probe", code)
         self.assertIn(firewall.NO_HOST, code)
 
     def test_a_task_that_flashes_is_old_unless_windows_needs_it(self):
-        quiet, plain = firewall.launch(firewall.sync_script()), firewall.launch(firewall.sync_script(), direct=True)
+        script = firewall.sync_script()
+        quiet, plain = firewall.launch(script), firewall.launch(script, direct=True)
         for (program, arguments), about, state in ((quiet, "", "ok"), (plain, "", "old"), (plain, firewall.NO_HOST, "ok")):
             with mock.patch.object(integration, "ps", return_value=f"{program}||Queue|{about}|{arguments}"):
-                self.assertEqual(firewall.helper_state(), state)
+                with mock.patch.object(firewall, "is_stored", return_value=True):
+                    self.assertEqual(firewall.helper_state(), state)
+                with mock.patch.object(firewall, "is_stored", return_value=False):
+                    self.assertEqual(firewall.helper_state(), "old")     # its script is gone or was changed
+
+    def test_the_script_is_a_plain_file_that_runs(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(firewall, "SCRIPTS", Path(folder) / "папка"):
+            mark = Path(folder) / "ran.txt"
+            code = f"$x='привет'; Set-Content -LiteralPath '{mark}' -Value $x.Length"
+            self.assertFalse(firewall.is_stored(code))
+            integration.ps(firewall.store_code(code))
+            self.assertTrue(firewall.is_stored(code))
+            _program, arguments = firewall.launch(code, direct=True)
+            subprocess.run(f'"{integration.PS}" {arguments}', creationflags=0x08000000, timeout=60)
+            self.assertEqual(mark.read_text().strip(), "6")
+            path, _text = firewall.stored(code)
+            path.write_text("other", encoding="ascii")
+            self.assertFalse(firewall.is_stored(code))
+
+    def test_nothing_is_packed_or_encoded(self):
+        import discord_fix
+        import v2rayn_setup
+        with tempfile.TemporaryDirectory() as folder:
+            exe = Path(folder) / "v2rayN.exe"
+            for code in (firewall.helper_install_code("pc\\me"), discord_fix.task_code(discord_fix.supervisor_script({})),
+                         v2rayn_setup.register_code(exe, "ABC", "pc\\me")):
+                for sign in ("EncodedCommand", "FromBase64String", "GZipStream", "ScriptBlock]::Create"):
+                    self.assertNotIn(sign, code)      # Defender stops such scripts (MaleficAms)
 
 
 class OneClickOneTab(unittest.TestCase):

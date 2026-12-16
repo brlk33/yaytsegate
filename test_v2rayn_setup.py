@@ -339,8 +339,16 @@ class LauncherTests(Base):
 
     def test_the_task_action_is_the_packed_script(self):
         program, arguments = vs.task_action(self.exe, "ABC")
-        self.assertIn("-EncodedCommand", arguments)
-        self.assertLess(len(arguments), 32000)
+        self.assertIn("-File ", arguments)
+        self.assertNotIn("-EncodedCommand", arguments)
+        self.assertLess(len(arguments), 8000)
+        self.assertIn("WriteAllText", vs.register_code(self.exe, "ABC", "pc\\me"))
+
+
+class OldTask(unittest.TestCase):
+    def test_the_old_packed_task_is_not_called_working(self):
+        with mock.patch("integration.ps", return_value="C:\\Windows\\System32\\conhost.exe|-EncodedCommand x"):
+            self.assertEqual(vs.task_state(expected="-EncodedCommand x"), "other")
 
 
 class ServerTests(Base):

@@ -14,6 +14,7 @@ The helper is the only thing with administrator rights, and it runs one fixed sc
 lists (programs to block, the kill-switch settings) and checks every path against a strict pattern.
 """
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -290,27 +291,42 @@ def hidden_host():
     return host if host.is_file() and build >= 18362 else None
 
 
-def packed(code):
-    """Long code as a small self-unpacking command: the script stays inline in the task (an elevated task
-    never runs a file a user could change), and still fits Windows' 32 767-character command line.
-    gzip without a timestamp, so the same code always gives the same arguments."""
-    import gzip
-    data = base64.b64encode(gzip.compress(code.encode("utf-8"), mtime=0)).decode("ascii")
-    return ("$s=New-Object IO.MemoryStream(,[Convert]::FromBase64String('" + data + "')); "
-            "$z=New-Object IO.Compression.GZipStream($s,[IO.Compression.CompressionMode]::Decompress); "
-            "$c=(New-Object IO.StreamReader($z,[Text.Encoding]::UTF8)).ReadToEnd(); "
-            "& ([ScriptBlock]::Create($c))")
+SCRIPTS = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / product.APP_ID / "helper"
+
+
+def stored(code):
+    """(file, text) of a task's script. The name follows the contents, so another version is another file."""
+    text = code.replace("\r\n", "\n") + "\n"
+    return SCRIPTS / f"{hashlib.sha256(text.encode('utf-8')).hexdigest()[:20]}.ps1", text
 
 
 def launch(code, *, direct=False):
-    """(program, arguments) that run this PowerShell code without a window."""
-    if len(code) > 6000:
-        code = packed(code)
-    arguments = f"-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand {encoded(code)}"
+    """(program, arguments) that run this PowerShell code without a window, from a plain file in Program Files:
+    only an administrator can change it, so an elevated task may run it.
+    The script used to be packed into the task's command line. Microsoft Defender takes packed PowerShell for
+    malware and stops it, and the task still reports success; a readable file can be checked by it."""
+    arguments = f'-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "{stored(code)[0]}"'
     host = None if direct else hidden_host()
     if host:
         return str(host), f'--headless "{integration.PS}" {arguments}'
     return str(integration.PS), arguments
+
+
+def store_code(code):
+    """PowerShell (administrator) that writes the script's file for launch()."""
+    path, text = stored(code)
+    return (f"New-Item -ItemType Directory -Force -Path {integration.literal(SCRIPTS)} | Out-Null; "
+            f"[IO.File]::WriteAllText({integration.literal(path)}, {integration.literal(text)}.Replace([string][char]13, ''), "
+            "(New-Object Text.UTF8Encoding $true)); ")
+
+
+def is_stored(code):
+    """The script's file is in place and whole."""
+    path, text = stored(code)
+    try:
+        return path.read_bytes() == text.encode("utf-8-sig")
+    except OSError:
+        return False
 
 
 def current_user():
@@ -367,7 +383,10 @@ def helper_state():
         return "old"   # IgnoreNew dropped a request that came while the helper was busy
     # A task that starts PowerShell itself flashes a Terminal window. It is accepted only where the installer
     # found that this Windows can't run a script through the windowless host.
-    program, expected = launch(sync_script(), direct=description.strip() == NO_HOST)
+    code = sync_script()
+    program, expected = launch(code, direct=description.strip() == NO_HOST)
+    if not is_stored(code):
+        return "old"
     if arguments.strip() != expected.strip() or Path(execute.strip('"')) != Path(program):
         return "old"
     own = os.environ.get("USERNAME", "").casefold()
@@ -382,7 +401,9 @@ def helper_installed():
 
 def install_helper():
     """Register the elevated helper task and apply the current list (asks for admin rights once)."""
-    elevated(helper_install_code(), tr("Настройка брандмауэра Windows", "Setting up Windows Firewall"))
+    import discord_fix
+    elevated(helper_install_code() + "; " + discord_fix.renew_code(),
+             tr("Настройка брандмауэра Windows", "Setting up Windows Firewall"))
 
 
 def helper_install_code(user=None):
@@ -391,17 +412,19 @@ def helper_install_code(user=None):
     The task runs through conhost --headless: no window at all. That host exits with 0 even when the script did
     not start, so it is tried first with a script that leaves a file; without the file the task starts
     PowerShell directly and says so in its description."""
-    program, arguments = launch(sync_script())
-    plain, plain_arguments = launch(sync_script(), direct=True)
+    script = sync_script()
+    program, arguments = launch(script)
+    plain, plain_arguments = launch(script, direct=True)
     code = (
+        store_code(script) +
         f"$task={integration.literal(HELPER)}; "
         f"$user={integration.literal(user or current_user())}; "
         f"$run={integration.literal(program)}; $with={integration.literal(arguments)}; $about=''; "
         + ("" if program == plain else
            "$probe=Join-Path $env:SystemRoot ('Temp\\yg-host-'+[Guid]::NewGuid().ToString('N')); "
-           "$try=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes(\"[IO.File]::WriteAllText('$probe','1')\")); "
            "try{ Start-Process -FilePath $run -WindowStyle Hidden -ArgumentList "
-           f"('--headless \"{integration.PS}\" -NoProfile -NonInteractive -EncodedCommand '+$try) }}catch{{}}; "
+           f"('--headless \"{integration.PS}\" -NoProfile -NonInteractive -Command Set-Content -LiteralPath '+$probe+' -Value 1') "
+           "}catch{}; "
            "foreach($i in 1..60){ if(Test-Path -LiteralPath $probe){break}; Start-Sleep -Milliseconds 200 }; "
            "if(Test-Path -LiteralPath $probe){ Start-Sleep -Milliseconds 200; "
            "Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue }else{ "
@@ -630,7 +653,8 @@ def remove_all():
                "Remove-Item -LiteralPath $prev -Force }; ")
     elevated(restore + f"Get-NetFirewallRule -Group {integration.literal(KILL_GROUP)} -ErrorAction SilentlyContinue | Remove-NetFirewallRule; "
              f"Get-NetFirewallRule -Group {integration.literal(GROUP)} -ErrorAction SilentlyContinue | Remove-NetFirewallRule; "
-             f"Unregister-ScheduledTask -TaskName {integration.literal(HELPER)} -TaskPath '\\' -Confirm:$false -ErrorAction SilentlyContinue",
+             f"Unregister-ScheduledTask -TaskName {integration.literal(HELPER)} -TaskPath '\\' -Confirm:$false -ErrorAction SilentlyContinue; "
+             f"Remove-Item -LiteralPath {integration.literal(stored(sync_script())[0])} -Force -ErrorAction SilentlyContinue",
              tr("Убираю правила из брандмауэра Windows", "Removing the rules from Windows Firewall"))
     WANTED.unlink(missing_ok=True)
     KILL.unlink(missing_ok=True)

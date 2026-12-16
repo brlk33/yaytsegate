@@ -19,7 +19,7 @@ class PlaceCard(Grouped):
                                        tr("Своё место…", "Your own place…"))):
             self.pick.addItem(text, key)
         self.pick.activated.connect(self.choose)
-        self.row = set_row(tr("Где ты для сайтов", "Where sites see you"), " ", self.pick)
+        self.row = set_row(tr("Подмена геолокации", "Location spoofing"), " ", self.pick)
         self.add(self.row)
         self.help = QPushButton(tr("Как добавить", "How to add"))
         self.help.setCursor(Qt.CursorShape.PointingHandCursor)

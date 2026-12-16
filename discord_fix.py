@@ -126,12 +126,39 @@ def supervisor_script(sums=None):
     )
 
 
+def task_code(script):
+    """Writes the supervisor's script and registers its task; $task and $user are set by the caller."""
+    import firewall
+    program, args = firewall.launch(script)
+    return (
+        firewall.store_code(script) +
+        f"$a=New-ScheduledTaskAction -Execute {integration.literal(program)} -Argument {integration.literal(args)}; "
+        "$t=New-ScheduledTaskTrigger -AtLogOn -User $user; "
+        "$p=New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest; "
+        "$s=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew "
+        "-ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1); "
+        "Register-ScheduledTask -TaskPath '\\' -TaskName $task -Action $a -Trigger $t -Principal $p -Settings $s -Force | Out-Null; "
+    )
+
+
+def renew_code(user=None):
+    """Put the task of an installed Discord Fix on the current script, without stopping what runs now; "" when
+    it is not installed. Up to 1.19.0 the script was packed, and Defender stops such scripts."""
+    import firewall
+    try:
+        if not installed() or hashes(Path(FOLDER)) != hashes(source()):
+            return ""
+    except OSError:
+        return ""
+    return (f"$task={integration.literal(TASK)}; $user={integration.literal(user or firewall.current_user())}; " +
+            task_code(supervisor_script(hashes(source()))))
+
+
 def install_code(user=None):
     """Run as administrator once: protected folder, files checked, the task registered and started."""
     import firewall
     src = source()
     sums = hashes(src)
-    program, args = firewall.launch(supervisor_script(sums))
     copies = "; ".join(
         f"Copy-Item -LiteralPath {integration.literal(src / name)} -Destination $Dir -Force"
         for name in (*CODE, *DATA))
@@ -146,12 +173,7 @@ def install_code(user=None):
         "New-Item -ItemType Directory -Force -Path $Dir | Out-Null; "
         "icacls $Dir /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' | Out-Null; "
         + copies + "; " + checks + "; "
-        f"$a=New-ScheduledTaskAction -Execute {integration.literal(program)} -Argument {integration.literal(args)}; "
-        "$t=New-ScheduledTaskTrigger -AtLogOn -User $user; "
-        "$p=New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest; "
-        "$s=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew "
-        "-ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1); "
-        "Register-ScheduledTask -TaskPath '\\' -TaskName $task -Action $a -Trigger $t -Principal $p -Settings $s -Force | Out-Null; "
+        + task_code(supervisor_script(sums)) +
         "Start-ScheduledTask -TaskPath '\\' -TaskName $task"
     )
 

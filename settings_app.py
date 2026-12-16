@@ -1410,7 +1410,8 @@ class Window(Frameless, QWidget):
             parts, code = [], None
             if not check_only:
                 if helper != "ok" and "firewall" in chosen:
-                    parts.append(firewall.helper_install_code())
+                    import discord_fix
+                    parts += [part for part in (firewall.helper_install_code(), discord_fix.renew_code()) if part]
                 if v2rayn and "vpnstart" in chosen:
                     try:
                         code, result["info"] = v2rayn_setup.prepare(client.info.exe, tun="tun" in chosen)
@@ -2619,7 +2620,7 @@ class Window(Frameless, QWidget):
             self.brave_timer.timeout.connect(lambda: self.apply_brave_start() if self.brave_row.isVisible() else None)
             if brave_start.wanted():
                 QTimer.singleShot(0, self.brave_row, self.apply_brave_start)
-        box.addWidget(label(tr("Местоположение", "Location"), "section"))
+        box.addWidget(label(tr("Геолокация", "Location"), "section"))
         from ui.place_card import PlaceCard
         self.place_card = PlaceCard(self)
         box.addWidget(self.place_card)
