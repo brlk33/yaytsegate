@@ -240,6 +240,12 @@ class Policy:
         for rule in rules:
             if rule.kind == "app" and exe and os.path.normcase(rule.target) == os.path.normcase(exe):
                 return rule
+        # Ozon assets inherit only the direct storefront rule, after all explicit rules.
+        if host.casefold().strip(".") in {"ir.ozone.ru", "cdn.ozone.ru", "cdn1.ozone.ru"}:
+            storefront = next((rule for rule in rules if rule.kind == "site"
+                               and matches("ozon.ru", site_domains(rule))), None)
+            if storefront is not None and storefront.route == "direct":
+                return storefront
         return None
 
     def risky(self, rule, host, name):
