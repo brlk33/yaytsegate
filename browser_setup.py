@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import os
 from pathlib import Path
 import re
+import stat
 import threading
 import time
 import winreg as reg
@@ -26,7 +27,15 @@ KNOWN = [
     Browser("Яндекс Браузер", "browser.exe"),
     Browser("LibreWolf", "librewolf.exe"),
     Browser("Waterfox", "waterfox.exe"),
-    Browser("Tor Browser", "tor.exe"),
+    Browser("Floorp", "floorp.exe"),
+    Browser("Zen", "zen.exe"),
+    Browser("Thorium", "thorium.exe"),
+    Browser("Arc", "arc.exe"),
+    Browser("Pale Moon", "palemoon.exe"),
+    Browser("Basilisk", "basilisk.exe"),
+    Browser("Maxthon", "maxthon.exe"),
+    Browser("Epic", "epic.exe"),
+    Browser("SRWare Iron", "iron.exe"),
     Browser("Mullvad Browser", "mullvadbrowser.exe"),
 ]
 INET = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings"
@@ -114,16 +123,20 @@ def _discover():
     for env in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA", "USERPROFILE"):
         if os.environ.get(env):
             places += [Path(os.environ[env]), Path(os.environ[env]) / "Desktop"]
-    for letter in "CDEFGH":   # browsers installed to another drive
-        root = Path(f"{letter}:\\")
+    for root in local_roots():
         places += [root, root / "Program Files", root / "Browsers"]
     for browser in KNOWN:
         if browser.name in folders and browser.name not in browsers:
             for place in places:
                 add(place / folders[browser.name], known=browser)
+    for place in places:
+        add(place / folders["Tor Browser"])
+        add(place / "Brave-Browser/Application/brave.exe")
     for target in shortcut_targets():
         if any(item.exe == target.name.casefold() for item in KNOWN):
             add(target)
+    for name, path in saved_paths().items():
+        browsers[name] = (Browser(name, path.name), path)
     return list(browsers.values())
 
 
@@ -155,3 +168,63 @@ def shortcut_targets():
             if target:
                 found.append(Path(target))
     return found
+
+
+def local_roots():
+    import ctypes
+    for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
+        root = f"{letter}:\\"
+        if ctypes.windll.kernel32.GetDriveTypeW(root) in (2, 3):
+            yield Path(root)
+
+
+def scan(roots, stop):
+    """Candidates only. Never register or launch an executable found by filename alone."""
+    names = {b.exe: b.name for b in KNOWN}
+    hits = []
+    pending = list(roots)
+    while pending and not stop.is_set():
+        folder = pending.pop()
+        try:
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    if stop.is_set():
+                        return hits
+                    key = entry.name.casefold()
+                    if entry.is_dir(follow_symlinks=False):
+                        if key not in ("$recycle.bin", "system volume information") and not (
+                                entry.stat(follow_symlinks=False).st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+                            pending.append(entry.path)
+                        continue
+                    if key not in names or not entry.is_file(follow_symlinks=False):
+                        continue
+                    path = Path(entry.path)
+                    name = names[key]
+                    if key == "msedge.exe" and "edgecore" in str(folder).lower():
+                        continue
+                    if key == "firefox.exe" and ("tor browser" in str(path).casefold()
+                                                  or (path.parent / "TorBrowser").is_dir()):
+                        name = "Tor Browser"
+                    if key == "browser.exe" and "yandex" not in str(path).casefold():
+                        name = path.parent.name + " (browser.exe)"
+                    hits.append((name, str(path)))
+        except OSError:
+            continue
+    return hits
+
+
+def saved_paths():
+    import privacy_guard
+    paths = privacy_guard.settings().get("browser_paths", {})
+    return {name: Path(path) for name, path in paths.items()
+            if isinstance(path, str) and Path(path).is_absolute() and Path(path).suffix.lower() == ".exe"
+            and Path(path).is_file()} if isinstance(paths, dict) else {}
+
+
+def remember(name, path):
+    import privacy_guard
+    paths = {key: str(value) for key, value in saved_paths().items()}
+    paths[name] = str(path)
+    privacy_guard.update(browser_paths=paths)
+    with _LOCK:
+        _FOUND["items"] = None

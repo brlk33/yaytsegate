@@ -88,6 +88,16 @@ class SetupFlowTests(unittest.TestCase):
         return self.window.checks[-1]
 
     # 0. «Настроить» does only what is ticked
+    def test_browser_policies_are_an_independent_choice(self):
+        self.mocks["guard_status"].return_value = {"Brave": False}
+        self.window.run_setup(chosen={"leaks"})
+        self.mocks["guard"].assert_not_called()
+        self.mocks["leaks"].assert_called_once()
+        self.window.run_setup(chosen={"browser_guard"})
+        self.mocks["guard"].assert_called_once_with(True)
+        self.mocks["leaks"].assert_called_once()
+        self.mocks["dns"].assert_called_once()
+
     def test_unticked_items_are_not_done_and_not_reported(self):
         self.mocks["helper"].return_value = "missing"
         self.mocks["facts"].return_value = {"settings": False, "tun": False, "running": True, "task": "ok", "others": 0}

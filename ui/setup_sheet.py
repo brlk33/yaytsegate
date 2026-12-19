@@ -39,19 +39,16 @@ def items(v2rayn):
                 "v2rayN restarts, so the internet goes away for a few seconds.")),
         ]
     found.append(("browsers", tr("Подобрать браузеры", "Choose browsers"),
-                  tr("Один для почты и соцсетей, второй для приватного. Вы выберете, Яйцегейт скачает и настроит.",
-                     "One for mail and social networks, another for private things. You choose, Yaytsegate downloads and "
-                     "sets them up.")))
-    found.append(("leaks", tr("Закрыть утечки", "Close the leaks"),
-                  tr("Браузер не выдаст ваш адрес через видеозвонок, провайдер не увидит названия сайтов, а Windows "
-                     "перестанет отправлять в Microsoft то, что вы печатаете и говорите.",
-                     "The browser won't give your address away through a video call, your provider won't see site "
-                     "names, and Windows stops sending Microsoft what you type and say.")))
+                  tr("Покажем найденные копии, предложим набор и попросим подтвердить установку и настройку.",
+                     "Review discovered copies, suggestions and setup before installing anything.")))
+    found.append(("leaks", tr("Закрыть утечки Windows и настроить DNS", "Protect Windows and set up DNS"),
+                  tr("Ограничить сбор данных Windows и настроить DNS, если найден v2rayN.",
+                     "Reduce Windows data collection and configure DNS if v2rayN was found.")))
     found.append(("clock", tr("Переводить часы под страну VPN", "Move the clock to the VPN country"),
                   tr("По часам сайт замечает VPN. Пока открыты сайты из списка, часы компьютера покажут время сервера. "
-                     "Ваше время останется на панели задач.",
+                     "Ваше время можно видеть на отдельном значке в трее.",
                      "A site notices a VPN by the clock. While sites from your list are open the computer shows the "
-                     "server's time. Your own time stays on the taskbar.")))
+                     "server's time. A separate tray icon can show your own time.")))
     found.append(("check", tr("Проверить, что всё работает", "Check that everything works"),
                   tr("Узнать, отвечает ли сервер и какой адрес видят сайты.",
                      "Find out whether the server answers and which address sites see.")))

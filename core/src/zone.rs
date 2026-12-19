@@ -198,12 +198,12 @@ fn told(english: bool, iana: &str, country: &str, names: &str, data: &std::path:
         let what = if names.is_empty() { "the sites on your list".to_string() } else { names.to_string() };
         let moved = times.map(|(own, now)| format!("It was {own}, now it's {now}. ")).unwrap_or_default();
         (format!("The computer's clock moved: {place}"),
-         format!("{moved}{what} see the VPN country's time this way. Your own time stays on the taskbar."))
+         format!("{moved}{what} see the VPN country's time this way."))
     } else {
         let what = if names.is_empty() { "сайты из списка".to_string() } else { names.to_string() };
         let moved = times.map(|(own, now)| format!("Было {own}, стало {now}. ")).unwrap_or_default();
         (format!("Часы компьютера перевелись: {place}"),
-         format!("{moved}Так {what} видят время страны VPN. На панели задач осталось ваше время."))
+         format!("{moved}Так {what} видят время страны VPN."))
     }
 }
 

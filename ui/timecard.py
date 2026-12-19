@@ -96,7 +96,7 @@ class Picture(QWidget):
         font.setPixelSize(px(12))
         p.setFont(font)
         p.setPen(QColor(C["text2"]))
-        words = tr("На панели задач останется ваше время", "Your own time stays on the taskbar")
+        words = tr("Ваше исходное время", "Your original time")
         room = bar.adjusted(px(16), 0, -px(74), 0)
         p.drawText(room, int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft),
                    p.fontMetrics().elidedText(words, Qt.TextElideMode.ElideRight, int(room.width())))
@@ -161,7 +161,7 @@ def ask(parent, iana, country="", why=""):
             "Новое время увидят сайты и все программы: календарь, будильник, почта. Вернуть своё можно в настройках.",
             "Sites and every program will see the new time: the calendar, alarms, mail. You can bring yours back in "
             "Settings."),
-        extra=Picture(there=iana, country=country),
+        extra=Picture(own=privacy_guard.settings().get("zone_backup", ""), there=iana, country=country),
         actions=(("no", tr("Не переводить", "Leave it")), ("yes", tr("Перевести", "Move it"))), default="yes") == "yes"
 
 
@@ -169,15 +169,20 @@ def tell(parent, own="", there="", country="", moved=False):
     """Once in the program's life: the clock moves now and then, here is how. True for «Вернуть моё время»."""
     from widgets import show_dialog
     details = tr(
-        "Сайты и программы видят время страны VPN. Ваше время осталось на панели задач. Через 15 минут после "
+        "Сайты и программы видят время страны VPN. Через 15 минут после "
         "последнего сайта из списка часы вернутся сами.",
-        "Sites and programs see the VPN country's time. Your own time stays on the taskbar. 15 minutes after the last "
+        "Sites and programs see the VPN country's time. 15 minutes after the last "
         "site on the list the clock goes back by itself.") if moved else tr(
         "Когда вы откроете сайт из списка, Яйцегейт переведёт часы и сообщит об этом. Через 15 минут после последнего "
-        "сайта вернёт назад. Ваше время останется на панели задач.",
+        "сайта вернёт назад.",
         "When you open a site from your list, Yaytsegate moves the clock and tells you. 15 minutes after the last site "
-        "it puts the clock back. Your own time stays on the taskbar.")
-    details += " " + tr("Отключить это можно в настройках.", "You can turn this off in Settings.")
+        "it puts the clock back.")
+    if moved and privacy_guard.settings().get("zone_pinned"):
+        details = tr("Часовой пояс закреплён вручную. Его можно вернуть в настройках.",
+                     "The time zone is pinned until you restore it in Settings.")
+    if privacy_guard.settings()["own_clock"]:
+        details += " " + tr("Исходное время показывает отдельный значок в трее.",
+                            "A separate tray icon shows your original time.")
     return show_dialog(
         parent, tr("Часы компьютера", "The computer's clock"),
         tr("Часы компьютера переведены", "The computer's clock is moved") if moved else

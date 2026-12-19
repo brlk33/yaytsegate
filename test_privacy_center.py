@@ -56,6 +56,30 @@ class PageTests(unittest.TestCase):
             app_cleanup.Item("Editor", data / "Cookies", "login", 10, (), 0, now, now, True, app_cleanup.PRESUMED)],
             size=2058)
 
+    def test_opening_windows_and_clicking_check_share_one_job(self):
+        import privacy_center
+        window = QWidget()
+        page = privacy_center.PrivacyCenter(window)
+        self.addCleanup(page.close)
+        callbacks = []
+        with mock.patch.object(privacy_center, "run_task", side_effect=lambda _, work, done: callbacks.append(done)), \
+                mock.patch.object(privacy_center, "alert") as popup, mock.patch.object(page, "isVisible", return_value=True):
+            page.first_look()
+            self.assertTrue(page.working)
+            self.assertFalse(page.audit_button.isEnabled())
+            page.run_audit()
+            page.audit_button.click()
+            popup.assert_not_called()
+            self.assertEqual(len(callbacks), 1)
+            callbacks.pop()(None, app_cleanup.Cancelled())
+            self.assertFalse(page.working)
+            self.assertTrue(page.audit_button.isEnabled())
+            page.audit_button.click()
+            self.assertEqual(len(callbacks), 1)
+            callbacks.pop()(None, OSError("failure"))
+            self.assertTrue(page.audit_button.isEnabled())
+            popup.assert_called_once()
+
     def test_page_renders_with_findings_tree_and_changes(self):
         import privacy_center
         window = QWidget()

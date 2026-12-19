@@ -68,6 +68,10 @@ struct Point {
 
 #[link(name = "user32")]
 extern "system" {
+    fn SetTimer(window: isize, id: usize, interval: u32, callback: usize) -> usize;
+    fn CreateIcon(instance: isize, width: i32, height: i32, planes: u8, bits: u8,
+                  mask: *const u8, image: *const u8) -> isize;
+    fn DestroyIcon(icon: isize) -> i32;
     fn RegisterClassExW(class: *const WindowClass) -> u16;
     fn CreateWindowExW(ex: u32, class: *const u16, name: *const u16, style: u32, x: i32, y: i32, w: i32, h: i32,
                        parent: isize, menu: isize, instance: isize, param: isize) -> isize;
@@ -150,10 +154,58 @@ fn add(window: isize) {
     unsafe { Shell_NotifyIconW(0, &mut data) }; // NIM_ADD
 }
 
+fn refresh_clock(window: isize, recreated: bool) {
+    use crate::taskclock::{own_zone, pixels, rules, time_in, words};
+    use std::cell::RefCell;
+    thread_local! {
+        static ZONE: RefCell<Option<(String, windows::Win32::System::Time::DYNAMIC_TIME_ZONE_INFORMATION)>> =
+            const { RefCell::new(None) };
+        static LAST: RefCell<Option<(String, i32)>> = const { RefCell::new(None) };
+    }
+    let Some(shared) = SHARED.get() else { return };
+    let Ok(settings) = crate::state::read_json(&shared.data.join("privacy.json")) else { return };
+    let mut data = base(window);
+    data.id = 2;
+    LAST.with(|last| {
+        let mut last = last.borrow_mut();
+        if recreated { *last = None; }
+        let time = own_zone(&settings).and_then(|name| ZONE.with(|saved| {
+            let mut saved = saved.borrow_mut();
+            if saved.as_ref().is_none_or(|(old, _)| *old != name) {
+                *saved = rules(&name).map(|zone| (name, zone));
+            }
+            saved.as_ref().and_then(|(_, zone)| time_in(zone))
+        }));
+        let Some(time) = time else {
+            if last.take().is_some() { unsafe { Shell_NotifyIconW(2, &mut data) }; }
+            return;
+        };
+        let (clock, date) = words(&time);
+        let tip = format!("{} · {clock} · {date}", tr("Моё время", "My time"));
+        let size = unsafe { GetSystemMetrics(49) }.clamp(16, 128);
+        if last.as_ref().is_some_and(|(before, side)| *before == tip && *side == size) { return; }
+        let image = pixels(time.wHour, time.wMinute, size as usize);
+        let mask = vec![0u8; ((size + 15) / 16 * 2 * size) as usize];
+        unsafe {
+            data.icon = CreateIcon(0, size, size, 1, 32, mask.as_ptr(), image.as_ptr().cast());
+            if data.icon == 0 { return; }
+            data.flags = 2 | 4;
+            copy(&mut data.tip, &tip);
+            let updated = last.is_some() && Shell_NotifyIconW(1, &mut data) != 0;
+            if updated || Shell_NotifyIconW(0, &mut data) != 0 {
+                *last = Some((tip, size));
+            }
+            DestroyIcon(data.icon);
+        }
+    });
+}
+
 pub fn remove() {
     if let Some(shared) = SHARED.get() {
         let mut data = base(shared.window.load(Ordering::Relaxed));
         unsafe { Shell_NotifyIconW(2, &mut data) }; // NIM_DELETE
+        data.id = 2;
+        unsafe { Shell_NotifyIconW(2, &mut data) };
     }
 }
 
@@ -286,9 +338,11 @@ extern "system" fn procedure(window: isize, message: u32, w: usize, l: isize) ->
     let recreated = *RECREATED.get_or_init(|| unsafe { RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()) });
     if message == recreated {
         add(window);
+        refresh_clock(window, true);
         return 0;
     }
     match message {
+        0x113 if w == 2 => { refresh_clock(window, false); 0 } // WM_TIMER
         WM_TRAY => {
             match (l & 0xFFFF) as u32 {
                 0x202 => old(&[], false),                    // left click: the window
@@ -346,6 +400,8 @@ pub fn start(data: PathBuf) -> Arc<Shared> {
             shared.window.store(window, Ordering::Relaxed);
         }
         add(window);
+        refresh_clock(window, true);
+        SetTimer(window, 2, 5000, 0);
         let mut message = [0u8; 64];
         while GetMessageW(&mut message, 0, 0, 0) > 0 {
             TranslateMessage(&message);

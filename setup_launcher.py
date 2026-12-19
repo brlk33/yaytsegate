@@ -269,7 +269,7 @@ def center(window):
 
 def run_installer(default, work, update=False):
     """Ask for the folder, then run work(folder) with a calm progress line. Returns the folder or None.
-    With `update` the app is already installed: the window says so and installs into the same folder."""
+    With `update` the app is already installed: keep its folder by default."""
     import threading
     import tkinter as tk
     from tkinter import filedialog
@@ -289,15 +289,13 @@ def run_installer(default, work, update=False):
     field = tk.Entry(card, textvariable=value, bg=INK["card"], fg=INK["text"], insertbackground=INK["text"],
                      relief="flat", bd=0, highlightthickness=0, font=font(14), selectbackground=INK["blue"],
                      selectforeground=INK["white"])
-    card.create_window(px(20), px(54), anchor="w", window=field, width=px(WIDTH - (40 if update else 150)), height=px(26))
+    card.create_window(px(20), px(54), anchor="w", window=field, width=px(WIDTH - 150), height=px(26))
     card.pack(pady=(px(30), 0))
-    change = None
-    if update:
-        field.configure(state="readonly", readonlybackground=INK["card"])
-    else:
-        change = Button(card, tr("Изменить", "Change"), lambda: browse(), width=98, under="card", height=34)
-        card.create_window(px(WIDTH - 18), px(42), anchor="e", window=change.canvas)
-    hint = "" if update else tr(f"Внутри появится папка «{product.NAME}».", f"A “{product.NAME}” folder appears inside it.")
+    change = Button(card, tr("Изменить", "Change"), lambda: browse(), width=98, under="card", height=34)
+    card.create_window(px(WIDTH - 18), px(42), anchor="e", window=change.canvas)
+    hint = (tr("Для записи в Program Files Windows может запросить разрешение. Можно выбрать другую папку.",
+               "Windows may ask permission to write to Program Files. You can choose another folder.")
+            if update else tr(f"Внутри появится папка «{product.NAME}».", f"A “{product.NAME}” folder appears inside it."))
     message = tk.Label(panel, text=hint, bg=INK["bg"], fg=INK["text2"], font=font(13), wraplength=px(WIDTH - 20),
                        justify="center")
     message.pack(pady=(px(14), 0))
@@ -329,15 +327,15 @@ def run_installer(default, work, update=False):
         message.configure(text=str(outcome["error"]), fg=INK["red"])
         install_button.set(action, True)
         cancel.set(enabled=True)
-        if change is not None:
-            change.set(enabled=True)
-        field.configure(state="readonly" if update else "normal")
+        change.set(enabled=True)
+        field.configure(state="normal")
 
     def accept(_event=None):
         if busy["on"]:
             return
         try:
-            folder = Path(value.get()) if update else installation_folder(value.get())
+            folder = default if update and Path(value.get()) == default else installation_folder(value.get())
+            value.set(str(folder))
         except (OSError, ValueError, RuntimeError) as error:
             message.configure(text=str(error), fg=INK["red"])
             return
@@ -348,8 +346,7 @@ def run_installer(default, work, update=False):
                                             "Installing. It takes less than a minute."), fg=INK["text2"])
         install_button.set(tr("Подождите…", "Please wait…"), False)
         cancel.set(enabled=False)
-        if change is not None:
-            change.set(enabled=False)
+        change.set(enabled=False)
         field.configure(state="disabled", disabledbackground=INK["card"], disabledforeground=INK["text2"])
         bar.start()
 
@@ -357,6 +354,10 @@ def run_installer(default, work, update=False):
             try:
                 work(folder)
                 outcome["folder"] = folder
+            except PermissionError as error:
+                denied = error.filename or folder
+                outcome["error"] = tr(f"Нет доступа к «{denied}». Выберите другую папку кнопкой «Изменить».",
+                                      f"Access denied to “{denied}”. Select another folder with Change.")
             except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
                 outcome["error"] = error
             window.after(0, finished)
@@ -383,18 +384,20 @@ def staging_folder(install_root):
         shutil.rmtree(staging)
 
 
-def install(zip_path, install_root):
-    install_root.mkdir(parents=True, exist_ok=True)
+def version_folder(zip_path, install_root):
     with zip_path.open("rb") as source:
         version = hashlib.file_digest(source, "sha256").hexdigest()[:16]
-    target = install_root / ("app-" + version)
+    return install_root / ("app-" + version)
+
+
+def install(zip_path, install_root):
+    install_root.mkdir(parents=True, exist_ok=True)
+    target = version_folder(zip_path, install_root)
     if (target / product.EXECUTABLE).is_file() and (target / "_internal").is_dir():
         return target
     with staging_folder(install_root) as root:
         payload = root / "payload"
         payload.mkdir()
-        prior = sorted((path for path in install_root.glob("app-*") if path.is_dir() and path != target),
-                       key=lambda path: path.stat().st_mtime_ns, reverse=True)
         with ZipFile(zip_path) as archive:
             entries = archive.infolist()
             for item in entries:
@@ -407,16 +410,8 @@ def install(zip_path, install_root):
                 relative = PurePosixPath(item.filename)
                 destination = payload.joinpath(*relative.parts)
                 destination.parent.mkdir(parents=True, exist_ok=True)
-                candidate = prior[0].joinpath(*relative.parts) if prior else None
-                reuse = False
-                if candidate and candidate.is_file() and candidate.stat().st_size == item.file_size:
-                    with candidate.open("rb") as old, archive.open(item) as expected:
-                        reuse = hashlib.file_digest(old, "sha256").digest() == hashlib.file_digest(expected, "sha256").digest()
-                if reuse:
-                    shutil.copyfile(candidate, destination)
-                else:
-                    with archive.open(item) as source, destination.open("wb") as output:
-                        shutil.copyfileobj(source, output)
+                with archive.open(item) as source, destination.open("xb") as output:
+                    shutil.copyfileobj(source, output)
         if not (payload / product.EXECUTABLE).is_file() or not (payload / "_internal").is_dir():
             raise ValueError("Install archive is incomplete.")
         try:
@@ -492,8 +487,69 @@ def show_error(error):
     window.mainloop()
 
 
+def protected_folder(root):
+    """Only the app's own fixed Program Files locations qualify for elevated unpacking."""
+    import ctypes
+    if not re.fullmatch(r"[a-zA-Z]:", root.drive) or not root.is_absolute():
+        return False
+    if root not in (Path(root.anchor) / base / name for base in ("Program Files", "Program Files (x86)")
+                    for name in (product.NAME, product.APP_ID)):
+        return False
+    return (ctypes.windll.kernel32.GetDriveTypeW(root.anchor) == 3 and root.is_dir()
+            and root.resolve() == root and not root.is_junction() and not root.parent.is_junction())
+
+
+def request_unpack(root):
+    """Only extract files with administrator rights. The caller updates settings and starts the app."""
+    import ctypes as ct
+    from ctypes import wintypes as wt
+
+    class ExecuteInfo(ct.Structure):
+        _fields_ = [("size", wt.DWORD), ("mask", wt.ULONG), ("window", wt.HWND),
+                    ("verb", wt.LPCWSTR), ("file", wt.LPCWSTR), ("params", wt.LPCWSTR),
+                    ("directory", wt.LPCWSTR), ("show", ct.c_int), ("instance", wt.HINSTANCE),
+                    ("id_list", ct.c_void_p), ("class_name", wt.LPCWSTR), ("key", wt.HKEY),
+                    ("hot_key", wt.DWORD), ("icon", wt.HANDLE), ("process", wt.HANDLE)]
+
+    shell = ct.WinDLL("shell32", use_last_error=True)
+    kernel = ct.WinDLL("kernel32", use_last_error=True)
+    info = ExecuteInfo(size=ct.sizeof(ExecuteInfo), mask=0x40 | 0x100, verb="runas", file=sys.executable,
+                       params=subprocess.list2cmdline(["--unpack-update", str(root)]), show=1)
+    if not shell.ShellExecuteExW(ct.byref(info)):
+        code = ct.get_last_error()
+        if code == 1223:
+            raise OSError(tr("Разрешение отменено. Выберите другую папку или повторите обновление.",
+                             "Permission cancelled. Choose another folder or retry the update."))
+        raise ct.WinError(code)
+    process = wt.HANDLE(info.process)
+    try:
+        result = wt.DWORD()
+        if kernel.WaitForSingleObject(process, wt.DWORD(0xFFFFFFFF)) != 0 or not kernel.GetExitCodeProcess(
+                process, ct.byref(result)):
+            raise ct.WinError(ct.get_last_error())
+        if result.value:
+            raise OSError(tr(f"Не удалось записать файлы в {root}. Выберите другую папку.",
+                             f"Could not write files to {root}. Choose a different folder."))
+    finally:
+        kernel.CloseHandle(process)
+
+
+def install_interactive(payload, root, previous):
+    try:
+        return install(payload, root)
+    except PermissionError:
+        if not (previous and previous.parent.parent == root and getattr(sys, "frozen", False)
+                and protected_folder(root)):
+            raise
+    request_unpack(root)
+    target = version_folder(payload, root)
+    if not (target / product.EXECUTABLE).is_file() or not (target / "_internal").is_dir():
+        raise PermissionError(13, "Access denied", str(target))
+    return target
+
+
 def finish(payload, root, previous):
-    folder = install(payload, root)
+    folder = install_interactive(payload, root, previous)
     exe = folder / product.EXECUTABLE
     close_previous_window(previous or exe)
     changed = previous is not None and previous != exe
@@ -516,6 +572,17 @@ def finish(payload, root, previous):
 
 def main():
     payload = Path(__file__).with_name("payload.zip")
+    if len(sys.argv) == 3 and sys.argv[1] == "--unpack-update":
+        import ctypes
+        root = Path(sys.argv[2])
+        try:
+            if not (getattr(sys, "frozen", False) and ctypes.windll.shell32.IsUserAnAdmin()
+                    and protected_folder(root)):
+                return 1
+            install(payload, root)
+            return 0
+        except (OSError, ValueError, KeyError):
+            return 1
     test = len(sys.argv) == 3 and sys.argv[1] == "--verify"
     restart = len(sys.argv) == 3 and sys.argv[1] == "--restart-update"
     if len(sys.argv) != 1 and not (test or restart):

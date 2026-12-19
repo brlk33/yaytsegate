@@ -243,9 +243,23 @@ class PrivacyCenter(QWidget):
                                                                  "Wait a little."))
         return self.working
 
+    def sync_audit_button(self):
+        button = getattr(self, "audit_button", None)
+        if button is None or not shiboken6.isValid(button):
+            return
+        button.setEnabled(not self.working)
+        if self.working:
+            button.setText(self.job_text)
+        else:
+            button.setText(tr("Проверить снова", "Check again") if self.findings else tr("Проверить", "Check"))
+
     def start(self, work, finished, text, cancellable=True):
         """Run a long job with the shared progress bar and Cancel button."""
+        if self.working:
+            return
         self.working = True
+        self.job_text = text
+        self.sync_audit_button()
         self.progress_at = 0
         self.cancel.clear()
         self.progress.setRange(0, 0)
@@ -255,6 +269,7 @@ class PrivacyCenter(QWidget):
 
         def done(result, error):
             self.working = False
+            self.sync_audit_button()
             self.progress.hide()
             self.cancel_button.hide()
             self.status_line.setText("")
@@ -262,7 +277,13 @@ class PrivacyCenter(QWidget):
                 self.status_line.setText(tr("Отменено.", "Cancelled."))
                 return
             finished(result, error)
-        run_task(self, work, done)
+        try:
+            run_task(self, work, done)
+        except RuntimeError as error:
+            if self.working:
+                done(None, error)
+            else:
+                raise
 
     def report_progress(self, step, total, text=""):
         now = time.monotonic()
@@ -270,6 +291,8 @@ class PrivacyCenter(QWidget):
             return
         self.progress_at = now
         def show():
+            if not self.working or self.cancel.is_set():
+                return
             if total:
                 self.progress.setRange(0, int(total))
                 self.progress.setValue(min(int(step), int(total)))
@@ -318,6 +341,8 @@ class PrivacyCenter(QWidget):
         button = QPushButton(tr("Проверить снова", "Check again") if self.findings else tr("Проверить", "Check"),
                              objectName="" if quick else "primary")
         button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.audit_button = button
+        self.sync_audit_button()
         button.clicked.connect(lambda: self.run_audit())
         actions.addWidget(button)
         actions.addWidget(more_button(self.summary_menu, tr("Другие действия", "More actions")))
@@ -694,7 +719,7 @@ class PrivacyCenter(QWidget):
         run_task(self, finding.fix, done)
 
     def run_audit(self, deep=False):
-        if self.busy():
+        if self.working:
             return
         cancel = self.cancel
 
@@ -724,10 +749,10 @@ class PrivacyCenter(QWidget):
                 self.groups = groups
                 self.fill_tree()
             self.show_findings()
-        self.start(work, finished, tr("Проверяю…", "Checking…"))
+        self.start(work, finished, tr("Проверяю Windows…", "Checking Windows…"))
 
     def first_look(self):
-        if shiboken6.isValid(self) and self.isVisible() and not self.working and not self.findings:
+        if shiboken6.isValid(self) and self.isVisible() and self.stack.currentIndex() == 0 and not self.working and not self.findings:
             self.run_audit()
 
     def background_round(self):
@@ -747,7 +772,8 @@ class PrivacyCenter(QWidget):
             import core_tasks
             for title, text in notes:
                 core_tasks.tray_notice(title, text)
-        run_task(self, lambda: privacy_audit.watch_tick(lambda title, text: notes.append((title, text))), done)
+        self.start(lambda: privacy_audit.watch_tick(lambda title, text: notes.append((title, text))), done,
+                   tr("Проверяю Windows…", "Checking Windows…"), cancellable=False)
 
     def export_audit(self):
         if not self.findings:

@@ -1,0 +1,8 @@
+Browser trademarks belong to their respective owners. Icons identify products in the browser chooser.
+
+Brave, Chrome, Edge, Firefox, Tor and Vivaldi (64px)
+https://github.com/alrra/browser-logos/tree/main/src
+LibreWolf
+https://librewolf.net/icon.svg
+Mullvad Browser
+https://dl.flathub.org/media/net/mullvad/MullvadBrowser/fd210f5eecd4d31fec93e752bfdd9e83/icons/128x128/net.mullvad.MullvadBrowser.png

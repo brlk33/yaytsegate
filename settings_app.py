@@ -1313,21 +1313,37 @@ class Window(Frameless, QWidget):
             run_task(self, facts, lambda ready, error: sheet.show_ready(ready)
                      if not error and shiboken6.isValid(sheet) else None)
         entries = setup_sheet.items(exe is not None)
-        chosen = setup_sheet.ask(self, entries, appearance().get("setup_declined") or (), look)
+        if exe:
+            import gate
+            location = tr("Уже установлен. ", "Already installed. ") + str(exe) + "\n" + tr(
+                "Существующие профили · ", "Existing profiles · ") + str(gate.configs(Path(exe).parent) / "guiNDB.db")
+            entries = [(key, title, location + "\n" + text if key == "vpnstart" else text)
+                       for key, title, text in entries]
+        entries.insert(-2, ("browser_guard", tr("Защитить все браузеры", "Protect all browsers"),
+                            tr("Общие правила WebRTC и геолокации затронут все поддерживаемые браузеры, "
+                               "включая те, которые вы пропустите. Снятие галочки сохранит текущие настройки.",
+                               "WebRTC and location policies affect every supported browser, including skipped "
+                               "ones. Untick to leave current settings unchanged.")))
+        declined = set(appearance().get("setup_declined") or ())
+        if not privacy_guard.settings()["browser_guard"]:
+            declined.add("browser_guard")
+        chosen = setup_sheet.ask(self, entries, declined, look)
         if chosen is None:
             self.show_home()
             return
+        picked = None
+        if "browsers" in chosen:
+            picked = browser_ui.pick_dialog(self, ("daily", "private", "stealth"), browser_roles.installed())
+            if picked is None:
+                self.show_home()
+                return
+            if not picked:
+                chosen = chosen - {"browsers"}
         save_appearance(setup_declined=sorted({key for key, *_words in entries} - chosen))
         privacy_guard.update(zone_follow="on" if "clock" in chosen else "off")
         save_appearance(setup_told=True)
         self.follow_row_sync()
         self.select_page(HOME_PAGE)
-        picked = None
-        if "browsers" in chosen:
-            picked = None if browsers_ready() else browser_ui.pick_dialog(self, ("daily", "private"),
-                                                                          browser_roles.installed())
-            if picked is None:
-                chosen = chosen - {"browsers"}
         self.run_setup(chosen=chosen, browsers=picked)
 
     def run_setup(self, check_only=False, chosen=None, browsers=None):
@@ -1376,8 +1392,8 @@ class Window(Frameless, QWidget):
             names.append(("vpnstart", tr("Настраиваем запуск v2rayN с Windows", "Setting up v2rayN with Windows")
                           if not check_only else tr("Проверяем запуск v2rayN с Windows",
                                                     "Checking v2rayN with Windows")))
-        if not check_only and "leaks" in chosen:
-            names.append(("leaks", tr("Закрываем утечки", "Closing the leaks")))
+        if not check_only and chosen & {"leaks", "browser_guard"}:
+            names.append(("leaks", tr("Применяем настройки защиты", "Applying protection settings")))
         if want("check"):
             names.append(("servers", tr("Проверяем серверы", "Checking the servers")))
             if v2rayn:
@@ -1427,16 +1443,17 @@ class Window(Frameless, QWidget):
 
         def step_browsers():
             import browser_ui
-            browser_ui.place_all(browsers)
+            return browser_ui.place_all(browsers)
 
         def browsers_done(_result, error):
+            import browser_ui
+            browser_ui.report(self, _result, error)
             if error:
                 diagnostics.log_error("setup browsers", error)
                 mark("browsers", "warn", tr("Не все браузеры установились. Попробуйте ещё раз в разделе «Браузеры»",
                                             "Some browsers didn't install. Try again in “Browsers”"))
             else:
-                mark("browsers", "done", tr("Браузеры: ", "Browsers: ") +
-                     ", ".join(name for name in browsers.values() if name))
+                mark("browsers", "done", tr("Выбор браузеров применён", "Browser choices applied"))
             self.refresh_browsers()
             find_client()
 
@@ -1573,13 +1590,14 @@ class Window(Frameless, QWidget):
             import privacy_audit
             import v2rayn_dns
             report = {"guard": None, "dns": "ok"}
-            privacy_audit.close_leaks()
-            if firewall.helper_state() == "ok":
+            if "leaks" in chosen:
+                privacy_audit.close_leaks()
+            if "browser_guard" in chosen and firewall.helper_state() == "ok":
                 guards = privacy_guard.guard_status()
                 if not guards or not all(guards.values()):
                     privacy_guard.set_guard(True)
                 report["guard"] = True
-            if v2rayn:
+            if v2rayn and "leaks" in chosen:
                 report["dns"] = v2rayn_dns.settle(client.info.exe)
             return report
 
@@ -1590,12 +1608,14 @@ class Window(Frameless, QWidget):
                                          "Some leaks stayed open. Open “Leak check”"))
             else:
                 diagnostics.log("setup", f"leaks closed: dns={report['dns']} guard={report['guard']}")
-                mark("leaks", "done" if report["guard"] else "warn",
-                     tr("Утечки закрыты. Новый DNS заработает после перезагрузки компьютера",
-                        "Leaks closed. The new DNS works after you restart the computer") if report["dns"] == "waiting"
-                     else tr("Утечки закрыты", "Leaks closed") if report["guard"] else
-                     tr("Утечки Windows закрыты. Браузеры ждут разрешения менять брандмауэр",
-                        "Windows leaks closed. The browsers wait for the firewall permission"))
+                waiting = "browser_guard" in chosen and not report["guard"]
+                text = tr("Настройки защиты применены", "Protection settings applied")
+                if waiting:
+                    text = tr("Браузеры ждут разрешения менять брандмауэр",
+                              "Browsers need firewall permission")
+                if report["dns"] == "waiting":
+                    text += tr(". Новый DNS заработает после перезагрузки", ". Restart to use the new DNS")
+                mark("leaks", "warn" if waiting else "done", text)
             check_servers()
 
         def check_now():
@@ -2880,9 +2900,11 @@ class Window(Frameless, QWidget):
         self.own_clock = Switch()
         self.own_clock.setChecked(privacy_guard.settings()["own_clock"])
         self.own_clock.clicked.connect(lambda on: privacy_guard.update(own_clock=on))
-        box.addWidget(set_row(tr("Моё время на панели задач", "My time on the taskbar"),
-                              tr("Когда часы переведены, на панели задач вместо них видно ваше настоящее время.",
-                                 "While the clock is moved, the taskbar shows your real time instead."),
+        box.addWidget(set_row(tr("Моё время в трее", "My time in the tray"),
+                              tr("Отдельный значок рядом с часами Windows. Часы сверху, минуты снизу. "
+                                 "Если значок скрыт, перетащите его из меню со стрелкой на панель задач.",
+                                 "A separate icon with hours above minutes. If hidden, drag it from the "
+                                 "overflow menu to the taskbar."),
                               self.own_clock))
         self.size_steps = soft.Steps(len(SIZES), SIZES.index(nearest_size()), tr("Размер интерфейса", "Interface size"))
         self.size_steps.chosen.connect(lambda index: self.resize_interface(SIZES[index]))
@@ -4309,10 +4331,8 @@ class Window(Frameless, QWidget):
         isolated = None
         app_zone = None
         if kind == "app":
-            app_zone = switch_line(tr("Время страны VPN. Пока программа открыта, часы Windows показывают его, а ваше "
-                                      "останется на панели задач",
-                                      "The VPN country's time. While the program is open the Windows clock shows it, "
-                                      "and your own time stays on the taskbar"),
+            app_zone = switch_line(tr("Пока программа открыта, Windows использует часовой пояс VPN",
+                                      "Use the VPN time zone in Windows while this app is open"),
                                    existing and existing.zone)
         if kind == "site":
             isolated = switch_line(tr("Отдельный профиль браузера. Трекеры не свяжут этот сайт с остальными. Войти "
@@ -4331,12 +4351,10 @@ class Window(Frameless, QWidget):
             known = leak_check.known_exit(server) if server else None
             hours = leak_check.zone_mismatch(known.get("offset")) if known else 0
             if hours:
-                warning = wrapped(tr(f"Сервер в стране «{known.get('country')}», а часы компьютера отличаются от неё "
-                                     f"на {hours} ч. По разнице сайт поймёт, что вы через VPN. Открывайте его из "
-                                     f"Яйцегейта: браузер покажет время страны VPN.",
-                                     f"The server's country is {known.get('country')}, and this computer's clock "
-                                     f"differs by {hours} h. The difference tells the site you use a VPN. Open it "
-                                     f"from Yaytsegate: the browser shows the VPN country's time."), "desc")
+                warning = wrapped(tr(f"Часовой пояс Windows отличается от последней проверки сервера "
+                                     f"({known.get('country')}) на {hours} ч.",
+                                     f"The Windows time zone differs from the last server check "
+                                     f"({known.get('country')}) by {hours} h."), "desc")
                 warning.setStyleSheet(f"color: {C['orange']};")
                 current[0].addWidget(warning, current[0].rowCount(), 0, 1, 2)
             cookies = self.action_box("cookies", "field")
@@ -5224,47 +5242,31 @@ class Window(Frameless, QWidget):
         return [(state, title, detail, f"tun:{root}" if fix == "strict" and root else fix)
                 for state, title, detail, fix in rows]
 
-    def zone_choice(self, iana, dot, text):
-        """Two plain ways to fix a time zone mismatch, right under it."""
+    def zone_choice(self, iana, dot, text, applied):
         import clock
         line = QHBoxLayout()
         line.setContentsMargins(px(22), 0, 0, 0)
         line.setSpacing(px(6))
-        browser = QPushButton(tr("Подменять только в браузере", "Only inside the browser"), objectName="quiet")
-        system = QPushButton(tr("Поменять часы Windows", "Change the Windows clock"), objectName="quiet")
-        browser.setToolTip(tr("Сайты из списка увидят время страны VPN, если открыть их в Chrome, Edge или Brave. "
-                              "Часы компьютера не изменятся.",
-                              "Sites on the list see the VPN country's time when opened in Chrome, Edge or Brave. "
-                              "The computer's clock doesn't change."))
-        system.setToolTip(tr("Время страны VPN увидят все программы, и вы тоже. Вернуть своё можно здесь же.",
-                             "Every program sees the VPN country's time, and so do you. You can bring yours back "
-                             "here."))
-
-        def done(message):
-            dot.setStyleSheet(f"color: {C['green']}; font-size: 12px;")
-            note = wrapped(message, "desc")
-            note.setStyleSheet(f"color: {C['green']};")
-            text.addWidget(note)
-            browser.hide()
-            system.hide()
-
-        def in_browser():
-            privacy_guard.update(zone_mode="browser")
-            done(tr("Готово. Сайты из списка увидят время страны VPN. Часы компьютера прежние.",
-                    "Done. Sites on the list see the VPN country's time. The computer's clock is the same."))
+        system = QPushButton(tr("Поменять пояс Windows", "Change Windows time zone"), objectName="quiet")
 
         def in_windows():
             from ui import timecard
             if not timecard.ask(self, iana):
                 return
             try:
-                clock.match(iana, pin=True)
+                target = clock.match(iana, pin=True)
+                privacy_guard.update(zone_mode="windows")
             except (OSError, subprocess.SubprocessError) as error:
                 alert(self, tr("Часовой пояс", "Time zone"), str(error))
                 return
-            privacy_guard.update(zone_mode="windows")
-            done(tr("Часы переведены. Ваше время осталось на панели задач.",
-                    "The clock is moved. Your own time stays on the taskbar."))
+            dot.setStyleSheet(f"color: {C['green']}; font-size: 12px;")
+            title = tr("Часовой пояс Windows подтверждён", "Windows time zone verified")
+            text.itemAt(0).widget().setText(title)
+            if text.count() > 1:
+                text.itemAt(1).widget().hide()
+            text.addWidget(wrapped(target, "desc"))
+            system.hide()
+            applied("zone:" + iana, title)
 
         check = QPushButton(tr("Проверить", "Check"), objectName="quiet")
         check.setToolTip(tr("Открыть страницу, где видно, какое время получают сайты",
@@ -5278,7 +5280,6 @@ class Window(Frameless, QWidget):
                 alert(self, tr("Часовой пояс", "Time zone"), str(error))
         check.clicked.connect(open_check)
         system.clicked.connect(in_windows)
-        browser.hide()   # the automated zone browser is gone: it looked like a bot to sites
         line.addWidget(system)
         line.addWidget(check)
         line.addStretch()
@@ -5477,6 +5478,17 @@ class Window(Frameless, QWidget):
 
             QTimer.singleShot(0, advance)
 
+        def zone_applied(fix, title):
+            completed.add(fix)
+            updated = [("ok", title, "", None) if row[3] == fix else row for row in items]
+            import privacy_audit
+            try:
+                privacy_audit.remember_leaks(updated)
+            except OSError as error:
+                diagnostics.log_error("time zone result", error)
+            self.show_leak_results()
+            self.follow_leaks(updated)
+
         pending = []    # (fix, dot, button, caption) still to do
         if problems:
             card = QFrame(objectName="group")
@@ -5516,7 +5528,7 @@ class Window(Frameless, QWidget):
                     pending.append((fix, dot, button, caption))
                 rows.addLayout(line)
                 if kind == "zone":
-                    rows.addLayout(self.zone_choice(fix[5:], dot, text))
+                    rows.addLayout(self.zone_choice(fix[5:], dot, text, zone_applied))
                     pending.append((fix, dot, None, None))
             column.addWidget(card)
         if fine:
@@ -5561,12 +5573,15 @@ class Window(Frameless, QWidget):
         if choice == "zone_back":
             try:
                 clock.restore()
+                privacy_guard.update(zone_follow="off")
+                self.follow_row_sync()
+                self.check_leaks(quiet=True, then=lambda rows, error: self.follow_leaks(rows) if not error else None)
             except (OSError, subprocess.SubprocessError) as error:
                 alert(self, tr("Часовой пояс", "Time zone"), str(error))
             return
         if choice == "fix":
             from ui import timecard
-            zones = [entry for entry in pending if entry[0].startswith("zone:")][:1]
+            zones = [entry for entry in pending if entry[0].startswith("zone:") and entry[0] not in completed][:1]
             if zones and not timecard.ask(self, zones[0][0][5:]):
                 zones = []
             run_fixes([entry[0] for entry in fixable + zones], all_rows=True)
@@ -6052,9 +6067,7 @@ def run_background():
         said = zone_state.pop("say", None)
         if said:   # shown here, on the window thread
             tray.showMessage(tr("Часы компьютера перевелись", "The computer's clock moved"),
-                             tr(f"Сайты из списка видят время страны VPN: {said}. На панели задач осталось ваше время.",
-                                f"The sites on your list see the VPN country's time: {said}. Your own time stays on "
-                                f"the taskbar."),
+                             tr(f"Часовой пояс Windows изменён на {said}.", f"Windows time zone changed to {said}."),
                              QSystemTrayIcon.MessageIcon.Information, 5000)
         if risk_check.take():
             zone_state["used"] = time.monotonic()

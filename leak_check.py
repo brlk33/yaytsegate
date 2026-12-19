@@ -4,7 +4,7 @@ The exit address is asked only through the VPN (ipwho.is sees the VPN's address,
 Results are items (state, title, detail, fix): state is "ok", "warn" or "bad"; fix names an action
 the window can offer ("guard" turns on the browser protection, "strict" opens Protection).
 """
-from datetime import datetime
+import ctypes
 from http.client import HTTPException
 import json
 import socket
@@ -81,7 +81,19 @@ def about_vpn(row):
 
 
 def local_offset():
-    return int(datetime.now().astimezone().utcoffset().total_seconds())
+    """Read Windows directly. The C runtime may still use the zone from process startup."""
+    class TimeZoneInformation(ctypes.Structure):
+        _fields_ = [("bias", ctypes.c_long), ("standard_name", ctypes.c_wchar * 32),
+                    ("standard_date", ctypes.c_ushort * 8), ("standard_bias", ctypes.c_long),
+                    ("daylight_name", ctypes.c_wchar * 32), ("daylight_date", ctypes.c_ushort * 8),
+                    ("daylight_bias", ctypes.c_long)]
+
+    zone = TimeZoneInformation()
+    state = ctypes.windll.kernel32.GetTimeZoneInformation(ctypes.byref(zone))
+    if state not in (0, 1, 2):
+        raise ctypes.WinError()
+    extra = (0, zone.standard_bias, zone.daylight_bias)[state]
+    return -(zone.bias + extra) * 60
 
 
 def ipv6_direct(timeout=2.5):
@@ -118,7 +130,8 @@ def zone_mismatch(offset):
     """Hours between the computer's clock and the server's country, or 0."""
     if not isinstance(offset, int):
         return 0
-    return round(abs(local_offset() - offset) / 3600)
+    hours = abs(local_offset() - offset) / 3600
+    return int(hours) if hours.is_integer() else round(hours, 2)
 
 
 def run(port, selected=None, *, strict=False, firewall=False, fetch=None):
@@ -149,12 +162,10 @@ def run(port, selected=None, *, strict=False, firewall=False, fetch=None):
         hours = zone_mismatch(info.get("offset"))
         if hours:
             items.append(("warn", tr(f"Часовой пояс отличается на {hours} ч", f"The time zone differs by {hours} h"),
-                          tr("По разнице сайт поймёт, что вы через VPN. Открывайте важные сайты из Яйцегейта: Chrome, "
-                             "Edge и Brave покажут время страны VPN, а часы компьютера не изменятся. Firefox в "
-                             "отдельном профиле показывает время UTC.",
-                             "The difference tells a site you use a VPN. Open important sites from Yaytsegate: "
-                             "Chrome, Edge and Brave show the VPN country's time and the computer's clock doesn't "
-                             "change. Firefox in a separate profile shows UTC."),
+                          tr("Смещение Windows отличается от смещения выхода VPN. Смена пояса затронет все "
+                             "программы, включая календарь. Если это ожидаемо, можно оставить как есть.",
+                             "Windows and the VPN exit have different UTC offsets. Changing the zone affects "
+                             "all programs including your calendar. You can keep the current zone."),
                           "zone:" + info["zone"] if info.get("zone") else None))
         else:
             items.append(("ok", tr("Часовой пояс совпадает со страной VPN", "The time zone matches the VPN country"),

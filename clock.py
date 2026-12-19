@@ -3,7 +3,7 @@
 Sites compare the browser's clock with the country of the address; a mismatch shows a VPN user.
 Changing the zone needs no administrator rights on Windows ("Change the time zone" belongs to Users).
 The zone the user had is kept, so one button returns it.
-While the zone is shifted, the core draws the user's own time over the taskbar clock (core/src/taskclock.rs), and
+While the zone is shifted, the core shows local time in a separate tray icon (core/src/taskclock.rs), and
 Windows' hover list gets a second clock «Моё время», so the real local time is never lost.
 """
 import winreg as reg
@@ -11,6 +11,7 @@ import ctypes
 import subprocess
 
 import privacy_guard
+from i18n import tr
 
 NO_WINDOW = 0x08000000
 AUTO_ZONE = r"SYSTEM\CurrentControlSet\Services\tzautoupdate"   # Start 3: Windows sets the zone by itself
@@ -68,28 +69,44 @@ def current():
     return _tzutil("/g")
 
 
+def switch_verified(target):
+    _tzutil("/s", target)
+    actual = current()
+    if actual.casefold() != target.casefold():
+        raise OSError(tr(f"Windows не применила часовой пояс {target}. Сейчас выбран {actual}.",
+                         f"Windows did not apply {target}. The current time zone is {actual}."))
+
+
 def match(iana, pin=False):
-    """Switch to the VPN country's zone; the first switch remembers the user's own zone. `pin`: the person pressed
-    the button, so the zone stays until they return it themselves (automatic returns leave it alone)."""
+    """Read back the system zone before reporting success. Automatic jobs respect a manual choice."""
     target = windows_zone(iana)
     if not target:
         raise OSError("Unknown time zone: " + str(iana))
     before = current()
+    if not pin and pinned() and before != target:
+        raise OSError(tr("Часовой пояс закреплён вручную.", "Time zone pinned manually."))
+    if before != target:
+        if not privacy_guard.settings().get("zone_backup"):
+            privacy_guard.update(zone_backup=before)
+        try:
+            switch_verified(target)
+        except (OSError, subprocess.SubprocessError):
+            if privacy_guard.settings().get("zone_backup") == before and current() == before:
+                privacy_guard.update(zone_backup="", zone_pinned=False)
+            raise
+    if not changed():
+        return target
     if pin:
         privacy_guard.update(zone_pinned=True)
-        if auto_zone():   # otherwise Windows returns the old zone within minutes
+        if auto_zone():
             try:
                 set_auto_zone(False)
                 privacy_guard.update(zone_auto_was=True)
-            except OSError:
-                pass      # declined: the zone still changes, Windows may move it back later
-    if before == target:
-        return target
-    if not privacy_guard.settings().get("zone_backup"):
-        privacy_guard.update(zone_backup=before)
-    _tzutil("/s", target)
+            except OSError as error:
+                raise OSError(tr("Пояс изменён, но Windows может вернуть его автоматически.",
+                                 "Zone changed, but Windows may reset it automatically.")) from error
     try:
-        show_own(privacy_guard.settings().get("zone_backup") or before)
+        show_own(privacy_guard.settings()["zone_backup"])
     except OSError:
         pass
     return target
@@ -143,7 +160,7 @@ def restore():
     zone = privacy_guard.settings().get("zone_backup")
     if not zone:
         return None
-    _tzutil("/s", zone)
+    switch_verified(zone)
     privacy_guard.update(zone_backup="", zone_pinned=False)
     hide_own()
     if privacy_guard.settings().get("zone_auto_was"):

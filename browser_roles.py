@@ -88,12 +88,9 @@ def tier_text(key):
                   tr("Для почты, соцсетей и YouTube под своими аккаунтами", "For mail, social networks and YouTube under "
                                                                       "your accounts")),
         "private": (tr("Приватный", "Private"),
-                    tr("Для сайтов, где вы не хотите оставлять следов. Всегда в режиме инкогнито", "For sites where you don't want to leave "
-                                                                        "traces. Always incognito")),
+                    tr("Для ссылок, отмеченных как приватные", "For links marked as private")),
         "stealth": (tr("Максимально скрытный", "Maximum stealth"),
-                    tr("Открывает сайты через сеть Tor. Медленно, зато найти вас почти невозможно", "Opens sites through the Tor network. "
-                                                                          "Slow, but you're almost impossible to "
-                                                                          "trace")),
+                    tr("Сеть Tor используется только в Tor Browser", "Only Tor Browser uses the Tor network")),
     }[key]
 
 
@@ -138,11 +135,14 @@ def tier(key):
 
 
 def choices(key, found):
-    """[(name, recommended, reason)] to choose from for a job: the suggested one, the good ones, then the rest. What
-    is neither installed nor offered is left out, and so is a bad choice the person doesn't have."""
+    """List suitable offers first, then installed alternatives."""
     known = [name for name in tier(key).alternatives if name in found or (offer(name) and advice(key, name)[0])]
     if key == "daily" and "Chrome" not in known:
         known.append("Chrome")
+    if key == "daily":
+        known.extend(name for name in found if name not in known)
+    if key == "private":
+        known.extend(name for name in found if name not in known and policy_name(name))
     rows = [(name, name == tier(key).browser, _reason(key, name)) for name in known]
     return sorted(rows, key=lambda row: (not row[1], not advice(key, row[0])[0]))
 
@@ -173,10 +173,7 @@ def drives():
 
 
 def folder_for(name, drive):
-    """Where a browser goes on the chosen drive; None keeps the installer's own place (system drive)."""
-    system = os.environ.get("SystemDrive", "C:").rstrip("\\") + "\\"
-    if not drive or drive.upper() == system.upper():
-        return None
+    """Explicit destination, including on the system drive."""
     return str(Path(drive) / "Browsers" / name)
 
 
@@ -211,24 +208,19 @@ DEFAULT_OPTIONS = {key: key not in ("always_private", "no_saving") for key in OP
 
 def assign(tier, name, exe=None):
     """Give a browser its job and set it up for it:
-    every day: links from other apps open in it, and the browser protection covers it;
+    every day: open regular links in this browser; the global guard is a separate choice;
     private: incognito, no account, no saved passwords, less tracking (see options());
     stealth: remembered, nothing to change in Tor Browser itself."""
     import privacy_guard
     import diagnostics
     diagnostics.log("browsers", f"{tier} = {name or '-'}")
     if tier == "daily":
-        privacy_guard.set_roles(daily_browser=name)
-        if exe:
-            import link_router
-            link_router.set_fallback(exe)
-        if name and not privacy_guard.settings()["browser_guard"]:
-            privacy_guard.set_guard(True)
+        privacy_guard.update(daily_browser=name)
+        import link_router
+        link_router.set_fallback(exe or "")
         configure_daily(name)
     elif tier == "private":
         privacy_guard.set_roles(private_browser=name)
-        if name and not privacy_guard.settings()["browser_guard"]:
-            privacy_guard.set_guard(True)
     elif tier == "stealth":
         privacy_guard.update(stealth_browser=name)
 
@@ -298,7 +290,7 @@ def configured(tier, name, exe):
         else:
             items += [(bool(chosen.get(key)), titles[key]) for key in OPTION_KEYS if supports(name, key)]
         return items
-    if tier == "stealth":
+    if tier == "stealth" and name == "Tor Browser":
         return [(True, tr("Здесь открываются сайты .onion", ".onion sites open here")),
                 (True, tr("Подключается к Tor сам. Первый раз ждать до минуты",
                           "Connects to Tor itself. The first time it takes up to a minute")),
@@ -343,6 +335,8 @@ def winget():
 def install(offer, location=None):
     """Install a browser with winget, into `location` when the installer allows it.
     Returns None on success, raises OSError otherwise."""
+    if location and not offer.any_folder:
+        raise OSError(tr("Установщик не поддерживает выбор папки.", "The installer cannot choose a folder."))
     tool = winget()
     if not tool:
         raise OSError(tr("Яйцегейт ставит браузеры через winget, а в этой Windows его нет. Скачайте браузер с сайта: ",
