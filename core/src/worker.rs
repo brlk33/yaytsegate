@@ -79,10 +79,11 @@ impl Worker {
 
     /// One pass. `front` is the pid of the window that just came to the front, if any.
     pub fn step(&mut self, front: Option<u32>) {
-        let strict_prefix = if self.english() { "Enhanced protection isn't working: " } else { "Усиленная защита не работает: " };
+        let strict_prefix = if self.english() { "Proxy settings error: " } else { "Ошибка настройки прокси: " };
+        let mut proxy_error = None;
         if let Some(keeper) = &mut self.keeper {
             if let Err(error) = keeper.tick() {
-                self.issue = format!("{strict_prefix}{error}");
+                proxy_error = Some(format!("{strict_prefix}{error}"));
             }
         }
         let front = front.unwrap_or(self.previous_pid);
@@ -122,7 +123,9 @@ impl Worker {
         self.seen = present;
         self.previous_focus = focus;
         if let Some(keeper) = &self.keeper {
-            if !keeper.issue.is_empty() {
+            if let Some(error) = proxy_error {
+                self.issue = error;
+            } else if !keeper.issue.is_empty() {
                 self.issue = keeper.issue.clone();
             } else if self.issue.starts_with(strict_prefix) {
                 self.issue.clear();

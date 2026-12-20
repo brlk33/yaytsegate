@@ -296,6 +296,11 @@ def launcher_script(exe, digest, seconds=QUIET_SECONDS):
     import integration
     return (
         _common(exe) + f"$sum={integration.literal(digest)}; "
+        f"$choice={integration.literal(str(gate.V2RAY_PATH))}; "
+        "if((Test-Path -LiteralPath $choice) -and ((Get-Content -LiteralPath $choice -Encoding UTF8 -Raw).Trim() -ne "
+        "(Split-Path $exe))){ YgMark 'other'; exit 3 }; "
+        "if(Get-Process -Name 'v2rayN' -ErrorAction SilentlyContinue | Where-Object { $_.Path -ne $exe }){ "
+        "YgMark 'other'; exit 3 }; "
         f"$settings={integration.literal(str(settings_file(Path(exe).parent)))}; "
         "if(-not (Test-Path -LiteralPath $exe)){ YgMark 'missing'; exit 2 }; "
         "if((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ne $sum){ YgMark 'changed'; exit 4 }; "
@@ -557,6 +562,10 @@ def prepare(exe, user=None, tun=True):
     import firewall
     exe = Path(exe)
     root = exe.parent
+    try:
+        gate.ensure_single(exe)
+    except OSError as error:
+        raise SetupError("other", str(error)) from error
     if PENDING.exists() or firewall.TUN_PREVIOUS.exists():
         raise SetupError("rollback", tr("Сначала завершите восстановление сети.", "Finish network recovery first."))
     try:
@@ -787,6 +796,7 @@ def configured(exe):
 def open_window(exe):
     """Bring up v2rayN's window: a second start of v2rayN shows the running one's window and ends."""
     import subprocess
+    gate.ensure_single(exe)
     subprocess.Popen([str(exe)], cwd=str(Path(exe).parent), close_fds=True)
 
 
@@ -807,6 +817,12 @@ def remove(run=None):
 def restart(run=None):
     """The way back when TUN is down: run the task again (no UAC: it is the person's own task)."""
     import integration
+    exe = load().get("exe")
+    if exe:
+        gate.ensure_single(exe)
+        if gate.remembered() and Path(exe).parent != gate.remembered():
+            raise OSError(tr("Автозапуск указывает на другую папку v2rayN. Повторите настройку.",
+                             "Autostart points to another v2rayN folder. Run setup again."))
     (run or integration.ps)(f"Start-ScheduledTask -TaskPath '\\' -TaskName {integration.literal(TASK)}",
                             tr("Перезапуск v2rayN", "Restarting v2rayN"))
 

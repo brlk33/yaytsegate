@@ -249,19 +249,24 @@ class Snapshot(QThread):
             self.firewall = None
         data["configuration"] = site_access.configuration(data)
         data["links_ready"] = link_router.handles_links()
-        if data["strict"].get("enabled") and (forced or not self.firewall_checked or time.monotonic() - self.firewall_checked > 25):
+        kill_mode = strict_gate.kill_mode(data["strict"])
+        if (data["strict"].get("enabled") or kill_mode != "off") and (forced or not self.firewall_checked or time.monotonic() - self.firewall_checked > 25):
             import firewall
             try:
                 wanted = firewall.wanted()
-                self.firewall = (len(wanted), firewall.in_sync(wanted))
+                self.live_kill = firewall.live_state(wanted) if kill_mode != "off" else {}
+                synced = self.live_kill.get("apps_verified") if wanted and kill_mode != "off" else firewall.in_sync(wanted)
+                self.firewall = (len(wanted), bool(synced))
             except (OSError, ValueError):
                 self.firewall = None
+                self.live_kill = {}
             self.firewall_checked = time.monotonic()
         data["firewall"] = self.firewall
         try:
             import firewall
-            data["kill"] = {"requested": firewall.kill_requested(), "status": firewall.kill_status(),
-                            "state": firewall.last_state()}
+            live = getattr(self, "live_kill", {}) if kill_mode != "off" else {}
+            data["kill"] = {"requested": firewall.kill_requested(), "status": firewall.kill_status(live),
+                            "state": live}
         except (OSError, ValueError):
             data["kill"] = None
         import protection_status
@@ -960,7 +965,7 @@ class Window(Frameless, QWidget):
         if key == "off" and clock.changed():
             key = "back"
         if key != "back":
-            privacy_guard.update(zone_follow=key)
+            privacy_guard.update(zone_follow=key, vpn_clock=False)
             self.follow_row_sync()
             self.notify(tr("Готово. Когда часы переведутся, Яйцегейт сообщит.",
                            "Done. Yaytsegate tells you when the clock moves.") if key == "on" else
@@ -984,7 +989,13 @@ class Window(Frameless, QWidget):
 
     def follow_row_sync(self):
         if hasattr(self, "follow_switch"):
-            self.follow_switch.setChecked(privacy_guard.settings()["zone_follow"] == "on")
+            data = privacy_guard.settings()
+            self.follow_switch.setChecked(data["zone_follow"] == "on")
+            if hasattr(self, "vpn_clock"):
+                import clock
+                preview = clock.preview_enabled()
+                self.vpn_clock.setChecked(preview)
+                self.own_clock.setEnabled(not preview)
 
     def home_memory(self):
         data = appearance()
@@ -1223,8 +1234,16 @@ class Window(Frameless, QWidget):
         through = sum(rule.route != "direct" for rule in sites)
         self.home_sites.set_text(value=tr(f"Через VPN: {through}", f"Through VPN: {through}") if sites else "")
         kill = strict_gate.kill_mode(data["strict"]) if data.get("strict") else "off"
-        self.home_kill.set_text(value={"all": tr("Включён", "On"), "apps": tr("Для выбранных", "For chosen")}.get(
-            kill, tr("Выключен", "Off")))
+        detail = data.get("kill") or {}
+        state = detail.get("state") or {}
+        verified = (detail.get("status") == "on" if kill == "all" else
+                    state.get("apps_verified") and not state.get("skipped") and
+                    all((state.get("profiles") or {}).get(name, {}).get("enabled")
+                        for name in ("Domain", "Private", "Public")) and
+                    all(Path(item["exe"]).is_file() for item in strict_gate.kill_apps(data.get("strict"))))
+        self.home_kill.set_text(value=tr("Выключен", "Off") if kill == "off" else
+                                tr("Не подтверждён", "Not confirmed") if not verified else
+                                tr("Для выбранных", "For chosen") if kill == "apps" else tr("Включён", "On"))
         self.sidebar.item(SITES_PAGE).set_count(str(len(sites)) if sites else "")
         text, tone = getattr(self, "connection_summary", (tr("Ещё не проверено", "Not checked yet"), None))
         self.home_connection.set_text(note=text, tone=tone)
@@ -1285,6 +1304,9 @@ class Window(Frameless, QWidget):
         from ui import setup_sheet
         client = self.data.get("client")
         exe = getattr(getattr(client, "info", None), "exe", None) if getattr(client, "family", "") == "v2rayn" else None
+        if exe and clients.preferences().get("confirmed_v2ray") != str(exe):
+            self.find_vpn_folder()
+            return
 
         def browsers_ready():
             names, data = {name for name, _exe in browser_roles.installed()}, privacy_guard.settings()
@@ -1325,6 +1347,8 @@ class Window(Frameless, QWidget):
                                "WebRTC and location policies affect every supported browser, including skipped "
                                "ones. Untick to leave current settings unchanged.")))
         declined = set(appearance().get("setup_declined") or ())
+        if privacy_guard.settings().get("vpn_clock"):
+            declined.add("clock")
         if not privacy_guard.settings()["browser_guard"]:
             declined.add("browser_guard")
         chosen = setup_sheet.ask(self, entries, declined, look)
@@ -1340,7 +1364,10 @@ class Window(Frameless, QWidget):
             if not picked:
                 chosen = chosen - {"browsers"}
         save_appearance(setup_declined=sorted({key for key, *_words in entries} - chosen))
-        privacy_guard.update(zone_follow="on" if "clock" in chosen else "off")
+        if "clock" in chosen:
+            privacy_guard.update(zone_follow="on", vpn_clock=False)
+        else:
+            privacy_guard.update(zone_follow="off")
         save_appearance(setup_told=True)
         self.follow_row_sync()
         self.select_page(HOME_PAGE)
@@ -2174,7 +2201,7 @@ class Window(Frameless, QWidget):
             elif browser and not Path(browser).is_file():
                 problem = tr("Браузер не найден. Выберите другой.", "Browser missing. Choose another.")
             if is_site:
-                first = next((r for r in sites if strict_gate.matches(site_icons.host_of(rule.target),
+                first = next((r for r in sites if not routing_rules.same_route(r, rule) and strict_gate.matches(site_icons.host_of(rule.target),
                                                                       strict_gate.site_domains(r))), None)
                 if first and first != rule and not routing_rules.same_route(first, rule):
                     problem = tr(f"У {first.name} есть своя запись с другим подключением. Сделайте их одинаковыми.",
@@ -2189,7 +2216,9 @@ class Window(Frameless, QWidget):
                 if not is_site:
                     problem = text[-1]
             if is_site:
-                if not (self.data.get("strict") or {}).get("enabled"):
+                if rule.route == "direct":
+                    text.append(site_access.direct_status(rule, self.data))
+                elif not (self.data.get("strict") or {}).get("enabled"):
                     text.append(tr("Пока kill switch для сайтов выключен, без VPN сайт может открыться напрямую.",
                                    "While the kill switch for sites is off, the site may open directly when the VPN is "
                                    "down."))
@@ -2406,10 +2435,11 @@ class Window(Frameless, QWidget):
         if not site:
             return
         if path:
-            program = next(((r.name, r.target) for r in self.rules if r.kind == "app" and r.target == path), None)
+            program = next(((r.name, r.target) for r in self.rules if r.kind == "app" and
+                            Path(r.target) == Path(path)), None)
             if not program:
                 program = self.app_for(site.target, site.id)
-                if not program or program[1] != path:
+                if not program or Path(program[1]) != Path(path):
                     self.refresh_rules()
                     return
         else:
@@ -2852,8 +2882,8 @@ class Window(Frameless, QWidget):
         find = QPushButton(tr("Выбрать", "Choose"))
         find.setCursor(Qt.CursorShape.PointingHandCursor)
         find.clicked.connect(self.find_vpn_folder)
-        box.addWidget(set_row(tr("Другая VPN-программа", "Another VPN app"),
-                              tr("v2rayN, Hiddify, Clash и похожие", "v2rayN, Hiddify, Clash and the like"), find))
+        box.addWidget(set_row(tr("Папка v2rayN", "v2rayN folder"),
+                              tr("Найденные копии и базы профилей", "Detected copies and profile databases"), find))
         protect = QPushButton(tr("Выбрать", "Choose"))
         protect.setCursor(Qt.CursorShape.PointingHandCursor)
         protect.clicked.connect(self.edit_protected_apps)
@@ -2906,6 +2936,14 @@ class Window(Frameless, QWidget):
                                  "A separate icon with hours above minutes. If hidden, drag it from the "
                                  "overflow menu to the taskbar."),
                               self.own_clock))
+        self.vpn_clock = Switch()
+        self.vpn_clock.clicked.connect(self.toggle_vpn_clock)
+        box.addWidget(set_row(tr("Только время VPN в трее", "VPN time in the tray only"),
+                              tr("Windows и сайты сохраняют местное время. Значок показывает пояс последней "
+                                 "проверки VPN. После смены сервера нажмите «Проверить настройки».",
+                                 "Windows and sites keep local time. The icon uses the last checked VPN zone. "
+                                 "Check settings again after switching servers."), self.vpn_clock))
+        self.follow_row_sync()
         self.size_steps = soft.Steps(len(SIZES), SIZES.index(nearest_size()), tr("Размер интерфейса", "Interface size"))
         self.size_steps.chosen.connect(lambda index: self.resize_interface(SIZES[index]))
         box.addWidget(set_row(tr("Размер интерфейса", "Interface size"), f"{round(SCALE[0] * 100)} %", self.size_steps))
@@ -4439,8 +4477,9 @@ class Window(Frameless, QWidget):
                     try:
                         updated.append(routing_rules.make_rule("app", box.text(), box.exe, server,
                                                                parent=rule.id, route=rule.route))
-                    except (ValueError, OSError):
-                        continue
+                    except (ValueError, OSError) as error:
+                        alert(entry, tr("Правило", "Rule"), str(error))
+                        return
             if not self.persist_rules(updated):
                 return
             if kind == "site" and cookies is not None:
@@ -4941,18 +4980,70 @@ class Window(Frameless, QWidget):
         run_task(self, lambda: v2rayn_dns.set_direct(exe, server), done)
 
     def find_vpn_folder(self):
-        folder = QFileDialog.getExistingDirectory(self, tr("Папка v2rayN", "v2rayN folder"), str(Path.home()))
-        if not folder:
-            return
-        root = Path(folder)
-        if not gate.valid_v2ray(root):
-            alert(self, "v2rayN", tr("Здесь нет настроенного v2rayN. Выберите папку, где лежит v2rayN.exe.",
-                                     "There's no set-up v2rayN here. Choose the folder with v2rayN.exe."))
-            return
-        gate.remember(root)
-        clients.invalidate()
-        self.resume_setup = True
-        self.snapshot.refresh()
+        def choose(found, error):
+            import v2rayn_setup
+            found = found or []
+            if error:
+                alert(self, "v2rayN", str(error))
+                return
+            selected = None
+            if found:
+                extra = QWidget()
+                layout = QVBoxLayout(extra)
+                layout.setContentsMargins(0, 0, 0, 0)
+                picker = Select()
+                details = QLabel()
+                details.setWordWrap(True)
+                details.setTextFormat(Qt.TextFormat.PlainText)
+                details.setMaximumWidth(px(420))
+                for n, (folder, (running, info)) in enumerate(found, 1):
+                    tag = tr(" · запущен", " · running") if running else ""
+                    picker.addItem(f"{n}. {folder.drive} · {folder.name}{tag}")
+                picker.addItem(tr("Указать папку вручную…", "Browse for a folder…"))
+                def show(index):
+                    details.setText(f"{found[index][0] / gate.V2RAY_NAME}\n{found[index][1][1]}"
+                                    if 0 <= index < len(found) else "")
+                picker.activated.connect(show)
+                show(0)
+                layout.addWidget(picker)
+                layout.addWidget(details)
+                if not confirm(self, "v2rayN", tr("Какой v2rayN использовать?", "Which v2rayN should be used?"),
+                               tr("Выберите установленный клиент. Профили останутся на месте.",
+                                  "Choose an installed client. Profiles stay in place."), extra=extra):
+                    return
+                if 0 <= picker.currentIndex() < len(found):
+                    selected = found[picker.currentIndex()][0]
+            if selected is None:
+                folder = QFileDialog.getExistingDirectory(self, tr("Папка v2rayN", "v2rayN folder"), str(Path.home()))
+                if not folder:
+                    return
+                selected = Path(folder).resolve()
+            if not gate.valid_v2ray(selected):
+                alert(self, "v2rayN", tr("В папке не найдены v2rayN.exe и база профилей.",
+                                         "Could not find v2rayN.exe and its profile database."))
+                return
+            exe = selected / gate.V2RAY_NAME
+            old = v2rayn_setup.load().get("exe")
+            remove = bool(old and not client_autostart.same(old, exe))
+            if remove and not confirm(self, "v2rayN", tr("Отключить прежний автозапуск Яйцегейта?",
+                                                          "Disable the previous Yaytsegate autostart?"),
+                                      str(old) + "\n" + tr("После выбора настройте автозапуск новой копии отдельно.",
+                                                          "Set up autostart for the new copy separately.")):
+                return
+            def save():
+                gate.ensure_single(exe)
+                if remove:
+                    v2rayn_setup.remove()
+                gate.remember(selected, required=True)
+                clients.save_preferences(client="v2rayn", confirmed_v2ray=str(exe))
+            def done(_, error):
+                if error:
+                    alert(self, "v2rayN", str(error))
+                    return
+                self.resume_setup = True
+                self.snapshot.refresh()
+            run_task(self, save, done)
+        run_task(self, gate.installations, choose)
 
     def offer_protection(self, items):
         """Once per start: suggest the important protections that are still off."""
@@ -5242,12 +5333,48 @@ class Window(Frameless, QWidget):
         return [(state, title, detail, f"tun:{root}" if fix == "strict" and root else fix)
                 for state, title, detail, fix in rows]
 
+    def toggle_vpn_clock(self, enabled, iana=""):
+        import clock
+        try:
+            if not enabled:
+                clock.save_preview("")
+                privacy_guard.update(vpn_clock=False, zone_mode="windows")
+                return True
+            if not confirm(self, tr("Время VPN", "VPN time"),
+                           tr("Оставить местное время?", "Keep local time?"),
+                           tr("Яйцегейт отключит автоперевод для сайтов и программ. Если пояс уже менялся, "
+                              "вернёт исходный. Сайты могут заметить разницу. Время последней проверки VPN "
+                              "будет на отдельном значке в трее.",
+                              "Automatic switching for sites and apps will stop. The original zone will be "
+                              "restored if needed. Sites may notice the difference. A separate tray icon shows "
+                              "the last checked VPN time."), action=tr("Оставить местное", "Keep local time")):
+                return False
+            clock.enable_preview(iana)
+            if not iana:
+                def done(rows, error):
+                    if not clock.preview_enabled():
+                        return
+                    if not error:
+                        self.follow_leaks(rows)
+                    self.notify(tr("Для значка нужен доступный VPN с известным часовым поясом.",
+                                   "The tray icon needs a VPN with a known time zone.") if error or
+                                not clock.preview_available() else
+                                tr("Время VPN в трее. Проверьте скрытые значки.",
+                                   "VPN time in the tray. Check hidden icons."))
+                self.check_leaks(quiet=True, then=done)
+            return True
+        except (OSError, subprocess.SubprocessError) as error:
+            alert(self, tr("Часовой пояс", "Time zone"), str(error))
+            return False
+        finally:
+            self.follow_row_sync()
+
     def zone_choice(self, iana, dot, text, applied):
         import clock
         line = QHBoxLayout()
         line.setContentsMargins(px(22), 0, 0, 0)
         line.setSpacing(px(6))
-        system = QPushButton(tr("Поменять пояс Windows", "Change Windows time zone"), objectName="quiet")
+        system = QPushButton(tr("Сменить пояс Windows", "Change Windows zone"), objectName="quiet")
 
         def in_windows():
             from ui import timecard
@@ -5255,7 +5382,7 @@ class Window(Frameless, QWidget):
                 return
             try:
                 target = clock.match(iana, pin=True)
-                privacy_guard.update(zone_mode="windows")
+                privacy_guard.update(zone_mode="windows", vpn_clock=False)
             except (OSError, subprocess.SubprocessError) as error:
                 alert(self, tr("Часовой пояс", "Time zone"), str(error))
                 return
@@ -5266,8 +5393,29 @@ class Window(Frameless, QWidget):
                 text.itemAt(1).widget().hide()
             text.addWidget(wrapped(target, "desc"))
             system.hide()
+            preview.hide()
+            self.follow_row_sync()
             applied("zone:" + iana, title)
 
+        preview = QPushButton(tr("VPN в трее", "VPN in tray"), objectName="quiet")
+        preview.setToolTip(tr("Показывать время VPN отдельно, сохраняя местное время Windows",
+                              "Show VPN time separately and keep local Windows time"))
+
+        def in_tray():
+            if not self.toggle_vpn_clock(True, iana):
+                return
+            dot.setStyleSheet(f"color: {C['blue']}; font-size: 12px;")
+            title = tr("Оставлено местное время · сайты могут видеть разницу",
+                       "Local time kept · sites may see the difference")
+            text.itemAt(0).widget().setText(title)
+            if text.count() > 1:
+                text.itemAt(1).widget().hide()
+            text.addWidget(wrapped(tr("В трее — время последней проверки VPN. ", "Last VPN check in tray. ") + iana, "desc"))
+            system.hide()
+            preview.hide()
+            applied("zone:" + iana, title)
+
+        preview.clicked.connect(in_tray)
         check = QPushButton(tr("Проверить", "Check"), objectName="quiet")
         check.setToolTip(tr("Открыть страницу, где видно, какое время получают сайты",
                             "Open a page that shows which time sites get"))
@@ -5281,6 +5429,7 @@ class Window(Frameless, QWidget):
         check.clicked.connect(open_check)
         system.clicked.connect(in_windows)
         line.addWidget(system)
+        line.addWidget(preview)
         line.addWidget(check)
         line.addStretch()
         return line
@@ -5468,7 +5617,7 @@ class Window(Frameless, QWidget):
                         v2rayn_dns.settle(clients.active().info.exe)
                     elif kind == "zone":
                         clock.match(argument, pin=True)
-                        privacy_guard.update(zone_mode="windows")
+                        privacy_guard.update(zone_mode="windows", vpn_clock=False)
                     elif kind == "tun":
                         import v2rayn_tun
                         v2rayn_tun.enable(argument)

@@ -120,10 +120,16 @@ pub fn same_program(wanted: &str, running: &str) -> bool {
 }
 
 pub fn load(folder: &Path) -> Vec<Rule> {
-    let mut rules = crate::state::read_json(&folder.join(FILE))
-        .ok()
-        .and_then(|value| serde_json::from_value::<Vec<Rule>>(value).ok())
-        .unwrap_or_default();
+    try_load(folder).unwrap_or_default()
+}
+
+pub fn try_load(folder: &Path) -> std::io::Result<Vec<Rule>> {
+    let path = folder.join(FILE);
+    if !path.try_exists()? { return Ok(Vec::new()); }
+    let mut rules = serde_json::from_value::<Vec<Rule>>(crate::state::read_json(&path)?)?;
+    if rules.iter().any(|r| !matches!(r.kind.as_str(), "app" | "site") || r.target.trim().is_empty()) {
+        return Err(std::io::Error::other("invalid routing rule"));
+    }
     for rule in &mut rules {
         if rule.kind == "app" && rule.target.to_lowercase().contains(r"\windowsapps\") {
             if let Ok(path) = std::fs::canonicalize(&rule.target) {
@@ -131,30 +137,24 @@ pub fn load(folder: &Path) -> Vec<Rule> {
             }
         }
     }
-    rules
+    Ok(rules)
 }
 
 /// The rule for a connection: a site rule for the host first (a site keeps its rule whichever program
 /// opens it), then the app rule for the program.
 pub fn rule_for<'a>(rules: &'a [Rule], host: &str, exe: Option<&str>) -> Option<&'a Rule> {
-    site_rule(rules, host)
-        .or_else(|| app_rule(rules, exe?))
-        .or_else(|| ozon_asset_rule(rules, host))
-}
-
-// Ozon serves assets from its own separate hosts. Inherit only a direct storefront rule,
-// never override an explicitly selected route or extend this to other ozone.ru subdomains.
-fn ozon_asset_rule<'a>(rules: &'a [Rule], host: &str) -> Option<&'a Rule> {
-    let host = host.trim_matches('.').to_ascii_lowercase();
-    if !["ir.ozone.ru", "cdn.ozone.ru", "cdn1.ozone.ru"].contains(&host.as_str()) {
-        return None;
-    }
-    let rule = site_rule(rules, "ozon.ru")?;
-    rule.direct().then_some(rule)
+    site_rule(rules, host).or_else(|| app_rule(rules, exe?))
 }
 
 pub fn site_rule<'a>(rules: &'a [Rule], host: &str) -> Option<&'a Rule> {
-    rules.iter().find(|rule| rule.kind == "site" && matches(host, &site_domains(rule)))
+    // A broad direct exception must never swallow a protected site, in either list order.
+    // Prefer an explicit host over a related domain and keep the first equal match.
+    rules.iter().rev().filter(|rule| rule.kind == "site").filter_map(|rule| {
+        let domains = site_domains(rule);
+        if !matches(host, &domains) { return None; }
+        let specificity = if matches(host, &domains[..1]) { domains[0].len() } else { 0 };
+        Some(((!rule.direct(), specificity), rule))
+    }).max_by_key(|(score, _)| *score).map(|(_, rule)| rule)
 }
 
 pub fn app_rule<'a>(rules: &'a [Rule], exe: &str) -> Option<&'a Rule> {
@@ -173,31 +173,24 @@ mod tests {
     }
 
     #[test]
+    fn protected_sites_win_in_both_orders() {
+        let mut broad = site("https://example.org");
+        broad.route = Some("direct".into());
+        let mut rules = [broad, site("https://secure.example.org")];
+        for _ in 0..2 {
+            assert!(!site_rule(&rules, "login.secure.example.org").unwrap().direct());
+            assert!(site_rule(&rules, "shop.example.org").unwrap().direct());
+            rules.reverse();
+        }
+    }
+
+    #[test]
     fn families_and_subdomains() {
         let rule = site("https://www.youtube.com/");
         let domains = site_domains(&rule);
         assert!(matches("i.ytimg.com", &domains));
         assert!(matches("WWW.YouTube.com.", &domains));
         assert!(!matches("notyoutube.com", &domains));
-    }
-
-    #[test]
-    fn ozon_assets_follow_only_the_direct_storefront_rule() {
-        let mut storefront = site("https://www.ozon.ru/");
-        let mut asset = site("https://ir.ozone.ru");
-        asset.id = "explicit".into();
-        assert!(rule_for(&[storefront.clone()], "ir.ozone.ru", None).is_none());
-        storefront.route = Some("direct".into());
-        for host in ["ir.ozone.ru", "CDN.OZONE.RU.", "cdn1.ozone.ru"] {
-            assert!(rule_for(&[storefront.clone()], host, None).unwrap().direct());
-        }
-        assert!(rule_for(&[storefront.clone()], "other.ozone.ru", None).is_none());
-        assert!(rule_for(&[storefront.clone()], "ir.ozone.ru.example", None).is_none());
-        assert_eq!(rule_for(&[storefront.clone(), asset], "ir.ozone.ru", None).unwrap().id, "explicit");
-        let mut app = site(r"C:\Apps\Chrome.exe");
-        app.kind = "app".into();
-        app.id = "app".into();
-        assert_eq!(rule_for(&[storefront, app], "ir.ozone.ru", Some(r"C:\Apps\Chrome.exe")).unwrap().id, "app");
     }
 
     #[test]

@@ -298,7 +298,7 @@ class RecordCard(Dialog):
         self.setWindowTitle(name)
         self.name.setText(name)
         self.tile.set_picture(entry.picture, name)
-        self.about.setText(tr("Открывается без VPN", "Opens without the VPN") if rule.route == "direct" else
+        self.about.setText(tr("Выбрано «Без VPN»", "Set to “Without VPN”") if rule.route == "direct" else
                            tr("Открывается только через VPN", "Opens only through the VPN"))
 
     def build_body(self):
@@ -449,10 +449,8 @@ class RecordCard(Dialog):
             right.addWidget(keep)
         if rule.kind == "app" and rule.route != "direct":
             zone = Toggle(tr("Часы по стране VPN, пока приложение открыто", "Clock in the VPN's country while open"),
-                          rule.zone, tr("Пока приложение открыто, часы Windows показывают время страны VPN. Ваше "
-                                        "время останется на панели задач",
-                                        "While the app is open the Windows clock shows the VPN country's time. Your "
-                                        "own stays on the taskbar"))
+                          rule.zone, tr("Меняет часовой пояс Windows для всех программ, пока приложение открыто.",
+                                        "Changes the Windows time zone for all programs while the app is open."))
 
             def follow(on):
                 from ui import timecard
@@ -465,7 +463,7 @@ class RecordCard(Dialog):
                     zone.blockSignals(False)
                     return
                 if on and data["zone_follow"] == "off":
-                    privacy_guard.update(zone_follow="apps")
+                    privacy_guard.update(zone_follow="apps", vpn_clock=False)
                 change(zone=on)
             zone.toggled.connect(follow)
             right.addWidget(zone)

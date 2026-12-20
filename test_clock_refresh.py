@@ -75,3 +75,75 @@ class ClockTests(unittest.TestCase):
         self.assertEqual(updated[1], items[1])
         window.follow_leaks.assert_called_once_with(updated)
         window.show_leak_results.assert_called_once()
+
+    def test_preview_keeps_system_time_and_tracks_last_known_zone(self):
+        import automatic
+        with patch("clock._tzutil") as change:
+            clock.enable_preview("Europe/London")
+            self.assertTrue(clock.preview_enabled())
+            self.assertFalse(privacy_guard.settings()["zone_pinned"])
+            self.assertEqual(privacy_guard.settings()["zone_follow"], "off")
+            self.assertTrue(clock.preview_available())
+            self.assertTrue(clock.refresh_preview("Europe/Berlin"))
+            self.assertEqual(automatic.read_json(privacy_guard.STATE.with_name("vpn-clock.json")),
+                             {"windows": "W. Europe Standard Time", "iana": "Europe/Berlin"})
+            with self.assertRaises(OSError):
+                clock.match("Europe/London")
+            self.assertTrue(clock.refresh_preview(""))
+            self.assertFalse(clock.preview_available())
+            change.assert_not_called()
+
+    def test_preview_restores_home_once_after_a_manual_shift(self):
+        privacy_guard.update(zone_backup="W. Europe Standard Time", zone_pinned=True)
+        with patch("clock._tzutil", side_effect=["", "W. Europe Standard Time"]) as change:
+            clock.enable_preview("Europe/London")
+            clock.enable_preview("Europe/Berlin")
+            self.assertEqual(change.call_count, 2)
+            self.assertTrue(clock.preview_enabled())
+            self.assertFalse(clock.changed())
+
+    def test_cancel_preview_does_not_change_settings(self):
+        from unittest.mock import Mock
+        import settings_app
+        with patch("settings_app.confirm", return_value=False), patch("clock._tzutil") as change:
+            self.assertFalse(settings_app.Window.toggle_vpn_clock(Mock(), True, "Europe/London"))
+            self.assertFalse(clock.preview_enabled())
+            change.assert_not_called()
+
+    def test_preview_recheck_discloses_difference_without_repeating_fix(self):
+        def exit_info(port):
+            return dict(country="UK", ip="192.0.2.1", zone="Europe/London", offset=0)
+        with patch("leak_check.local_offset", return_value=3600), patch("leak_check.ipv6_direct", return_value=False), \
+                patch("privacy_guard.guard_status", return_value={"Firefox": True}), \
+                patch("privacy_guard.windows_status", return_value=True), patch("clock._tzutil") as changes:
+            initial = leak_check.run(80, strict=True, fetch=exit_info)
+            self.assertEqual(initial[1][3], "zone:Europe/London")
+            clock.enable_preview("Europe/London")
+            for _ in range(2):
+                result = leak_check.run(80, strict=True, fetch=exit_info)
+                self.assertIsNone(result[1][3])
+                self.assertIn("1", result[1][1])
+                self.assertTrue(clock.preview_available())
+            changes.assert_not_called()
+
+    def test_preview_button_can_be_used_without_changing_system_time(self):
+        from PySide6.QtWidgets import QApplication, QPushButton
+        from unittest.mock import Mock
+        import settings_app
+
+        app = QApplication.instance() or QApplication([])
+        window = Mock()
+        window.data = {}
+        window.zone_choice = settings_app.Window.zone_choice.__get__(window)
+        window.toggle_vpn_clock = settings_app.Window.toggle_vpn_clock.__get__(window)
+
+        def press(*args, extra, **kwargs):
+            next(button for button in extra.findChildren(QPushButton) if "VPN" in button.text()).click()
+            return "close"
+
+        with patch("settings_app.show_dialog", side_effect=press), patch("settings_app.confirm", return_value=True), \
+                patch("clock._tzutil") as changes, patch("privacy_audit.remember_leaks"):
+            settings_app.Window.show_leaks(window, [("warn", "UTC +1", "offset", "zone:Europe/London")])
+            changes.assert_not_called()
+            self.assertTrue(clock.preview_enabled())
+            window.follow_leaks.assert_called_once()

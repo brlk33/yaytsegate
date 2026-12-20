@@ -40,6 +40,40 @@ def run(body):
 
 @unittest.skipUnless(sys.platform == "win32", "PowerShell")
 class DiffSyncTest(unittest.TestCase):
+    def test_explicit_recovery_survives_bad_strict_while_automatic_update_does_not_lift(self):
+        state = run(r"""
+function Get-NetAdapter { @() }
+function YgTunLeftover { 'none' }
+function YgUnmute {}
+function YgBlocked { $false }
+function YgRestorePrevious { $global:restored++; 'restored' }
+function YgProfiles { @() }
+$global:restored=0
+$d=[IO.Path]::GetTempPath() + [Guid]::NewGuid().ToString()
+$p=@{wanted=$d+'-wanted'; request=$d+'-request'; kill=$d+'-kill'; strict=$d+'-strict'; previous=$d+'-prev'; result=$d+'-result'; kgroup='g'}
+'{bad' | Set-Content -LiteralPath $p.strict
+'[]' | Set-Content -LiteralPath $p.previous
+'{"on":true}' | Set-Content -LiteralPath $p.kill
+$held=YgApplyNow $p 0
+'{"on":false}' | Set-Content -LiteralPath $p.kill
+$lifted=YgApplyNow $p 0
+foreach($file in @($p.strict,$p.previous,$p.kill,$p.result)){Remove-Item -LiteralPath $file}
+@{held=$held.ok;lifted=$lifted.ok;restored=$global:restored} | ConvertTo-Json -Compress
+""")
+        self.assertEqual(state, {"held":False, "lifted":True, "restored":1})
+
+    def test_disabled_rule_is_replaced_before_removal_and_unowned_rule_is_untouched(self):
+        data = run(r"""
+YgSync 'g' @((Spec 'C:\a.exe'))
+$global:store[0] | Add-Member -NotePropertyName Enabled -NotePropertyValue 'False'
+[void]$global:store.Add([pscustomobject]@{Name='foreign'; Group='g'; Description='manual'; Program='C:\other.exe'})
+$global:log.Clear()
+YgSync 'g' @((Spec 'C:\a.exe'))
+State | ConvertTo-Json -Depth 5 -Compress
+""")
+        self.assertEqual(data["log"], ["new C:\\a.exe", "remove C:\\a.exe"])
+        self.assertEqual(data["programs"], ["C:\\a.exe","C:\\other.exe"])
+
     def test_unchanged_sync_touches_nothing_and_changes_never_open_a_gap(self):
         state = run(r"""
 YgSync 'g' @((Spec 'C:\a.exe'), (Spec 'C:\b.exe')); $first=State;

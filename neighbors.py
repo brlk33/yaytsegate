@@ -126,12 +126,17 @@ def scan():
 
 
 def bypass_apps(found=None):
-    """Executable names whose traffic goes straight out, untouched by the gate or the firewall."""
-    names = {Path(item).name.casefold() for item in custom_bypass()}
+    """Keep full paths distinct. Legacy bare names still refer to all copies."""
+    names = {str(Path(item)).casefold() for item in custom_bypass()}
     for item in scan() if found is None else found:
         if mode(item.key) == "coexist":
             names |= {app.casefold() for app in item.apps}
     return names
+
+
+def bypassed(exe, exceptions):
+    path = Path(exe or "")
+    return path.name.casefold() in exceptions or str(path).casefold() in exceptions
 
 
 def unseen(found):

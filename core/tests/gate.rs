@@ -118,6 +118,42 @@ async fn routes_blocks_and_closes() {
 }
 
 struct ChangingRoute(std::sync::atomic::AtomicU16);
+
+struct Direct;
+impl Decider for Direct {
+    fn decide(&self, _: &str, _: Option<&str>, _: Option<u32>) -> Decision { Decision::direct() }
+    fn upstream(&self) -> Option<u16> { None }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ipv6_connect_keeps_the_brackets_at_the_proxy() {
+    let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = proxy.local_addr().unwrap().port();
+    let server = tokio::spawn(async move {
+        let mut s = proxy.accept().await.unwrap().0;
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") { head.push(s.read_u8().await.unwrap()); }
+        s.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
+        String::from_utf8(head).unwrap()
+    });
+    let gate = Gate::start(0, Arc::new(ChangingRoute(std::sync::atomic::AtomicU16::new(port)))).await.unwrap();
+    let _ = ask(gate.port,"CONNECT [2001:db8::1]:443 HTTP/1.1\r\n\r\n").await;
+    assert!(server.await.unwrap().starts_with("CONNECT [2001:db8::1]:443 HTTP/1.1\r\nHost: [2001:db8::1]:443"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stopping_gate_also_closes_preexisting_unruled_direct_connections() {
+    let echo = echo_server().await;
+    let gate = Gate::start(0, Arc::new(Direct)).await.unwrap();
+    let (mut client, reply) = ask(gate.port, &format!("CONNECT 127.0.0.1:{echo} HTTP/1.1\r\n\r\n")).await;
+    assert!(reply.contains("200"));
+    client.write_all(b"a").await.unwrap();
+    client.read_exact(&mut [0; 6]).await.unwrap();
+    gate.stop();
+    let mut buffer = [0; 10];
+    let read = tokio::time::timeout(std::time::Duration::from_secs(1), client.read(&mut buffer)).await;
+    assert_eq!(read.expect("old direct connection stayed open").unwrap_or(0), 0);
+}
 impl Decider for ChangingRoute {
     fn decide(&self, _: &str, _: Option<&str>, _: Option<u32>) -> Decision {
         Decision::vpn(Some("protected".into()))

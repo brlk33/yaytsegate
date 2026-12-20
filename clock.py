@@ -69,6 +69,49 @@ def current():
     return _tzutil("/g")
 
 
+def preview_enabled():
+    data = privacy_guard.settings()
+    return data.get("vpn_clock") is True and data.get("zone_follow") == "off" and not data.get("zone_backup")
+
+
+def save_preview(iana):
+    """Only the zone from the last VPN check. No address or server identifier."""
+    import automatic
+    target = windows_zone(iana)
+    path = privacy_guard.STATE.with_name("vpn-clock.json")
+    automatic.write_json(path, {"windows": target, "iana": iana} if target else {})
+    return target
+
+
+def preview_available():
+    import automatic
+    try:
+        snapshot = automatic.read_json(privacy_guard.STATE.with_name("vpn-clock.json"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(snapshot, dict) and bool(snapshot.get("windows"))
+
+
+def enable_preview(iana=""):
+    """Restore a previous shift once, then leave the Windows time zone alone."""
+    if iana and not windows_zone(iana):
+        raise OSError(tr("Не удалось определить часовой пояс VPN.", "Unknown VPN time zone."))
+    if changed():
+        restore()
+    save_preview(iana)
+    privacy_guard.update(zone_follow="off", vpn_clock=True, zone_pinned=False, zone_mode="preview")
+
+
+def refresh_preview(iana):
+    if not preview_enabled():
+        return False
+    try:
+        save_preview(iana)
+    except OSError:
+        return False
+    return True
+
+
 def switch_verified(target):
     _tzutil("/s", target)
     actual = current()
@@ -79,6 +122,8 @@ def switch_verified(target):
 
 def match(iana, pin=False):
     """Read back the system zone before reporting success. Automatic jobs respect a manual choice."""
+    if not pin and preview_enabled():
+        raise OSError(tr("Включено только отображение времени VPN.", "VPN display only is enabled."))
     target = windows_zone(iana)
     if not target:
         raise OSError("Unknown time zone: " + str(iana))

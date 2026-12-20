@@ -1,8 +1,5 @@
 //! Which program opened a connection to the gate (gate.connection_owner + process_details).
-use std::collections::HashMap;
 use std::net::SocketAddrV4;
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -92,34 +89,6 @@ pub fn image_path(pid: u32) -> Option<String> {
         let ok = QueryFullProcessImageNameW(handle, 0, buffer.as_mut_ptr(), &mut size);
         CloseHandle(handle);
         (ok != 0).then(|| String::from_utf16_lossy(&buffer[..size as usize]))
-    }
-}
-
-/// image_path with a short cache: one page opens dozens of connections from the same browser process.
-pub struct Owners {
-    cache: Mutex<HashMap<u32, (Instant, Option<String>)>>,
-}
-
-impl Default for Owners {
-    fn default() -> Self {
-        Self { cache: Mutex::new(HashMap::new()) }
-    }
-}
-
-impl Owners {
-    pub fn path(&self, pid: u32) -> Option<String> {
-        let mut cache = self.cache.lock().unwrap();
-        if let Some((stamp, path)) = cache.get(&pid) {
-            if stamp.elapsed() < Duration::from_secs(20) {
-                return path.clone();
-            }
-        }
-        let path = image_path(pid);
-        if cache.len() > 512 {
-            cache.clear();
-        }
-        cache.insert(pid, (Instant::now(), path.clone()));
-        path
     }
 }
 

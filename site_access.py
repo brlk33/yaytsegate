@@ -112,11 +112,43 @@ def bypassed(url, proxy):
     return False
 
 
+def direct_status(rule, data):
+    if strict_gate.kill_mode(data.get("strict") or {}) == "all":
+        return tr("Общий kill switch запрещает прямой выход.", "The global kill switch forbids direct access.")
+    if data.get("tun"):
+        return tr("Включён TUN. Обход прокси не подтверждает прямой маршрут через адаптер.",
+                  "TUN is enabled. Bypassing the proxy does not confirm a direct adapter route.")
+    if (data.get("strict") or {}).get("enabled"):
+        if data.get("gateway"):
+            return tr("Прямое правило применяется в шлюзе для системного прокси.",
+                      "The gateway handles this direct rule for the system proxy.")
+        return tr("Работа шлюза пока не подтверждена.", "Gateway not confirmed yet.")
+    try:
+        proxy = strict_gate.read_proxy()
+    except OSError:
+        return tr("Не удалось проверить прокси Windows.", "Could not check the Windows proxy.")
+    if not proxy[0]:
+        return tr("Системный прокси выключен.", "System proxy is off.")
+    if bypassed(rule.target, proxy):
+        return tr("Адрес есть в исключениях прокси Windows. В браузере должен быть выбран системный прокси.",
+                  "The Windows proxy excludes this host. The browser must use the system proxy.")
+    return tr("В исключениях прокси Windows этого адреса пока нет. Сайт может открыться через VPN.",
+              "Windows proxy exclusion not confirmed. The site may still use the VPN.")
+
+
 def reason(rule, data, browser=None, url=None):
-    if rule.route == "direct":
-        return ""
     exe = browser if rule.kind == "site" else rule.target
-    if Path(exe or "").name.casefold() in data.get("bypass", ()):
+    state = data.get("strict") or {}
+    if rule.route == "direct":
+        if strict_gate.kill_mode(state) == "all" or strict_gate.held(exe, state):
+            return tr("Прямое соединение запрещено настройками kill switch. Проверьте конфликт правил.",
+                      "The kill switch forbids direct access. Check the conflicting rules.")
+        return ""
+    if rule.kind == "app" and (state.get("enabled") or strict_gate.held(exe, state)) and "firewall" in data:
+        if not data["firewall"] or not data["firewall"][1]:
+            return tr("Правила брандмауэра не подтверждены. Проверьте путь программы и повторите настройку.",
+                      "Firewall rules not confirmed. Check the app path and run setup again.")
+    if neighbors.bypassed(exe, data.get("bypass", ())):
         return tr("Программа ходит мимо VPN: она в исключениях. Уберите её оттуда.", "The program goes around the VPN: it's in "
                                                                           "the exceptions. Remove it from there.")
     if not data.get("vpn_port") or not data.get("selected"):
@@ -152,12 +184,15 @@ SUPPORTED = {"brave.exe": "Brave", "chrome.exe": "Google Chrome", "msedge.exe": 
 
 def require_route(rule, browser=None, url=None):
     if rule.route == "direct":
+        problem = reason(rule, {"strict": strict_gate.settings()}, browser, url)
+        if problem:
+            raise OSError(problem)
         return
     try:
         data = current()
         data["gateway"] = gateway(data)
         problem = reason(rule, data, browser, url)
-        if not problem and data["gateway"] and rule.kind == "app":
+        if not problem and rule.kind == "app" and (data["gateway"] or strict_gate.held(rule.target, data.get("strict") or {})):
             import firewall
             import os
             if os.path.normcase(rule.target) not in {os.path.normcase(path) for path in firewall.current()}:

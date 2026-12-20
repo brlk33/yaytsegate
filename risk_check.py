@@ -26,6 +26,10 @@ def refresh(port):
         info = leak_check.exit_info(port, timeout=10)
     except (OSError, ValueError):
         return
+    import clock
+    if clock.refresh_preview(info.get("zone", "")):
+        solved()
+        return
     if info.get("offset") is None:       # the country without its time: nothing new about the clock
         return
     hours = leak_check.zone_mismatch(info.get("offset"))
@@ -57,11 +61,10 @@ def current():
         zone = STATE["zone"]
     if not zone:
         return None
-    return tr(f"Часы компьютера отличаются от страны VPN ({zone['country']}) на {zone['hours']} ч. По разнице сайт "
-              f"поймёт, что вы через VPN. Откройте его из Яйцегейта: браузер покажет время страны VPN.",
-              f"This computer's clock differs from the VPN country ({zone['country']}) by {zone['hours']} h. The "
-              f"difference tells the site you use a VPN. Open it from Yaytsegate: the browser shows the VPN "
-              f"country's time.")
+    return tr(f"Часы Windows отличаются от времени выхода VPN ({zone['country']}) на {zone['hours']} ч. "
+              "Сайт может заметить разницу.",
+              f"Windows and the VPN exit ({zone['country']}) differ by {zone['hours']} h. "
+              "The site may notice this difference.")
 
 
 def zone_name():

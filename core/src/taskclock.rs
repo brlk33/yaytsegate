@@ -1,4 +1,4 @@
-//! Home time as an ordinary notification-area icon. No windows over Explorer or UI Automation.
+//! Home time or the last checked VPN time as an ordinary notification-area icon. No windows over Explorer or UI Automation.
 use serde_json::Value;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::SYSTEMTIME;
@@ -13,6 +13,16 @@ pub fn own_zone(settings: &Value) -> Option<String> {
         return None;
     }
     settings.get("zone_backup").and_then(Value::as_str).filter(|zone| !zone.is_empty()).map(str::to_string)
+}
+
+/// A preview must not override a saved home clock while a system change is active.
+pub fn vpn_display(settings: &Value) -> bool {
+    settings["zone_follow"] == "off" && settings["vpn_clock"] == true
+        && settings["zone_backup"].as_str().unwrap_or("").is_empty()
+}
+
+pub fn preview_zone(snapshot: &Value) -> Option<String> {
+    snapshot["windows"].as_str().filter(|name| !name.is_empty()).map(str::to_owned)
 }
 
 fn text(units: &[u16]) -> String {
@@ -94,6 +104,21 @@ mod tests {
         assert!(rules("No Such Zone").is_none());
         let (clock, date) = words(&here);
         assert!(!clock.is_empty() && !date.is_empty());
+    }
+
+    #[test]
+    fn vpn_display_requires_explicit_choice_and_unchanged_windows() {
+        let mut settings = json!({"zone_follow": "off", "own_clock": false});
+        assert!(!vpn_display(&settings));
+        settings["vpn_clock"] = json!(true);
+        assert!(vpn_display(&settings));
+        assert_eq!(preview_zone(&json!({"windows":"GMT Standard Time"})).unwrap(), "GMT Standard Time");
+        assert!(preview_zone(&json!({})).is_none());
+        settings["zone_follow"] = json!("on");
+        assert!(!vpn_display(&settings));
+        settings["zone_follow"] = json!("off");
+        settings["zone_backup"] = json!("UTC");
+        assert!(!vpn_display(&settings));
     }
 
     #[test]

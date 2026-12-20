@@ -113,7 +113,8 @@ impl<T> Default for Cached<T> {
 
 #[derive(Default)]
 struct Caches {
-    rules: Cached<Vec<Rule>>,
+    rules: Cached<Option<Vec<Rule>>>,
+    rules_stamp: Option<std::time::SystemTime>,
     bypass: Cached<HashSet<String>>,
     trackers_on: Cached<bool>,
     warn_on: Cached<bool>,
@@ -238,7 +239,7 @@ impl Policy {
     fn bypass(&self) -> HashSet<String> {
         let neighbors = file(&self.data, "neighbors.json");
         let mut names: HashSet<String> = neighbors.get("bypass").and_then(Value::as_array).map(|items| {
-            items.iter().filter_map(Value::as_str).map(exe_name).collect()
+            items.iter().filter_map(Value::as_str).map(rules::normcase).collect()
         }).unwrap_or_default();
         if neighbors.get("scan").and_then(Value::as_bool) != Some(false) {
             let running = (self.hooks.running)();
@@ -252,9 +253,14 @@ impl Policy {
         names
     }
 
-    fn rule_for(&self, host: &str, exe: Option<&str>) -> Option<Rule> {
-        let rules = self.caches.lock().unwrap().rules.get(2.0, || rules::load(&self.data));
-        rules::rule_for(&rules, host, exe).cloned()
+    fn checked_rules(&self) -> Option<Vec<Rule>> {
+        let mut caches = self.caches.lock().unwrap();
+        let stamp = std::fs::metadata(self.data.join(rules::FILE)).and_then(|m| m.modified()).ok();
+        if stamp != caches.rules_stamp {
+            caches.rules.forget();
+            caches.rules_stamp = stamp;
+        }
+        caches.rules.get(2.0, || rules::try_load(&self.data).ok())
     }
 
     /// The browser a rule site must open in: the private browser for "private only", else the rule's own.
@@ -339,7 +345,7 @@ impl Policy {
 
     /// Whether a rule's open tunnels may stay: the VPN is up and the rule's server is still the active one.
     pub fn still_fits(&self, rule_id: &str) -> bool {
-        let rules = self.caches.lock().unwrap().rules.get(2.0, || rules::load(&self.data));
+        let Some(rules) = self.checked_rules() else { return false };
         match rules.iter().find(|rule| rule.id == rule_id) {
             Some(rule) if rule.direct() => true,
             Some(rule) => self.tunnel_for(rule).is_some() || (self.satisfied(rule) && self.upstream().is_some()),
@@ -349,7 +355,7 @@ impl Policy {
 
     /// Servers that rules use, started together in our own xray.
     fn wanted_servers(&self) -> std::collections::BTreeSet<String> {
-        let rules = self.caches.lock().unwrap().rules.get(2.0, || rules::load(&self.data));
+        let rules = self.checked_rules().unwrap_or_default();
         rules.iter().filter(|rule| !rule.direct()).filter_map(|rule| self.profile(rule)).collect()
     }
 
@@ -402,10 +408,13 @@ impl Decider for Policy {
 
     fn decide(&self, host: &str, exe: Option<&str>, pid: Option<u32>) -> Decision {
         let decision = self.choose(host, exe, pid);
-        if decision.action == crate::gate::Action::Direct && self.upstream().is_none()
-            && exe.is_some_and(|exe| held(&file(&self.data, "strict.json"), exe)) {
-            return Decision::block(self.tr("VPN не работает, а этой программе без него выход закрыт.".into(),
-                                           "The VPN is down and this program may not go online without it.".into()), None);
+        if decision.action == crate::gate::Action::Direct {
+            let strict = file(&self.data, "strict.json");
+            if no_direct(&strict) || exe.is_some_and(|exe| held(&strict, exe))
+                || (exe.is_none() && strict["kill_firewall"] == true && strict["kill_mode"] == "apps") {
+                return Decision::block(self.tr("Kill switch запрещает прямое соединение.".into(),
+                                               "The kill switch forbids a direct connection.".into()), decision.rule);
+            }
         }
         decision
     }
@@ -423,19 +432,25 @@ fn held(strict: &Value, exe: &str) -> bool {
         && strict.get("kill_mode").and_then(Value::as_str) == Some("apps")
         && strict.get("kill_apps").and_then(Value::as_array).is_some_and(|items| items.iter()
             .filter_map(|item| item.get("exe").and_then(Value::as_str))
-            .any(|item| item.to_lowercase() == exe.to_lowercase()))
+            .any(|item| rules::normcase(item) == rules::normcase(exe)))
 }
 
 impl Policy {
     fn choose(&self, host: &str, exe: Option<&str>, pid: Option<u32>) -> Decision {
+        let Some(rules) = self.checked_rules() else {
+            return Decision::block(self.tr("Список правил не прочитан.".into(), "Cannot read routing rules.".into()), None);
+        };
+        let rule = rules::rule_for(&rules, host, exe).cloned();
+        if exe.is_none() && rule.is_none() && rules.iter().any(|r| r.kind == "app" && !r.direct()) {
+            return Decision::block(self.tr("Не удалось определить программу.".into(), "Unknown application.".into()), None);
+        }
         let name = exe.map(exe_name).unwrap_or_default();
         if !name.is_empty() {
             let bypass = self.caches.lock().unwrap().bypass.get(5.0, || self.bypass());
-            if bypass.contains(&name) {
+            if bypass.contains(&name) || exe.is_some_and(|path| bypass.contains(&rules::normcase(path))) {
                 return Decision::direct();
             }
         }
-        let rule = self.rule_for(host, exe);
         if let (Some(rule), Some(exe)) = (&rule, exe) {
             if let Some(refusal) = self.wrong_browser(rule, exe) {
                 return refusal;
@@ -562,6 +577,29 @@ mod tests {
         let mut value = json!({"id": id, "kind": kind, "name": id, "target": target});
         value.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
         value
+    }
+
+    #[test]
+    fn killswitch_beats_direct_and_unknown_clients_are_not_unprotected() {
+        let direct = rule("shop", "site", "https://shop.example", json!({"route":"direct"}));
+        let held = r"C:\VPN\shop.exe";
+        let mode = json!({"kill_firewall":true,"kill_mode":"apps","kill_apps":[{"exe":held}]});
+        for live in [true, false] {
+            let (p, _) = policy("held-conflict", json!([direct.clone()]), &[("strict.json", mode.clone())], live);
+            assert_ne!(p.decide("shop.example", Some(held), None).action, Action::Direct);
+            assert_eq!(p.decide("shop.example", None, None).action, Action::Block);
+            assert_eq!(p.decide("shop.example", Some(r"C:\Other\shop.exe"), None).action, Action::Direct);
+            let all = json!({"kill_firewall":true,"kill_mode":"all"});
+            let (p, _) = policy("all-conflict", json!([direct.clone()]), &[("strict.json", all)], live);
+            assert_ne!(p.decide("shop.example", Some(held), None).action, Action::Direct);
+        }
+    }
+
+    #[test]
+    fn broken_rules_must_not_look_like_empty_rules() {
+        let (p, _) = policy("bad-file", json!([]), &[], false);
+        std::fs::write(p.data.join(rules::FILE), b"{").unwrap();
+        assert_eq!(p.decide("shop.example", Some(r"C:\Browser.exe"), None).action, Action::Block);
     }
 
     #[test]

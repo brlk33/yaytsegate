@@ -77,7 +77,7 @@ pub struct Gate {
     pub last_block: Mutex<String>,
     tunnels: Mutex<HashMap<String, Vec<AbortHandle>>>,
     accept: Mutex<Option<AbortHandle>>,
-    owners: crate::owner::Owners,
+    reset: tokio::sync::watch::Sender<bool>,
     decider: Arc<dyn Decider>,
 }
 
@@ -95,7 +95,7 @@ impl Gate {
             last_block: Mutex::new(String::new()),
             tunnels: Mutex::new(HashMap::new()),
             accept: Mutex::new(None),
-            owners: Default::default(),
+            reset: tokio::sync::watch::channel(false).0,
             decider,
         });
         let serving = gate.clone();
@@ -103,7 +103,15 @@ impl Gate {
             loop {
                 let Ok((client, peer)) = listener.accept().await else { continue };
                 let gate = serving.clone();
-                tokio::spawn(async move { gate.handle(client, peer).await });
+                let mut reset = gate.reset.subscribe();
+                if *reset.borrow() { break; }
+                tokio::spawn(async move {
+                    tokio::select! {
+                        biased;
+                        _ = reset.changed() => {},
+                        _ = gate.handle(client, peer) => {},
+                    }
+                });
             }
         });
         *gate.accept.lock().unwrap() = Some(task.abort_handle());
@@ -111,9 +119,18 @@ impl Gate {
     }
 
     pub fn stop(&self) {
+        self.reset.send_replace(true);
         if let Some(task) = self.accept.lock().unwrap().take() {
             task.abort();
         }
+        for (_, handles) in self.tunnels.lock().unwrap().drain() {
+            handles.into_iter().for_each(|handle| handle.abort());
+        }
+    }
+
+    /// Old unruled connections can acquire a rule, too. Cancel pending handshakes as well as relays.
+    pub fn rules_changed(&self) {
+        self.reset.send_modify(|_| {});
         for (_, handles) in self.tunnels.lock().unwrap().drain() {
             handles.into_iter().for_each(|handle| handle.abort());
         }
@@ -133,7 +150,7 @@ impl Gate {
     fn owner(&self, peer: SocketAddr) -> (Option<u32>, Option<String>) {
         let SocketAddr::V4(peer) = peer else { return (None, None) };
         let pid = crate::owner::connection_owner(peer, SocketAddrV4::new(Ipv4Addr::LOCALHOST, self.port));
-        (pid, pid.and_then(|pid| self.owners.path(pid)))
+        (pid, pid.and_then(crate::owner::image_path))
     }
 
     async fn handle(self: Arc<Self>, mut client: TcpStream, peer: SocketAddr) {
@@ -206,9 +223,15 @@ impl Gate {
         if !rest.is_empty() && upstream.write_all(&rest).await.is_err() {
             return;
         }
+        // Dropping a JoinHandle detaches the task. Aborting here also closes a previously unruled relay.
+        struct AbortOnDrop(AbortHandle);
+        impl Drop for AbortOnDrop {
+            fn drop(&mut self) { self.0.abort(); }
+        }
         let relay = tokio::spawn(async move {
             let _ = tokio::io::copy_bidirectional(&mut client, &mut upstream).await;
         });
+        let _guard = AbortOnDrop(relay.abort_handle());
         let key = decision.rule.clone().unwrap_or_default();
         if !key.is_empty() {
             self.tunnels.lock().unwrap().entry(key.clone()).or_default().push(relay.abort_handle());
@@ -228,12 +251,13 @@ impl Gate {
         let connect_to = |address: String| async move {
             timeout(Duration::from_secs(10), TcpStream::connect(address)).await.map_err(std::io::Error::other)?
         };
+        let endpoint = if host.contains(':') { format!("[{host}]:{port}") } else { format!("{host}:{port}") };
         if decision.action == Action::Vpn {
             let upstream_port = decision.port.or_else(|| self.decider.upstream()).ok_or_else(|| std::io::Error::other("no VPN"))?;
             let mut upstream = connect_to(format!("127.0.0.1:{upstream_port}")).await?;
             let _ = upstream.set_nodelay(true);
             if connect {
-                upstream.write_all(format!("CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n\r\n").as_bytes()).await?;
+                upstream.write_all(format!("CONNECT {endpoint} HTTP/1.1\r\nHost: {endpoint}\r\n\r\n").as_bytes()).await?;
                 let (reply, extra) = timeout(Duration::from_secs(20), read_head(&mut upstream)).await
                     .map_err(std::io::Error::other)?.ok_or_else(|| std::io::Error::other("no reply"))?;
                 if reply.split(' ').nth(1) != Some("200") {
@@ -248,7 +272,7 @@ impl Gate {
             }
             Ok(upstream)
         } else {
-            let mut upstream = connect_to(format!("{host}:{port}")).await?;
+            let mut upstream = connect_to(endpoint).await?;
             let _ = upstream.set_nodelay(true);
             if connect {
                 client.write_all(b"HTTP/1.1 200 Connection established\r\n\r\n").await?;

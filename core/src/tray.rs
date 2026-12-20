@@ -155,7 +155,7 @@ fn add(window: isize) {
 }
 
 fn refresh_clock(window: isize, recreated: bool) {
-    use crate::taskclock::{own_zone, pixels, rules, time_in, words};
+    use crate::taskclock::{own_zone, pixels, preview_zone, rules, time_in, vpn_display, words};
     use std::cell::RefCell;
     thread_local! {
         static ZONE: RefCell<Option<(String, windows::Win32::System::Time::DYNAMIC_TIME_ZONE_INFORMATION)>> =
@@ -167,9 +167,16 @@ fn refresh_clock(window: isize, recreated: bool) {
     let mut data = base(window);
     data.id = 2;
     LAST.with(|last| {
-        let mut last = last.borrow_mut();
+        let Ok(mut last) = last.try_borrow_mut() else { return };
         if recreated { *last = None; }
-        let time = own_zone(&settings).and_then(|name| ZONE.with(|saved| {
+        let (zone, title) = if vpn_display(&settings) {
+            let snapshot = crate::state::read_json(&shared.data.join("vpn-clock.json")).unwrap_or_default();
+            let city = snapshot["iana"].as_str().unwrap_or("");
+            (preview_zone(&snapshot), format!("{} · {city}", tr("VPN при проверке", "Last VPN check")))
+        } else {
+            (own_zone(&settings), tr("Моё время", "My time"))
+        };
+        let time = zone.and_then(|name| ZONE.with(|saved| {
             let mut saved = saved.borrow_mut();
             if saved.as_ref().is_none_or(|(old, _)| *old != name) {
                 *saved = rules(&name).map(|zone| (name, zone));
@@ -181,7 +188,7 @@ fn refresh_clock(window: isize, recreated: bool) {
             return;
         };
         let (clock, date) = words(&time);
-        let tip = format!("{} · {clock} · {date}", tr("Моё время", "My time"));
+        let tip = format!("{title} · {clock} · {date}");
         let size = unsafe { GetSystemMetrics(49) }.clamp(16, 128);
         if last.as_ref().is_some_and(|(before, side)| *before == tip && *side == size) { return; }
         let image = pixels(time.wHour, time.wMinute, size as usize);

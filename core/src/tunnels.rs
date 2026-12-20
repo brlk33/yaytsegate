@@ -34,6 +34,7 @@ type Health = Arc<Mutex<HashMap<String, (Instant, bool, bool)>>>;
 
 #[derive(Default)]
 struct Inner {
+    root: Option<PathBuf>,
     ports: HashMap<String, u16>,
     running: BTreeSet<String>,
     skipped: HashMap<String, String>,
@@ -47,7 +48,7 @@ struct Inner {
 
 /// When v2rayN's server list (guiNDB.db and its journal) last changed.
 fn list_stamp(root: &std::path::Path) -> Option<std::time::SystemTime> {
-    let folder = root.join("guiConfigs");
+    let folder = crate::v2rayn::configs(root);
     ["guiNDB.db", "guiNDB.db-wal"].iter()
         .filter_map(|name| std::fs::metadata(folder.join(name)).and_then(|meta| meta.modified()).ok())
         .max()
@@ -181,6 +182,11 @@ impl Tunnels {
     /// use (started together, so a new rule rarely restarts xray).
     pub fn port_for(&self, server: &str, root: Option<PathBuf>, wanted: impl FnOnce() -> BTreeSet<String>) -> Route {
         let mut inner = self.inner.lock().unwrap();
+        if inner.root != root {
+            self.stop_locked(&mut inner);
+            *inner = Inner { root: root.clone(), ..Default::default() };
+            self.health.lock().unwrap().clear();
+        }
         inner.used = Some(Instant::now());
         // A subscription update can change a server under the same id: start xray again with fresh settings.
         let mut changed = false;
@@ -189,6 +195,8 @@ impl Tunnels {
                 inner.looked = Some(Instant::now());
                 let stamp = list_stamp(root);
                 if inner.child.is_some() && stamp != inner.stamp {
+                    self.stop_locked(&mut inner);
+                    self.health.lock().unwrap().clear();
                     changed = true;
                     inner.skipped.clear();
                     inner.failed = None;
@@ -222,6 +230,8 @@ impl Tunnels {
         match self.launch(&mut inner, &root, servers) {
             Ok(()) => {}
             Err(error) => {
+                self.stop_locked(&mut inner);
+                self.health.lock().unwrap().clear();
                 inner.failed = Some((Instant::now(), error.clone()));
                 return if inner.skipped.contains_key(server) { Route::Unsupported } else { Route::Down(error) };
             }
@@ -272,7 +282,8 @@ impl Tunnels {
             .filter_map(|item| item.as_str().map(str::to_string)).collect();
         let up = inner.child.as_mut().is_some_and(|child| matches!(child.try_wait(), Ok(None)));
         let stamp = list_stamp(root);
-        if up && running == inner.running && stamp == inner.stamp {
+        if up && running == inner.running && stamp == inner.stamp
+            && running.iter().all(|server| alive(inner.ports[server])) {
             return Ok(());   // only unsupported servers were added: the running xray stays as it is
         }
         if let Some(mut old) = inner.child.take() {
@@ -387,6 +398,27 @@ pub mod tests {
             !ports.lock().unwrap().get(&port).is_some_and(|server| server.starts_with("dead"))
         });
         tunnels
+    }
+
+    #[test]
+    fn changing_client_invalidates_reused_server_id() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let tunnels = fake(Arc::default(), calls.clone());
+        for root in [r"C:\fixture-a",r"C:\fixture-b"] {
+            assert!(matches!(tunnels.port_for("same",Some(root.into()),BTreeSet::new),Route::Port(_)));
+        }
+        tunnels.stop();
+        assert_eq!(calls.load(Ordering::SeqCst),2);
+    }
+
+    #[test]
+    fn partial_start_does_not_publish_a_running_server() {
+        let mut tunnels = fake(Arc::default(),Arc::default());
+        tunnels.start = Arc::new(|_,_| Command::new("cmd").args(["/c","exit","1"]).spawn());
+        tunnels.ask = Arc::new(|_| Ok(r#"{"xray":"x","config":"c","ok":["a"]}"#.into()));
+        assert!(matches!(tunnels.port_for("a",Some(r"C:\fixture".into()),BTreeSet::new),Route::Down(_)));
+        assert!(tunnels.running().is_empty());
+        assert!(tunnels.inner.lock().unwrap().child.is_none());
     }
 
     #[test]

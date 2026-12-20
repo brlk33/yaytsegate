@@ -122,23 +122,6 @@ class GateTests(unittest.TestCase):
         self.assertEqual(status, "403")
         self.assertEqual(self.gate.counts["block"], 1)
 
-    def test_ozon_assets_inherit_only_direct_storefront_and_respect_explicit_rules(self):
-        storefront = routing_rules.make_rule("site", "Ozon", "https://www.ozon.ru", None,
-                                             id="ozon", route="direct")
-        vpn_storefront = routing_rules.make_rule("site", "Ozon", "https://www.ozon.ru", None, id="ozon-vpn")
-        self.rules[:] = [vpn_storefront]
-        self.assertIsNone(self.policy.rule_for("ir.ozone.ru", None))
-        self.rules[:] = [storefront]
-        self.policy.cache.clear()
-        for host in ("ir.ozone.ru", "CDN.OZONE.RU.", "cdn1.ozone.ru"):
-            self.assertEqual(self.policy.decide(host, None).action, "direct")
-        self.assertIsNone(self.policy.rule_for("other.ozone.ru", None))
-        self.assertIsNone(self.policy.rule_for("ir.ozone.ru.example", None))
-        self.rules.append(routing_rules.make_rule("site", "Explicit", "https://ir.ozone.ru", None, id="explicit"))
-        self.policy.cache.clear()
-        self.assertEqual(self.policy.rule_for("ir.ozone.ru", None).id, "explicit")
-        self.assertEqual(self.policy.decide("ir.ozone.ru", None).action, "vpn")
-
     def test_other_sites_fall_back_to_direct_unless_kill_switch(self):
         self.client.running = False
         decision = self.policy.decide("example.org")

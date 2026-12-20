@@ -67,6 +67,12 @@ def _shortcut_targets():
     return found
 
 
+def drives():
+    for drive in os.listdrives():
+        if ct.windll.kernel32.GetDriveTypeW(drive) == 3:  # local fixed drives, including H: through Z:
+            yield Path(drive)
+
+
 def _searched():
     """Portable v2rayN unpacked into a usual folder: Downloads, Desktop, Documents, a drive root."""
     home = Path(os.environ.get("USERPROFILE", ""))
@@ -75,10 +81,10 @@ def _searched():
         places += [(home / name, 3) for name in ("Downloads", "Desktop", "Documents", "OneDrive/Desktop")] + [(home, 2)]
     if os.environ.get("LOCALAPPDATA"):
         places.append((Path(os.environ["LOCALAPPDATA"]) / "Microsoft" / "WinGet" / "Packages", 3))
-    for letter in "CDEFG":
-        drive = Path(f"{letter}:/")
-        if drive.exists():
-            places.append((drive, 2))
+    for drive in drives():
+        places.append((drive, 2))
+        for folder in ("Program Files", "Program Files (x86)", "Programs", "Soft", "Tools"):
+            places.append((drive / folder, 2))
     for root, depth in places:
         for level in range(1, depth + 1):
             try:
@@ -91,27 +97,39 @@ def _searched():
 SEARCHED = [0.0]
 
 
-def candidates():
+def remembered():
     try:
-        yield Path(V2RAY_PATH.read_text(encoding="utf-8").strip())
-    except OSError:
-        pass
+        path = Path(V2RAY_PATH.read_text(encoding="utf-8-sig").strip())
+        return path if path.is_absolute() else None
+    except (OSError, ValueError):
+        return None
+
+
+def running_folders():
     for process in psutil.process_iter(["name"]):
         if (process.info.get("name") or "").casefold() == V2RAY_NAME.casefold():
             try:
-                yield Path(process.exe()).parent
-            except psutil.Error:
-                pass
+                yield Path(process.exe()).resolve().parent
+            except (OSError, psutil.Error):
+                try:
+                    yield process_details(process.pid)[0].parent
+                except (Closed, OSError):
+                    yield None  # an unreadable process is not permission to start a second copy
+
+
+def candidates():
+    saved = remembered()
+    if saved:
+        yield saved
+    yield from (folder for folder in running_folders() if folder)
     for folder in ("ProgramFiles", "LOCALAPPDATA", "ProgramFiles(x86)", "APPDATA"):
         if os.environ.get(folder):
             yield Path(os.environ[folder]) / "v2rayN"
     if os.environ.get("LOCALAPPDATA"):
         yield Path(os.environ["LOCALAPPDATA"]) / "Programs" / "v2rayN"
-    for letter in "CDEFG":
-        drive = Path(f"{letter}:/")
-        if drive.exists():
-            for relative in COMMON_FOLDERS:
-                yield drive / relative
+    for drive in drives():
+        for relative in COMMON_FOLDERS:
+            yield drive / relative
     yield from _shortcut_targets()
 
 
@@ -130,14 +148,19 @@ def find_v2ray(deep=False):
     return Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "v2rayN"
 
 
-def remember(root):
+def remember(root, *, required=False):
+    global _root, ROOT
+    root = Path(root)
     try:
-        if V2RAY_PATH.is_file() and V2RAY_PATH.read_text(encoding="utf-8").strip() == str(root):
-            return
-        V2RAY_PATH.parent.mkdir(parents=True, exist_ok=True)
-        V2RAY_PATH.write_text(str(root), encoding="utf-8")
+        if remembered() != root:
+            V2RAY_PATH.parent.mkdir(parents=True, exist_ok=True)
+            temp = V2RAY_PATH.with_suffix(f".{os.getpid()}.{ct.windll.kernel32.GetCurrentThreadId()}.tmp")
+            temp.write_text(str(root), encoding="utf-8")
+            temp.replace(V2RAY_PATH)
     except OSError:
-        pass
+        if required:
+            raise
+    _root = ROOT = root
 
 
 def valid_v2ray(root):
@@ -153,13 +176,13 @@ _root = None
 def root():
     """The v2rayN folder, looked up again whenever the remembered one disappears."""
     global _root, ROOT
+    saved = remembered()
+    if saved and saved != _root and valid_v2ray(saved):
+        _root = ROOT = saved
     if _root is None or not valid_v2ray(_root):
         _root = find_v2ray()
         ROOT = _root
     return _root
-
-
-ROOT = root()
 
 
 class Closed(Exception):
@@ -225,6 +248,56 @@ def process_details(pid):
         api.CloseHandle(handle)
 
 
+def ensure_single(exe):
+    if Path(exe).name.casefold() != V2RAY_NAME.casefold():
+        return
+    for other in running_folders():
+        if other != Path(exe).resolve().parent:
+            raise OSError(tr("Уже запущена другая копия v2rayN. Закройте её или выберите её папку.",
+                             "Another copy of v2rayN is running. Close it or select its folder.") +
+                          (f"\n{other}" if other else ""))
+
+
+def profile_count(folder):
+    import sqlite3
+    from contextlib import closing
+    try:
+        uri = (folder / "guiNDB.db").as_uri() + "?mode=ro&immutable=1"
+        with closing(sqlite3.connect(uri, uri=True, timeout=0.2)) as db:
+            return db.execute("SELECT COUNT(*) FROM ProfileItem").fetchone()[0]
+    except (sqlite3.Error, ValueError):
+        return None
+
+
+def installation_info(folder):
+    own = folder / "guiConfigs"
+    local = Path(os.environ.get("LOCALAPPDATA", "")) / "v2rayN" / "guiConfigs"
+    lines = []
+    for path in dict.fromkeys((own, local)):
+        if path.is_absolute() and (path / "guiNDB.db").is_file():
+            count = profile_count(path)
+            number = str(count) if count is not None else "?"
+            lines.append(tr(f"Профилей — {number}", f"Profiles — {number}") + f" · {path}")
+    if len(lines) > 1:
+        lines.append(tr("Найдены две базы. При разных правах запуска v2rayN может открыть разные профили.",
+                        "Two databases found. Running v2rayN with different permissions may change the profiles shown."))
+    return "\n".join(lines)
+
+
+def installations():
+    """Explicit scan for the picker. Never launch a candidate or change the selection here."""
+    from itertools import chain
+    running = set(running_folders())
+    found = {}
+    for folder in chain(candidates(), _searched()):
+        if not valid_v2ray(folder):
+            continue
+        folder = folder.resolve()
+        if folder not in found:
+            found[folder] = (folder in running, installation_info(folder))
+    return sorted(found.items(), key=lambda item: (not item[1][0], item[0] != remembered()))
+
+
 def v2ray_running(root):
     expected = (root / V2RAY_NAME).resolve()
     for process in psutil.process_iter(["name"]):
@@ -236,3 +309,6 @@ def v2ray_running(root):
             except (OSError, psutil.Error):
                 continue
     return False
+
+
+ROOT = root()

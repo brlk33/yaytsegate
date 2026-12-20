@@ -114,8 +114,22 @@ def uptime():
 
 def pids_of(exe):
     import psutil
+    import gate
     name = Path(exe).name.casefold()
-    return {process.pid for process in psutil.process_iter(["name"]) if (process.info.get("name") or "").casefold() == name}
+    pids = set()
+    for process in psutil.process_iter(["name"]):
+        if (process.info.get("name") or "").casefold() != name:
+            continue
+        try:
+            path = process.exe()
+        except (OSError, psutil.Error):
+            try:
+                path = gate.process_details(process.pid)[0]
+            except (OSError, gate.Closed):
+                continue
+        if path and same(path, exe):
+            pids.add(process.pid)
+    return pids
 
 
 def hide_windows(pids):
@@ -145,6 +159,11 @@ def start_quietly(log=None):
     exe = quiet_exe()
     if not exe or not Path(exe).is_file() or uptime() > 600:
         return
+    import gate
+    if Path(exe).name.casefold() == gate.V2RAY_NAME.casefold():
+        if gate.remembered() and not same(Path(exe).parent, gate.remembered()):
+            return
+        gate.ensure_single(exe)
     pids = pids_of(exe)   # one look at the process list; then only window checks, which cost almost nothing
     if not pids:
         try:   # a DNS chosen while the VPN ran is written now, before the VPN app starts

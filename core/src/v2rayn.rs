@@ -91,6 +91,13 @@ pub fn running(root: &Path) -> bool {
     found != 0
 }
 
+/// A saved port can be taken over by a different proxy after the client exits.
+pub fn owns_port(root: &Path, port: u16) -> bool {
+    let Some(pid) = crate::owner::listener(port) else { return false };
+    let Some(path) = crate::owner::image_path(pid) else { return false };
+    Path::new(&crate::rules::normcase(&path)).starts_with(crate::rules::normcase(&root.to_string_lossy()))
+}
+
 pub fn port_alive(port: u16) -> bool {
     let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     std::net::TcpStream::connect_timeout(&address, std::time::Duration::from_millis(400)).is_ok()

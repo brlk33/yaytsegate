@@ -63,6 +63,11 @@ fn text(data: &[u8]) -> String {
     String::from_utf16_lossy(&units[..end])
 }
 
+pub fn has_pac() -> bool {
+    let Ok(key) = open(0x20019) else { return true };
+    query(&key, "AutoConfigURL").is_some_and(|(_, data)| !text(&data).trim().is_empty())
+}
+
 pub fn read() -> std::io::Result<Setting> {
     let key = open(0x20019)?; // KEY_READ
     let enable = match query(&key, "ProxyEnable") {
@@ -74,12 +79,17 @@ pub fn read() -> std::io::Result<Setting> {
 }
 
 pub fn write(setting: &Setting) -> std::io::Result<()> {
+    let previous = read()?;
     let key = open(0x0002)?; // KEY_SET_VALUE
     let check = |code: i32| if code == 0 { Ok(()) } else { Err(std::io::Error::from_raw_os_error(code)) };
     unsafe {
-        let enable = setting.enable.to_le_bytes();
-        check(RegSetValueExW(key.0, wide("ProxyEnable").as_ptr(), 0, 4, enable.as_ptr(), 4))?;
+        if setting.enable != previous.enable {
+            let enable = setting.enable.to_le_bytes();
+            check(RegSetValueExW(key.0, wide("ProxyEnable").as_ptr(), 0, 4, enable.as_ptr(), 4))?;
+        }
         for (name, value) in [("ProxyServer", &setting.server), ("ProxyOverride", &setting.override_)] {
+            if (name == "ProxyServer" && *value == previous.server)
+                || (name == "ProxyOverride" && *value == previous.override_) { continue; }
             let data = wide(value);
             check(RegSetValueExW(key.0, wide(name).as_ptr(), 0, 1, data.as_ptr().cast(), (data.len() * 2) as u32))?;
         }

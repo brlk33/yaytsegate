@@ -3,6 +3,7 @@
 //! user keeps ("coexist") that holds the system proxy is left alone: strict mode waits.
 use crate::gate::{Decider, Gate, DEFAULT_PORT};
 use crate::policy::Policy;
+use crate::direct_sites;
 use crate::proxy::{self, Setting};
 use crate::state;
 use serde_json::{json, Value};
@@ -35,11 +36,15 @@ pub struct Registry {
     pub write: Box<dyn Fn(&Setting) -> std::io::Result<()> + Send>,
     /// Name of a kept neighbour tool listening on this port, if any.
     pub holder: Box<dyn Fn(u16) -> Option<String> + Send>,
+    pub client_proxy: Box<dyn Fn(u16) -> bool + Send>,
 }
 
 impl Registry {
     pub fn system(data: PathBuf) -> Self {
-        Self { read: Box::new(proxy::read), write: Box::new(proxy::write), holder: Box::new(move |port| holder(&data, port)) }
+        let dir = data.clone();
+        Self { read: Box::new(proxy::read), write: Box::new(proxy::write),
+               client_proxy: Box::new(move |port| direct_sites::client_proxy(&dir, port)),
+               holder: Box::new(move |port| holder(&data, port)) }
     }
 }
 
@@ -61,11 +66,12 @@ pub struct Keeper {
     pub gate: Option<Arc<Gate>>,
     pub issue: String,
     pub yielded: String,
+    applied: Option<(Option<std::time::SystemTime>, Value)>,
 }
 
 impl Keeper {
     pub fn new(data: PathBuf, policy: Arc<Policy>, registry: Registry, runtime: tokio::runtime::Handle) -> Self {
-        Self { data, policy, registry, runtime, gate: None, issue: String::new(), yielded: String::new() }
+        Self { data, policy, registry, runtime, gate: None, issue: String::new(), yielded: String::new(), applied: None }
     }
 
     fn settings(&self) -> serde_json::Map<String, Value> {
@@ -83,16 +89,25 @@ impl Keeper {
 
     /// One pass; call it from the background loop (not from a tokio thread).
     pub fn tick(&mut self) -> std::io::Result<()> {
-        let mut state = self.settings();
+        let mut state = if self.data.join(FILE).try_exists()? {
+            state::read_json(&self.data.join(FILE))?.as_object().cloned()
+                .ok_or_else(|| std::io::Error::other("invalid strict.json"))?
+        } else { Default::default() };
         let english = crate::policy::english(&self.data);
         if state.get("enabled").and_then(Value::as_bool) != Some(true) {
             if self.gate.is_some() || state.get("claimed").and_then(Value::as_bool) == Some(true) {
                 self.release(&state)?;
             }
+            let global = state.get("kill_firewall") == Some(&Value::Bool(true))
+                && state.get("kill_mode").and_then(Value::as_str) == Some("all");
+            let port = if global { None } else { (self.policy.hooks.proxy_port)() };
+            direct_sites::sync(&self.data, &self.registry, port)?;
             self.issue.clear();
             return Ok(());
         }
+        // The gateway evaluates rules itself. Never leave our bypasses on its proxy or saved state.
         if self.gate.is_none() {
+            direct_sites::sync(&self.data, &self.registry, None)?;
             let wanted = state.get("port").and_then(Value::as_u64).map(|p| p as u16).unwrap_or(DEFAULT_PORT);
             let decider: Arc<dyn Decider> = self.policy.clone();
             let gate = self.runtime.block_on(Gate::start(wanted, decider))?;
@@ -102,6 +117,14 @@ impl Keeper {
             self.gate = Some(gate);
         }
         let gate = self.gate.clone().unwrap();
+        let stamp = std::fs::metadata(self.data.join(crate::rules::FILE)).and_then(|m| m.modified()).ok();
+        let client = std::fs::metadata(self.data.join("v2ray-path.txt")).and_then(|m| m.modified()).ok();
+        let next = (stamp, json!([client, state.get("kill_firewall"), state.get("kill_mode"), state.get("kill_all"), state.get("kill_apps")]));
+        if self.applied.as_ref().is_some_and(|old| old != &next) {
+            self.policy.forget_selected(true);
+            gate.rules_changed();
+        }
+        self.applied = Some(next);
         let ours = format!("127.0.0.1:{}", gate.port);
         let current = (self.registry.read)()?;
         self.yielded.clear();
@@ -150,7 +173,7 @@ impl Keeper {
             let saved = state.get("saved").cloned().unwrap_or(Value::Null);
             let port = state.get("port").and_then(Value::as_u64).unwrap_or(0);
             let result = (self.registry.read)().and_then(|current| {
-                if current.server.ends_with(&format!(":{port}")) {
+                if current.enable == 1 && current.server == format!("127.0.0.1:{port}") {
                     (self.registry.write)(&Setting {
                         enable: saved.get("enable").and_then(Value::as_u64).unwrap_or(0) as u32,
                         server: saved.get("server").and_then(Value::as_str).unwrap_or("").to_string(),
@@ -160,8 +183,8 @@ impl Keeper {
                     Ok(())
                 }
             });
-            self.update(json!({"claimed": false, "saved": null}));
             result?;
+            self.update(json!({"claimed": false, "saved": null}));
         }
         Ok(())
     }
@@ -170,6 +193,7 @@ impl Keeper {
     /// still points at the gate, so no browser is left talking to a port nobody listens on. The next core
     /// takes it again on its first pass.
     pub fn give_back(data: &std::path::Path, registry: &Registry) -> bool {
+        let _ = direct_sites::sync(data, registry, None);
         let state = state::read_json(&data.join(FILE)).ok().and_then(|v| v.as_object().cloned()).unwrap_or_default();
         if state.get("claimed").and_then(Value::as_bool) != Some(true) {
             return false;
@@ -177,7 +201,7 @@ impl Keeper {
         let saved = state.get("saved").cloned().unwrap_or(Value::Null);
         let port = state.get("port").and_then(Value::as_u64).unwrap_or(0);
         let Ok(current) = (registry.read)() else { return false };
-        if !(current.enable == 1 && current.server.ends_with(&format!(":{port}"))) {
+        if !(current.enable == 1 && current.server == format!("127.0.0.1:{port}")) {
             return false;
         }
         let restored = (registry.write)(&Setting {

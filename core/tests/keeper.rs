@@ -40,6 +40,7 @@ fn keeper(name: &str, start: Setting, holder: Option<&'static str>, runtime: &to
             Ok(())
         }),
         holder: Box::new(move |_| holder.map(str::to_string)),
+        client_proxy: Box::new(move |_| holder.is_none()),
     };
     let policy = Arc::new(Policy::new(data.clone(), hooks()));
     (Keeper::new(data, policy, registry, runtime.handle().clone()), Fake { setting, writes })
@@ -116,4 +117,47 @@ fn a_core_that_ends_without_release_gives_the_proxy_back() {
     assert!(!Keeper::give_back(&keeper.data, &keeper.registry), "nothing to give back twice");
     let events = std::fs::read_to_string(keeper.data.join("logs").join("events.jsonl")).unwrap();
     assert!(events.contains("\"comp\":\"proxy\"") && events.contains("\"act\":\"restore\""));
+}
+
+#[test]
+fn foreign_proxy_on_the_same_port_is_not_ours_to_restore() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let (mut k, fake) = keeper("foreign", v2rayn_proxy(), None, &runtime);
+    k.tick().unwrap();
+    let other = Setting { enable: 1, server: format!("proxy.example:{}", k.gate.as_ref().unwrap().port), override_: "manual".into() };
+    *fake.setting.lock().unwrap() = other.clone();
+    assert!(!Keeper::give_back(&k.data, &k.registry));
+    k.release(strict(&k).as_object().unwrap()).unwrap();
+    assert_eq!(*fake.setting.lock().unwrap(), other);
+}
+
+#[test]
+fn direct_sites_follow_proxy_resets_mode_changes_and_removals() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let (mut k, fake) = keeper("direct-sites", v2rayn_proxy(), None, &runtime);
+    let set_strict = |on| state::write_json(&k.data.join("strict.json"),
+        &json!({"enabled":on,"port":0}), false).unwrap();
+    set_strict(false);
+    let file = k.data.join("routing-rules.json");
+    state::write_json(&file, &json!([{"id":"shop","kind":"site","name":"shop",
+        "target":"https://shop.example/cart","route":"direct"}]),false).unwrap();
+    let direct = "localhost;<local>;*.shop.example;shop.example";
+    k.tick().unwrap();
+    assert_eq!(fake.setting.lock().unwrap().override_, direct);
+    k.tick().unwrap();
+    assert_eq!(*fake.writes.lock().unwrap(),1);
+    *fake.setting.lock().unwrap() = v2rayn_proxy();
+    k.tick().unwrap();
+    assert_eq!(fake.setting.lock().unwrap().override_, direct);
+    state::write_json(&k.data.join("strict.json"), &json!({"enabled":true,"port":0}), false).unwrap();
+    k.tick().unwrap();
+    assert!(!fake.setting.lock().unwrap().override_.contains("shop.example"));
+    let mut value = strict(&k);
+    value["enabled"] = json!(false);
+    state::write_json(&k.data.join("strict.json"),&value,false).unwrap();
+    k.tick().unwrap();
+    assert_eq!(fake.setting.lock().unwrap().override_, direct);
+    state::write_json(&file, &json!([]), false).unwrap();
+    k.tick().unwrap();
+    assert_eq!(*fake.setting.lock().unwrap(),v2rayn_proxy());
 }

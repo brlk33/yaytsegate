@@ -99,7 +99,7 @@ def package_installer(files):
             if file.is_file():
                 archive.write(file, file.relative_to(files).as_posix())
     freeze(Path(product.INSTALLER).stem, "setup_launcher.py", DIST,
-           "--onefile", "--version-file", version_file(product.NAME + " — установка"), "--add-data", str(payload) + ":.",
+           "--onefile", "--version-file", version_file(product.NAME + " — установка"), "--add-data", str(payload) + ":.", 
            *(part for side in (92, 138, 184)
              for part in ("--add-data", str(ROOT / "assets" / f"setup-{side}.png") + ":assets")))
     print(DIST / product.INSTALLER)

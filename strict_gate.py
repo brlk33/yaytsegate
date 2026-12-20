@@ -184,6 +184,15 @@ def matches(host, domains):
     return any(host == item or host.endswith("." + item) for item in domains)
 
 
+def site_rule(host, rules):
+    """Same priority as the native gateway. VPN beats direct, then the most specific site wins."""
+    def priority(rule):
+        own = (urlsplit(rule.target).hostname or "").casefold().strip(".").removeprefix("www.")
+        return getattr(rule, "route", "vpn") != "direct", len(own) if matches(host, {own}) else 0
+    return max((rule for rule in rules if rule.kind == "site" and matches(host, site_domains(rule))),
+               key=priority, default=None)
+
+
 class Policy:
     """Decides where each connection goes. All collaborators are replaceable for tests."""
 
@@ -234,18 +243,12 @@ class Policy:
     def rule_for(self, host, exe):
         rules = self.cached("rules", 2.0, lambda: list(self.rules()))
         # A site keeps its rule whichever program opens it; then the program's own rule.
-        for rule in rules:
-            if rule.kind == "site" and matches(host, site_domains(rule)):
-                return rule
+        site = site_rule(host, rules)
+        if site:
+            return site
         for rule in rules:
             if rule.kind == "app" and exe and os.path.normcase(rule.target) == os.path.normcase(exe):
                 return rule
-        # Ozon assets inherit only the direct storefront rule, after all explicit rules.
-        if host.casefold().strip(".") in {"ir.ozone.ru", "cdn.ozone.ru", "cdn1.ozone.ru"}:
-            storefront = next((rule for rule in rules if rule.kind == "site"
-                               and matches("ozon.ru", site_domains(rule))), None)
-            if storefront is not None and storefront.route == "direct":
-                return storefront
         return None
 
     def risky(self, rule, host, name):
@@ -292,16 +295,22 @@ class Policy:
 
     def decide(self, host, exe=None):
         decision = self.choose(host, exe)
-        if decision.action == "direct" and exe and held(exe) and not self.upstream():
-            return Decision("block", tr("VPN не работает, а этой программе без него выход закрыт.",
-                                        "The VPN is down and this program may not go online without it."))
+        if decision.action == "direct":
+            state = settings()
+            if no_direct(state) or held(exe, state) or (not exe and kill_mode(state) == "apps"):
+                return Decision("block", tr("Kill switch запрещает прямое соединение.",
+                                            "The kill switch forbids a direct connection."))
         return decision
 
     def choose(self, host, exe=None):
+        import neighbors
         name = Path(exe).name.casefold() if exe else ""
-        if name and name in self.cached("bypass", 5.0, lambda: set(self.bypass())):
+        if name and neighbors.bypassed(exe, self.cached("bypass", 5.0, lambda: set(self.bypass()))):
             return Decision("direct")
         rule = self.rule_for(host, exe)
+        if not exe and not rule and any(r.kind == "app" and getattr(r, "route", "vpn") != "direct"
+                                         for r in self.cached("rules", 2.0, lambda: list(self.rules()))):
+            return Decision("block", tr("Не удалось определить программу.", "Unknown application."))
         if rule is not None and name and (getattr(rule, "private_only", False) or getattr(rule, "browser", None)):
             refusal = self.not_private(rule, host, exe)
             if refusal:
@@ -517,7 +526,8 @@ class Gate:
             if decision.action == "vpn":
                 upstream = socket.create_connection(("127.0.0.1", self.policy.upstream()), timeout=10)
                 if connect:
-                    upstream.sendall(f"CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n\r\n".encode())
+                    endpoint = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+                    upstream.sendall(f"CONNECT {endpoint} HTTP/1.1\r\nHost: {endpoint}\r\n\r\n".encode())
                     reply, extra = read_head(upstream)
                     if not reply or reply.split(" ")[1:2] != ["200"]:
                         client.sendall(b"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
@@ -632,7 +642,7 @@ class Keeper:
         if state.get("claimed"):
             try:
                 enable, server, _override = self.read()
-                if server.endswith(f":{state.get('port')}"):
+                if enable == 1 and server == f"127.0.0.1:{state.get('port')}":
                     self.write(saved.get("enable", 0), saved.get("server", ""), saved.get("override", ""))
             finally:
                 update(claimed=False, saved=None)

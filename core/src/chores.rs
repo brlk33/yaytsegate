@@ -84,9 +84,9 @@ pub fn run(data: std::path::PathBuf, policy: Arc<Policy>, tray: Arc<Shared>) {
                             crate::killswitch::run_helper();
                             busy.store(false, Ordering::Release);
                         });
+                        checked_at = std::time::SystemTime::now();
                     }
                     adapters = Some(now);
-                    checked_at = std::time::SystemTime::now();
                 }
             } else {
                 adapters = None;

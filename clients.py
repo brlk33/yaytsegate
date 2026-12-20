@@ -343,10 +343,38 @@ _PROBED = {}
 def scan():
     found = {}
     user = psutil.Process().username().casefold()
+    root = gate.root()
+    if not gate.valid_v2ray(root):
+        root = gate.find_v2ray(deep=True)
+    confirmed = preferences().get("confirmed_v2ray")
+    if not confirmed or not Path(confirmed).is_file():
+        running = set()
+        for process in psutil.process_iter(["name"]):
+            if (process.info.get("name") or "").casefold() == gate.V2RAY_NAME.casefold():
+                try:
+                    if process.username().casefold() == user:
+                        running.add(Path(process.exe()).resolve().parent)
+                except (psutil.Error, OSError):
+                    continue
+        if len(running) == 1:
+            active_folder = running.pop()
+            if root != active_folder and gate.valid_v2ray(active_folder):
+                root = active_folder
+                gate.remember(root)
     for process in psutil.process_iter(["name"]):   # the owner is asked only for the few matches: it is slow
         known = BY_PROCESS.get((process.info.get("name") or "").casefold())
         if not known:
             continue
+        if known.key == "v2rayn":
+            try:
+                actual = Path(process.exe())
+            except (psutil.Error, OSError):
+                try:
+                    actual = gate.process_details(process.pid)[0]
+                except (gate.Closed, OSError):
+                    continue
+            if actual.parent != root:
+                continue
         item = found.setdefault(known.key, Detected(known.key, known.name, known.family))
         item.pids |= process_tree(process)
         if item.exe is None:
@@ -385,9 +413,6 @@ def scan():
             exe = installed(known, registry)
             if exe:
                 found[known.key] = Detected(known.key, known.name, known.family, exe)
-    root = gate.root()
-    if not gate.valid_v2ray(root):
-        root = gate.find_v2ray(deep=True)
     if gate.valid_v2ray(root):
         item = found.setdefault("v2rayn", Detected("v2rayn", "v2rayN", "v2rayn"))
         item.exe = root / gate.V2RAY_NAME
@@ -524,7 +549,14 @@ class V2rayN(Backend):
         return gate.v2ray_running(self.root)
 
     def launch(self):
-        subprocess.Popen([str(self.root / gate.V2RAY_NAME)], cwd=self.root)
+        import v2rayn_setup
+        exe = self.root / gate.V2RAY_NAME
+        gate.ensure_single(exe)
+        if not self.running:
+            if v2rayn_setup.configured(exe):
+                v2rayn_setup.restart()
+            else:
+                v2rayn_setup.open_window(exe)
 
     def select(self, server):
         import catalog

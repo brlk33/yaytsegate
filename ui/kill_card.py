@@ -22,18 +22,22 @@ def words(status, mode, state, missing=0):
     """(text, is it fine) for what Windows really does now."""
     waiting = tr("Windows ещё не применила правила.", "Windows hasn't applied the rules yet."), False
     if mode == "apps":
-        if not state:
+        if not state.get("ok") or not {"Domain", "Private", "Public"}.issubset(state.get("profiles") or {}):
             return waiting
         if any(not item.get("enabled") for item in (state.get("profiles") or {}).values()):
             status = "firewall-off"
         elif missing:
             return tr("Не все программы из списка найдены на диске. Ненайденные не закрыты: добавьте их заново.",
                       "Some programs on the list aren't on the disk. Those aren't held: add them again."), False
+        elif not state.get("apps_verified") or state.get("skipped") or state.get("damaged"):
+            return tr("Правила приложений не подтверждены. Проверьте путь и повторите настройку.",
+                      "App rules not confirmed. Check the path and run setup again."), False
         else:
-            return tr("Включено. Без VPN эти программы в интернет не выйдут.",
-                      "On. Without the VPN these programs can't go online."), True
+            return tr("Windows подтвердила правила блокировки для выбранных программ.",
+                      "Windows confirmed the blocking rules for the selected apps."), True
     if status == "on":
-        text = tr("Включено. В интернет выходит только VPN.", "On. Only the VPN reaches the internet.")
+        text = tr("Windows блокирует исходящие соединения по умолчанию. Исключения могут разрешать трафик.",
+                  "Windows blocks outbound traffic by default. Exceptions may allow traffic.")
         muted = state.get("muted") or []
         if muted:
             names = ", ".join(f"«{name}»" for name in muted[:3])
@@ -253,7 +257,7 @@ class KillCard(Grouped):
             return False
         if any(os.path.normcase(app["exe"]) == key for app in self.apps):
             return False
-        if Path(exe).name.casefold() in neighbors.bypass_apps():
+        if neighbors.bypassed(exe, neighbors.bypass_apps()):
             alert(self.owner, "Kill switch", tr(
                 f"«{name}» ходит мимо VPN: так выбрано в «Других сетевых программах». Поставьте там «Работать поверх» и "
                 "добавьте программу ещё раз.",

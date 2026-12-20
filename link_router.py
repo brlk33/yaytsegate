@@ -170,18 +170,9 @@ def rule_for(url, rules, *, with_browser=False):
     import strict_gate
 
     host = (urlsplit(url).hostname or "").casefold()
-    best, length = None, -1
-    for rule in rules:
-        browser = getattr(rule, "browser", None)
-        if rule.kind != "site" or (with_browser and (not browser or not Path(browser).is_file())):
-            continue
-        domains = strict_gate.site_domains(rule)
-        if strict_gate.matches(host, domains):
-            own = (urlsplit(rule.target).hostname or "").casefold().removeprefix("www.")
-            score = len(own) if strict_gate.matches(host, {own}) else 0
-            if score > length:
-                best, length = rule, score
-    return best
+    if with_browser:
+        rules = (r for r in rules if getattr(r, "browser", None) and Path(r.browser).is_file())
+    return strict_gate.site_rule(host, rules)
 
 
 def browser_for(url, rules):
@@ -241,10 +232,10 @@ def open_url(url, expected=None):
         if expected is not None and expected != rule:
             raise OSError(tr("Проверьте этот сайт в списке.", "Check this site on the list."))
         host = (urlsplit(url).hostname or "").casefold()
-        # The gateway uses the first match. Never launch a more specific VPN link into a direct exception.
+        # A conflicting record must be resolved before opening the link.
         if rule:
             import strict_gate
-            first = next((r for r in rules if r.kind == "site" and
+            first = next((r for r in rules if r.kind == "site" and not routing_rules.same_route(r, rule) and
                           strict_gate.matches(host, strict_gate.site_domains(r))), None)
             if first and first != rule and not routing_rules.same_route(first, rule):
                 raise OSError(tr("Для сайта есть две записи с разным подключением. Оставьте одну.", "The site has two records with "

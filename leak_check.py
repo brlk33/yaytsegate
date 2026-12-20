@@ -154,13 +154,19 @@ def run(port, selected=None, *, strict=False, firewall=False, fetch=None):
             import diagnostics
             diagnostics.log("leak check", f"exit: {type(error.__cause__ or error).__name__}")
             items.append(("bad", tr("VPN не отвечает", "The VPN does not answer"), silent_text(), None))
+    import clock
+    preview = clock.refresh_preview((info or {}).get("zone", ""))
     if info and info.get("offset") is None:
         items.append(("ok", tr("Часовой пояс пока не проверен", "The time zone isn't checked yet"),
                       tr("Сайт, который его знает, не ответил. Проверьте позже.",
                          "The site that knows it didn't answer. Check later."), None))
     elif info:
         hours = zone_mismatch(info.get("offset"))
-        if hours:
+        if hours and preview:
+            items.append(("ok", tr(f"Вы оставили местное время · разница с VPN {hours} ч",
+                                   f"You kept local time · VPN difference {hours} h"),
+                          tr("Сайты могут видеть местный часовой пояс.", "Sites may see the local time zone."), None))
+        elif hours:
             items.append(("warn", tr(f"Часовой пояс отличается на {hours} ч", f"The time zone differs by {hours} h"),
                           tr("Смещение Windows отличается от смещения выхода VPN. Смена пояса затронет все "
                              "программы, включая календарь. Если это ожидаемо, можно оставить как есть.",
