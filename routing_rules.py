@@ -37,9 +37,31 @@ class Rule:
 CACHE_PERIODS = (0, 1, 3, 7, 30)
 
 
+def canonical_host(host):
+    """Match the Windows IDN conversion used by the Rust gate."""
+    import ipaddress
+    host = host.removesuffix(".")
+    if ":" in host:
+        return str(ipaddress.IPv6Address(host))
+    if not host.isascii():
+        if os.name == "nt":
+            import ctypes
+            out = ctypes.create_unicode_buffer(256)
+            if not ctypes.windll.normaliz.IdnToAscii(2, host, -1, out, len(out)):
+                raise ValueError("IDN")
+            host = out.value
+        else:
+            host = host.encode("idna").decode("ascii")
+    host = host.lower()
+    if len(host) > 253 or not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", part)
+                                  for part in host.split(".")):
+        raise ValueError(tr("Некорректное имя сайта.", "Invalid host name."))
+    return host
+
+
 def site_domain(target):
     """youtube.com for https://www.youtube.com/watch: the domain whose cookies and cache belong to a site."""
-    name = (urlsplit(target if "://" in target else "https://" + target).hostname or "").casefold().strip(".")
+    name = canonical_host(urlsplit(target if "://" in target else "https://" + target).hostname or "")
     return name[4:] if name.startswith("www.") else name
 
 
@@ -55,6 +77,7 @@ def website(value):
         raise ValueError(tr("Адрес должен начинаться с http:// или https://, без логина и пароля.", "The address must start with "
                                                                                       "http:// or https:// and have "
                                                                                       "no login or password."))
+    canonical_host(parsed.hostname)
     port = parsed.port
     if port is not None and port < 1:
         raise ValueError(tr("Порт сайта должен быть больше нуля.", "The port number must be greater than zero."))
@@ -129,7 +152,7 @@ def write_guard():
 
 
 def save(rules, *, expected=None):
-    identifications = [(rule.kind, os.path.normcase(rule.target) if rule.kind == "app" else rule.target)
+    identifications = [(rule.kind, os.path.normcase(rule.target) if rule.kind == "app" else site_domain(rule.target))
                        for rule in rules]
     if len(set(identifications)) != len(identifications):
         raise ValueError(tr("Такая запись уже есть.", "There's already such a record."))

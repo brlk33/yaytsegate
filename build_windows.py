@@ -6,6 +6,7 @@ from zipfile import ZIP_LZMA, ZipFile
 
 import product
 
+LAB = "--lab" in sys.argv
 ROOT = Path(__file__).resolve().parent
 BUILD = ROOT / ".build" / (product.APP_ID + "-v" + product.VERSION)
 DIST = ROOT / "Windows" / product.APP_ID
@@ -45,6 +46,13 @@ def build_core(destination):
     """yaytsegate-core.exe (Rust, see docs/REWRITE.md), put next to Yaytsegate.exe."""
     import os
     import shutil
+    if LAB or not Path("D:/dev/cargo/bin/cargo.exe").is_file():
+        env = dict(os.environ, YG_VERSION=product.VERSION, RUSTFLAGS="-C target-feature=+crt-static",
+                   CARGO_TARGET_DIR=str(ROOT / "core" / "target"))
+        subprocess.run(["cargo", "build", "--release", "--locked", "--bin", "yaytsegate-core"],
+                       cwd=ROOT / "core", env=env, check=True)
+        shutil.copy2(Path(env["CARGO_TARGET_DIR"]) / "release" / "yaytsegate-core.exe", destination)
+        return
     dev = Path("D:/dev")
     env = dict(os.environ, RUSTUP_HOME=str(dev / "rustup"), CARGO_HOME=str(dev / "cargo"),
                CARGO_TARGET_DIR=str(dev / "target"), YG_VERSION=product.VERSION)
@@ -64,8 +72,10 @@ def main():
                                capture_output=True, text=True).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         commit, dirty = "unknown", ""
+    if LAB and (dirty or commit == "unknown"):
+        raise SystemExit("Commit changes before making a lab build.")
     suffix = "-dirty" if dirty else ""
-    (ROOT / "build_info.py").write_text(f'COMMIT = "{commit}{suffix}"' + chr(10), encoding="utf-8")
+    (ROOT / "build_info.py").write_text(f'COMMIT = "{commit}{suffix}"\nLAB = {LAB}\n', encoding="utf-8")
     package = BUILD / "app"
     import comtypes.client          # extension_setup: the accessibility interface is packed ready-made
     comtypes.client.GetModule("UIAutomationCore.dll")
@@ -98,11 +108,16 @@ def package_installer(files):
                 continue
             if file.is_file():
                 archive.write(file, file.relative_to(files).as_posix())
-    freeze(Path(product.INSTALLER).stem, "setup_launcher.py", DIST,
+    if LAB:
+        import build_info
+        name = f"YaytsegateLab-{build_info.COMMIT}"
+    else:
+        name = Path(product.INSTALLER).stem
+    freeze(name, "lab_setup.py" if LAB else "setup_launcher.py", DIST,
            "--onefile", "--version-file", version_file(product.NAME + " — установка"), "--add-data", str(payload) + ":.", 
            *(part for side in (92, 138, 184)
              for part in ("--add-data", str(ROOT / "assets" / f"setup-{side}.png") + ":assets")))
-    print(DIST / product.INSTALLER)
+    print(DIST / (name + ".exe"))
 
 
 if __name__ == "__main__":

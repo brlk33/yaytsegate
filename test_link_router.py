@@ -29,7 +29,9 @@ class LinkRouterTest(unittest.TestCase):
         self.assertIsNone(link_router.browser_for("https://example.org/", rules))
         self.assertIsNone(link_router.browser_for("https://wikipedia.org/", rules))
 
-    def test_other_links_go_to_the_fallback_browser(self):
+    @patch("strict_gate.read_proxy", return_value=(0, "", ""))
+    @patch("firewall.tun_up", return_value=False)
+    def test_other_links_go_to_the_fallback_browser(self, _tun, _proxy):
         rules = [routing_rules.make_rule("site", "YouTube", "youtube.com", None, browser=str(self.chrome), route="direct")]
         with patch.object(routing_rules, "load", return_value=rules), patch.object(
                 link_router, "fallback", return_value=str(self.edge)), patch.object(link_router.subprocess, "Popen") as run:

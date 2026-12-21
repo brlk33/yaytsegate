@@ -161,7 +161,7 @@ class PrivateOnlySiteTest(unittest.TestCase):
                                     port_alive=lambda port: True)
         private = r"C:\Brave\brave.exe"
         with mock.patch.object(browser_roles, "private_exe", lambda: private), \
-                mock.patch.object(strict_gate, "upstream_hint", lambda: 1080):
+                mock.patch.object(policy, "upstream", lambda: 1080):
             refused = policy.decide("forum.example", r"C:\Firefox\firefox.exe")
             self.assertEqual(refused.action, "block")
             for _ in range(10):

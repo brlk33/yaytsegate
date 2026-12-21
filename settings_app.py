@@ -2195,6 +2195,13 @@ class Window(Frameless, QWidget):
             browser = (next((exe for name, exe in found if name == private), None) if rule.private_only
                        else rule.browser or fallback) if is_site else None
             problem = site_access.reason(rule, self.data, browser)
+            try:
+                import firewall
+                if (browser or not is_site) and firewall.is_blocked(browser if is_site else rule.target):
+                    problem = tr("Для этого EXE задан запрет сети. Сам запуск разрешён.",
+                                 "Network access denied for this EXE. Launch is allowed.")
+            except (OSError, ValueError):
+                problem = tr("Список сетевых запретов не прочитан.", "Cannot read network block list.")
             if is_site and not browser:
                 problem = tr("Выберите приватный браузер.", "Choose a private browser.") if rule.private_only else tr(
                     "Браузер не найден.", "Browser missing.")
@@ -2491,7 +2498,7 @@ class Window(Frameless, QWidget):
         except (ValueError, OSError) as error:
             alert(self, tr("Сайт", "Site"), str(error))
             return
-        if self.persist_rules([*self.rules, rule], select=rule.id):
+        if self.persist_rules([*self.rules, rule]):
             self.catalog.show_add(False)
 
     def persist_rules(self, candidate, select=None):

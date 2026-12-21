@@ -66,7 +66,7 @@ pub struct Keeper {
     pub gate: Option<Arc<Gate>>,
     pub issue: String,
     pub yielded: String,
-    applied: Option<(Option<std::time::SystemTime>, Value)>,
+    applied: Option<(Option<Vec<u8>>, Option<Vec<u8>>, Value)>,
 }
 
 impl Keeper {
@@ -117,11 +117,13 @@ impl Keeper {
             self.gate = Some(gate);
         }
         let gate = self.gate.clone().unwrap();
-        let stamp = std::fs::metadata(self.data.join(crate::rules::FILE)).and_then(|m| m.modified()).ok();
+        let stamp = std::fs::read(self.data.join(crate::rules::FILE)).ok();
         let client = std::fs::metadata(self.data.join("v2ray-path.txt")).and_then(|m| m.modified()).ok();
-        let next = (stamp, json!([client, state.get("kill_firewall"), state.get("kill_mode"), state.get("kill_all"), state.get("kill_apps")]));
+        let blocked = std::fs::read(self.data.join(crate::rules::BLOCKED)).ok();
+        let next = (stamp, blocked, json!([client, state.get("kill_firewall"), state.get("kill_mode"),
+                                         state.get("kill_all"), state.get("kill_apps")]));
         if self.applied.as_ref().is_some_and(|old| old != &next) {
-            self.policy.forget_selected(true);
+            self.policy.policy_changed();
             gate.rules_changed();
         }
         self.applied = Some(next);

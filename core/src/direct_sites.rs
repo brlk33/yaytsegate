@@ -26,6 +26,11 @@ fn patterns(list: &[rules::Rule]) -> BTreeSet<String> {
         .flat_map(rules::site_domains);
     let protected: Vec<_> = domains(false).collect();
     let mut result = BTreeSet::new();
+    for host in rules::SHOP_RESOURCES {
+        if rules::site_rule(list, host).is_some_and(|r| r.direct()) {
+            result.insert((*host).to_string());
+        }
+    }
     for host in domains(true).filter(|s| valid_host(s)) {
         // A Windows wildcard cannot express "all except this VPN child". Fail towards the VPN.
         if rules::matches(&host, &protected) { continue; }
@@ -53,10 +58,17 @@ fn merge(current: &str, owned: &[String], wanted: BTreeSet<String>) -> (String, 
 pub fn sync(dir: &Path, registry: &Registry, port: Option<u16>) -> io::Result<()> {
     let path = dir.join(FILE);
     let previous = if path.exists() { state::read_json(&path)? } else { Value::Null };
-    let wanted = if port.is_some() { patterns(&rules::load(dir)) } else { BTreeSet::new() };
-    if previous.is_null() && wanted.is_empty() { return Ok(()); }
+    let list = port.map(|_| rules::try_load(dir)).transpose();
+    let wanted = match &list {
+        Ok(Some(items)) => patterns(items),
+        _ => BTreeSet::new(),
+    };
+    if previous.is_null() && wanted.is_empty() { return list.map(|_| ()); }
     let current = (registry.read)()?;
-    let owned: Vec<String> = previous["added"].as_array().into_iter().flatten()
+    // A replacement proxy may have the same manual exception. Our old receipt
+    // is not proof of ownership on that server.
+    let owned: Vec<String> = previous["added"].as_array()
+        .filter(|_| previous["server"].as_str() == Some(current.server.as_str())).into_iter().flatten()
         .filter_map(Value::as_str).filter(|v| valid_host(v.strip_prefix("*.").unwrap_or(v)))
         .map(str::to_owned).collect();
     let local = current.enable == 1 && !wanted.is_empty() && !current.server.contains([';', '='])
@@ -82,7 +94,7 @@ pub fn sync(dir: &Path, registry: &Registry, port: Option<u16>) -> io::Result<()
     } else if record != previous {
         state::write_json(&path, &record, false)?;
     }
-    Ok(())
+    list.map(|_| ())
 }
 
 #[cfg(test)]
@@ -99,7 +111,16 @@ mod tests {
                     rule("secure.example.org","vpn"),rule("*.ru","direct"),rule("evil.com;*","direct"),
                     rule("example.net","vpn"),rule("test.example.net","direct")];
         let got: Vec<_> = patterns(&list).into_iter().collect();
-        assert_eq!(got, ["*.ozon.ru","example.org","ozon.ru"]);
+        assert_eq!(got, ["*.ozon.ru","cdn.ozone.ru","cdn1.ozone.ru","example.org","ir.ozone.ru","ozon.ru"]);
+    }
+
+    #[test]
+    fn direct_exceptions_are_scoped() {
+        let got = patterns(&[rule("ozon.ru","direct"),rule("ir.ozone.ru","vpn"),rule("youtube.com","direct")]);
+        assert!(got.contains("cdn1.ozone.ru") && got.contains("cdn.ozone.ru"));
+        for host in ["ir.ozone.ru","*.cdn.ozone.ru","*.ozone.ru","*.ytimg.com","ytimg.com"] {
+            assert!(!got.contains(host));
+        }
     }
 
     #[test]

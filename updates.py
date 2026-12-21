@@ -138,6 +138,12 @@ def download(destination, tag, manifest, *, base=None):
 
 
 def get_update(cache, current=None):
+    # The background core can call this without going through watch().
+    import sys
+    if getattr(sys, "frozen", False):
+        import build_info
+        if getattr(build_info, "LAB", False):
+            return None
     # The website distributes the same signed manifest as a GitHub release. Only authenticated
     # metadata determines the cache path. A signature failure must never trigger another source.
     from urllib.error import HTTPError
@@ -203,6 +209,9 @@ def watch(current_exe, available):
     import integration
 
     if not getattr(sys, "frozen", False):
+        return
+    import build_info
+    if getattr(build_info, "LAB", False):
         return
     cache = ENV / "updates"
     current = None

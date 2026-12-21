@@ -96,7 +96,6 @@ impl Worker {
                 self.rules = (stamp, rules::load(&self.data));
             }
             self.apps = rule_processes(&self.rules.1);
-            self.policy.forget_selected(false);
             self.active = self.policy.selected();
         }
         self.previous_pid = front;
