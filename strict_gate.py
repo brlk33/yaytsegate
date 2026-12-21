@@ -223,8 +223,8 @@ class Policy:
         self.last_switch = (0.0, None)
 
     def cached(self, name, seconds, produce):
-        value, stamp = self.cache.get(name, (None, 0.0))
-        if time.monotonic() - stamp > seconds:
+        value, stamp = self.cache.get(name, (None, None))
+        if stamp is None or time.monotonic() - stamp > seconds:
             value = produce()
             self.cache[name] = (value, time.monotonic())
         return value

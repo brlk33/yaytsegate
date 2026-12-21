@@ -154,6 +154,19 @@ class BlockerTest(unittest.TestCase):
 
 
 class PrivateOnlySiteTest(unittest.TestCase):
+    def test_private_browser_lookup_during_first_minute_after_boot(self):
+        policy = strict_gate.Policy()
+        rule = routing_rules.make_rule("site", "Forum", "forum.example", private_only=True)
+        with mock.patch.object(strict_gate, "time") as clock, \
+                mock.patch.object(browser_roles, "private_exe", return_value=r"C:\Brave\brave.exe") as lookup:
+            clock.monotonic.return_value = 30.0
+            self.assertEqual(policy.not_private(rule, "forum.example", r"C:\Firefox\firefox.exe").action, "block")
+            self.assertIsNone(policy.not_private(rule, "forum.example", r"C:\Brave\brave.exe"))
+            lookup.assert_called_once_with()
+            clock.monotonic.return_value = 331.0
+            policy.not_private(rule, "forum.example", r"C:\Brave\brave.exe")
+            self.assertEqual(lookup.call_count, 2)
+
     def test_ordinary_browser_is_refused_private_one_passes(self):
         rule = routing_rules.make_rule("site", "Forum", "forum.example", private_only=True)
         policy = strict_gate.Policy(client=lambda: None, rules=lambda: [rule], bypass=lambda: set(),
