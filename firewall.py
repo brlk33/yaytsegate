@@ -866,12 +866,17 @@ def vpn_programs():
         import diagnostics
         diagnostics.log("firewall", f"VPN apps were not read: {error!r}")
         detected = []
+    managed_bins = set()
     for exe in (getattr(item, "exe", None) for item in detected):
         if not exe:
             continue
         try:
             root = Path(exe).parent
             found.add(str(Path(exe)))
+            if Path(exe).name.casefold() == gate.V2RAY_NAME.casefold():
+                managed_bins.update(d / "bin" for d in gate.stores(root))
+                found.update(map(str, gate.core_files(root)))
+                continue
             for index, path in enumerate(root.rglob("*.exe")):
                 if index > 400:
                     break
@@ -884,7 +889,7 @@ def vpn_programs():
     except (OSError, ValueError, AttributeError):
         before = []
     found |= {item for item in before if isinstance(item, str) and Path(item).name.casefold() in binaries
-              and Path(item).is_file()}
+              and Path(item).is_file() and not any(Path(item).is_relative_to(d) for d in managed_bins)}
     return sorted(found, key=str.casefold)
 
 

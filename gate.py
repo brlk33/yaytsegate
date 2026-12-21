@@ -171,6 +171,20 @@ def verified_route(root):
         return None
 
 
+def core_files(root):
+    """Only allow known binaries inside the selected data store, including during TUN setup."""
+    folder = configs(root).parent / "bin"
+    if not folder.is_dir() or folder.resolve() != folder:
+        return
+    for path in folder.glob("*/*.exe"):
+        if (path.stem.casefold() in CORE_NAMES and path.is_file()
+                and path.resolve() == path):
+            yield path
+    for path in folder.glob("*.exe"):
+        if path.stem.casefold() in CORE_NAMES and path.is_file() and path.resolve() == path:
+            yield path
+
+
 def launch_env(exe):
     """Match 7.25.6 Utils.HasWritePermission without touching either profile."""
     import tempfile

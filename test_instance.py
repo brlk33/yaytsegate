@@ -106,3 +106,27 @@ class InstanceTests(unittest.TestCase):
         with patch.object(gate, "ensure_single", return_value=live), patch("subprocess.Popen") as popen:
             self.client.launch()
             popen.assert_not_called()
+
+    def test_firewall_uses_only_selected_store_cores(self):
+        import firewall
+        for d in (self.a, self.local):
+            for file in ("xray/xray.exe", "sing_box/sing-box.exe", "misc/browser.exe"):
+                binary = d / "bin" / file
+                binary.parent.mkdir(parents=True, exist_ok=True)
+                binary.touch()
+        old = self.a / "bin/xray/xray.exe"
+        with patch("psutil.process_iter", return_value=[]), patch.object(clients, "scan", return_value=[self.client.info]), \
+                patch.object(firewall, "KILL", self.a / "kill.json"):
+            firewall.automatic.write_json(firewall.KILL, {"allow": [str(old)]})
+            gate.choose_store(self.a, "local")
+            self.assertEqual(set(map(Path, firewall.vpn_programs())),
+                             {self.exe, self.local / "bin/xray/xray.exe", self.local / "bin/sing_box/sing-box.exe"})
+            import v2rayn_tun
+            lock = v2rayn_tun.lock_code(self.exe)
+            self.assertIn(str(self.local / "bin/xray/xray.exe"), lock)
+            self.assertNotIn(str(old), lock)
+            self.assertNotIn("browser.exe", lock)
+            self.assertNotIn("-Recurse", lock)
+            gate.choose_store(self.a, "portable")
+            self.assertEqual(set(map(Path, firewall.vpn_programs())),
+                             {self.exe, old, self.a / "bin/sing_box/sing-box.exe"})

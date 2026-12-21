@@ -484,6 +484,21 @@ class RouteTests(unittest.TestCase):
             response.status = 302
             self.assertEqual(vs._plain_exit("2001:db8::5"), "")
 
+    def test_pinned_proxy_connect_keeps_service_hostname_and_brackets_ipv6(self):
+        import leak_check
+        from urllib.parse import urlsplit
+        host = urlsplit(leak_check.SERVICE).hostname
+        with mock.patch("http.client.HTTPConnection") as tunnel, mock.patch("ssl.create_default_context") as tls, \
+                mock.patch("http.client.HTTPSConnection") as https:
+            response = https.return_value.getresponse.return_value.__enter__.return_value
+            response.status = 200
+            response.read.return_value = b'{"ip":"2001:db8::51"}'
+            self.assertEqual(vs._plain_exit("2001:db8::5", 10808), "2001:db8::51")
+            tunnel.assert_called_once_with("127.0.0.1", 10808, timeout=12)
+            tunnel.return_value.set_tunnel.assert_called_once_with("[2001:db8::5]", 443)
+            tls.return_value.wrap_socket.assert_called_once_with(tunnel.return_value.sock, server_hostname=host)
+            self.assertEqual(https.call_args.args[0], host)
+
     def test_lost_or_changed_adapter_and_counters(self):
         initial = self.probe()([])
         for after in ({}, {"tun": None}, {"tun": {"alias": "other", "rx": 8000}},
@@ -493,6 +508,29 @@ class RouteTests(unittest.TestCase):
             end = after if isinstance(after, OSError) else dict(initial, **after)
             state, _, details = self.check(mock.Mock(side_effect=[initial, end]))
             self.assertEqual((state, details["v4"]), ("unchecked", "unchecked"))
+
+    def test_dual_stack_compares_each_family_to_its_own_proxy_exit(self):
+        targets = {"v4": ["203.0.113.5"], "v6": ["2001:db8::5"]}
+        probe = self.probe(routes={ips[0]: "tun0" for ips in targets.values()})
+
+        def exits(ip, port=None):
+            return "2001:db8::51" if ":" in ip else "192.0.2.51"
+
+        with mock.patch.object(vs, "_plain_exit", side_effect=exits) as request, \
+                mock.patch("leak_check.exit_info", return_value={"ip": "192.0.2.51"}):
+            state, _, details = vs.route_check(10808, probe=probe, addresses=targets)
+        self.assertEqual((state, details["v4"], details["v6"]), ("ok", "tun", "tun"))
+        self.assertEqual(request.call_args_list, [mock.call("203.0.113.5", 10808), mock.call("203.0.113.5"),
+                                                  mock.call("2001:db8::5", 10808), mock.call("2001:db8::5")])
+
+    def test_ipv6_proxy_mismatch_and_no_fallback_on_proxy_error(self):
+        targets = {"v4": [], "v6": ["2001:db8::5"]}
+        for replies, expected in [(["2001:db8::a", "2001:db8::b"], "bad"), ([OSError()], "unchecked")]:
+            with mock.patch.object(vs, "_plain_exit", side_effect=replies) as request, \
+                    mock.patch("leak_check.exit_info", return_value={"ip": "192.0.2.51"}):
+                result = vs.route_check(10808, probe=self.probe(routes={"2001:db8::5": "tun0"}), addresses=targets)
+                self.assertEqual(result[0], expected)
+                self.assertEqual(request.call_count, len(replies))
 
     def test_pins_both_families_and_checks_counters_for_each(self):
         addresses = dict(self.ADDR, v6=["2001:db8::5"])
