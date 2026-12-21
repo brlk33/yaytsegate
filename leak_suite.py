@@ -347,7 +347,10 @@ def run(port=None, *, selected=None, strict=None, firewall=False, kill_all=None,
     ctx = Context(port=port, selected=selected, strict=strict, firewall=firewall, kill_all=kill_all)
     if fetch is None:
         import leak_check
-        fetch = leak_check.exit_info
+        import clients
+        client = clients.active()
+        fetch = ((lambda p: leak_check.checked_exit(client.root, p, selected=selected))
+                 if isinstance(client, clients.V2rayN) else leak_check.exit_info)
     wanted = [(name, call) for name, call in PARTS if parts is None or name in parts]
     if any(name in ("sites", "apps", "udp", "dns") for name, _call in wanted):
         _exit(ctx, fetch)

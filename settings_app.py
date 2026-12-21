@@ -211,7 +211,14 @@ class Snapshot(QThread):
         try:   # what the last check depended on, read live (Home drops a result once it changes)
             import firewall as _firewall
             data["tun"] = _firewall.tun_up()
-            data["vpn_port"] = live_proxy_port(client)
+            if isinstance(client, clients.V2rayN):
+                import leak_check
+                route = gate.verified_route(client.root)
+                data["vpn_port"] = route[-1] if route and route[4] == data["selected"] else None
+                data["exit"] = leak_check.known_exit(data["selected"], route)
+                data["tun_state"] = v2rayn_setup.tun_state(client.root, route)
+            else:
+                data["vpn_port"] = live_proxy_port(client)
         except Exception:
             data["tun"], data["vpn_port"] = None, None
         data["neighbors"] = neighbors.scan()
@@ -388,21 +395,12 @@ PRIVACY_PLACES = {0: WINDOWS_PAGE, 1: PROGRAMS_PAGE, 2: PROGRAMS_PAGE, 3: HISTOR
 
 
 def warm_up():
-    """Load the program's own modules off the interface thread: reading them takes longer than building a page."""
-    import importlib
-
+    """Only browser discovery is safe off the GUI thread. Page imports can initialise PySide."""
     def load():
         try:
             find_browsers()
         except Exception as error:
             diagnostics.log("warm-up", f"browsers: {type(error).__name__}")
-        for name in ("guide", "privacy_tools", "privacy_center", "privacy_audit", "ui.catalog", "ui.records",
-                     "browser_ui", "ui.sending", "ui.tools", "ui.blocks", "firewall", "v2rayn_setup", "brave_start",
-                     "ui.setup_sheet", "leak_check"):
-            try:
-                importlib.import_module(name)
-            except Exception as error:      # the page that needs it will say so
-                diagnostics.log("warm-up", f"{name}: {type(error).__name__}")
     if not WARM_UP:
         WARM_UP.append(threading.Thread(target=load, daemon=True, name="warm-up"))
         WARM_UP[0].start()
@@ -1304,6 +1302,13 @@ class Window(Frameless, QWidget):
         from ui import setup_sheet
         client = self.data.get("client")
         exe = getattr(getattr(client, "info", None), "exe", None) if getattr(client, "family", "") == "v2rayn" else None
+        import gate
+        try:
+            if exe:
+                gate.configs(Path(exe).parent)
+        except OSError:
+            self.find_vpn_folder()
+            return
         if exe and clients.preferences().get("confirmed_v2ray") != str(exe):
             self.find_vpn_folder()
             return
@@ -1695,16 +1700,10 @@ class Window(Frameless, QWidget):
                 return
             found["tun"] = bool(facts["tun"])
             if facts["tun"] and facts["settings"] is False:
-                mark("tun", "warn", tr("TUN работает, но в настройках v2rayN он выключен",
-                                      "TUN is working, but it's off in v2rayN's settings"))
-                problem(2.9, "attention", tr("Проверьте TUN в v2rayN", "Check TUN in v2rayN"),
-                        tr("TUN сейчас работает, но в настройках v2rayN выключен. После перезапуска он может "
-                           "пропасть. Включите его в окне v2rayN.",
-                           "TUN works now but is off in v2rayN's settings. It may disappear after a restart. Turn it "
-                           "on in v2rayN's window."),
-                        "open_vpn", tr("Открыть v2rayN", "Open v2rayN"))
+                mark("tun", "warn", tr("Адаптер поднят, но TUN выключен в настройках",
+                                      "Adapter up, but TUN disabled in settings"))
             elif facts["settings"] and facts["tun"]:
-                mark("tun", "done", tr("TUN включён", "TUN is on"))
+                mark("tun", "done", tr("Адаптер TUN поднят", "TUN adapter up"))
             elif facts["settings"]:
                 mark("tun", "fail", tr("TUN включён в v2rayN, но не запустился",
                                        "TUN is on in v2rayN but didn't start"))
@@ -1768,11 +1767,17 @@ class Window(Frameless, QWidget):
             import leak_check
             if client is None:
                 return None
-            found["port"] = updates.vpn_port()
+            found["port"] = live_proxy_port(client)
+            if isinstance(client, clients.V2rayN):
+                found["binding"] = gate.verified_route(client.root)
+                return leak_check.checked_exit(client.root, found["port"])
             return leak_check.exit_info(found["port"])
 
         def after_servers(info, error):
             live = self.data.get("client") or client
+            if isinstance(client, clients.V2rayN) and (not isinstance(live, clients.V2rayN)
+                    or found.get("binding") != gate.verified_route(live.root)):
+                info = None
             if error or not info:
                 diagnostics.log("setup", f"servers: port={updates.vpn_port()} " + (incident.code_for(error) if error
                                                                                  else "no answer"))
@@ -1813,6 +1818,8 @@ class Window(Frameless, QWidget):
 
         def step_route():
             import v2rayn_setup
+            if isinstance(client, clients.V2rayN):
+                return v2rayn_setup.check_tun(client.root, found.get("binding"))
             return v2rayn_setup.route_check(found.get("port"))
 
         def after_route(result, error):
@@ -2195,6 +2202,13 @@ class Window(Frameless, QWidget):
             browser = (next((exe for name, exe in found if name == private), None) if rule.private_only
                        else rule.browser or fallback) if is_site else None
             problem = site_access.reason(rule, self.data, browser)
+            try:
+                import firewall
+                if (browser or not is_site) and firewall.is_blocked(browser if is_site else rule.target):
+                    problem = tr("Для этого EXE задан запрет сети. Сам запуск разрешён.",
+                                 "Network access denied for this EXE. Launch is allowed.")
+            except (OSError, ValueError):
+                problem = tr("Список сетевых запретов не прочитан.", "Cannot read network block list.")
             if is_site and not browser:
                 problem = tr("Выберите приватный браузер.", "Choose a private browser.") if rule.private_only else tr(
                     "Браузер не найден.", "Browser missing.")
@@ -2491,7 +2505,7 @@ class Window(Frameless, QWidget):
         except (ValueError, OSError) as error:
             alert(self, tr("Сайт", "Site"), str(error))
             return
-        if self.persist_rules([*self.rules, rule], select=rule.id):
+        if self.persist_rules([*self.rules, rule]):
             self.catalog.show_add(False)
 
     def persist_rules(self, candidate, select=None):
@@ -3385,7 +3399,7 @@ class Window(Frameless, QWidget):
             self.render_servers()
             self.show_server_meta(data)
             names = tuple((row.id, row.name) for row in data.get("servers", []))
-            names = (names, data.get("rules_changed"), data.get("unresolved_apps"), data.get("selected"), data.get("vpn_port"), data.get("tun"), data.get("gateway"),
+            names = (names, data.get("rules_changed"), data.get("unresolved_apps"), data.get("selected"), data.get("vpn_port"), data.get("tun"), str(data.get("exit")), data.get("tun_state"), data.get("gateway"),
                      data.get("configuration"), data.get("firewall"), data.get("links_ready"), frozenset(data.get("bypass", ())),
                      (data.get("strict") or {}).get("enabled"), frozenset(data.get("approved", set())),
                      site_access.verified(data, self.home_memory()[1]))
@@ -3449,6 +3463,18 @@ class Window(Frameless, QWidget):
             text, tone = " · ".join(details), "ok"
         else:
             text, tone = tr(f"{client.name} · подключаюсь…", f"{client.name} · connecting…"), "warn"
+        if isinstance(client, clients.V2rayN):
+            import time
+            record = data.get("exit")
+            place = (record["country"] + " " + time.strftime("%H:%M", time.localtime(record["at"]))
+                     if record else tr("не проверен", "unverified"))
+            state = data.get("tun_state") or tr("не проверен", "unverified")
+            text = (tr("Профиль: ", "Profile: ") + (server or "—") + tr(" · Выход прокси: ", " · Proxy exit: ")
+                    + place + " · TUN: " + state)
+            if data.get("client_error"):
+                text, tone = data["client_error"], "warn"
+            elif not data.get("vpn_port"):
+                tone = "warn"
         self.connection_summary = (text, tone)
         if getattr(self, "vpn_row", None) is not None:
             self.vpn_row.set_text(note=text, tone=tone)
@@ -4386,7 +4412,7 @@ class Window(Frameless, QWidget):
         if existing:
             import leak_check
             server = existing.profile or global_mode.pinned().get(existing.id) or self.data.get("selected")
-            known = leak_check.known_exit(server) if server else None
+            known = self.data.get("exit") if server and server == self.data.get("selected") else None
             hours = leak_check.zone_mismatch(known.get("offset")) if known else 0
             if hours:
                 warning = wrapped(tr(f"Часовой пояс Windows отличается от последней проверки сервера "
@@ -5023,17 +5049,35 @@ class Window(Frameless, QWidget):
                                          "Could not find v2rayN.exe and its profile database."))
                 return
             exe = selected / gate.V2RAY_NAME
+            stores = gate.stores(selected)
+            mode = None
+            if stores[0] != stores[1] and all((s / "guiConfigs/guiNDB.db").is_file() for s in stores):
+                choices = Select()
+                for path in stores:
+                    choices.addItem(str(path / "guiConfigs"))
+                choices.setCurrentIndex(-1)
+                if not confirm(self, "v2rayN", tr("Выберите данные v2rayN", "Select v2rayN data"),
+                               tr("Базы останутся на месте. Запущенная копия должна использовать эту папку.",
+                                  "Databases stay in place. The running instance must use this folder."), extra=choices):
+                    return
+                if choices.currentIndex() not in (0, 1):
+                    return
+                mode = ("portable", "local")[choices.currentIndex()]
             old = v2rayn_setup.load().get("exe")
-            remove = bool(old and not client_autostart.same(old, exe))
+            remove = bool(old and (not client_autostart.same(old, exe) or mode and mode != gate.preference(selected)))
             if remove and not confirm(self, "v2rayN", tr("Отключить прежний автозапуск Яйцегейта?",
                                                           "Disable the previous Yaytsegate autostart?"),
                                       str(old) + "\n" + tr("После выбора настройте автозапуск новой копии отдельно.",
                                                           "Set up autostart for the new copy separately.")):
                 return
             def save():
-                gate.ensure_single(exe)
+                live = gate.ensure_single(exe)
+                if live and mode and gate.live_store(selected, *live) != stores[int(mode == "local")]:
+                    raise gate.conflict()
                 if remove:
                     v2rayn_setup.remove()
+                if mode:
+                    gate.choose_store(selected, mode)
                 gate.remember(selected, required=True)
                 clients.save_preferences(client="v2rayn", confirmed_v2ray=str(exe))
             def done(_, error):

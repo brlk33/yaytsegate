@@ -174,20 +174,11 @@ def select_profile(rows, approvals, priority, active, delay):
 def v2rayn_pid(root):
     """The running v2rayN from this folder. Works when v2rayN runs as administrator too
     (PowerShell's Get-Process cannot read an elevated process's path, Windows' image name query can)."""
-    import os
-    import psutil
-    expected = os.path.normcase(os.path.realpath(Path(root) / gate.V2RAY_NAME))
-    same_name = []
-    for process in psutil.process_iter(["name"]):
-        if (process.info.get("name") or "").casefold() != gate.V2RAY_NAME.casefold():
-            continue
-        same_name.append(process.pid)
-        try:
-            if os.path.normcase(os.path.realpath(process.exe())) == expected:
-                return process.pid
-        except (psutil.Error, OSError):
-            continue
-    return same_name[0] if len(same_name) == 1 else None
+    try:
+        live = gate.instance(root)
+        return live[0].pid if live else None
+    except OSError:
+        return None
 
 
 def switch(root, row, *, dry=False):
@@ -251,12 +242,9 @@ def local_port():
 
 
 def system_proxy(root):
-    local = ("127.0.0.1", local_port())
-    for row in gate.tcp_table():
-        if row.state == 2 and gate.local_side(row) == local:
-            binary, _ = gate.process_details(row.pid)
-            if binary.is_relative_to((root / "bin").resolve()):
-                return automatic.Route(local, row.pid)
+    route = gate.verified_route(root)
+    if route:
+        return automatic.Route(("127.0.0.1", route[-1]), route[5])
     raise gate.Closed(tr("Жду, пока v2rayN включит прокси.", "Waiting for v2rayN to turn its proxy on."))
 
 

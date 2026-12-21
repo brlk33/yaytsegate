@@ -33,6 +33,18 @@ impl Rule {
     }
 }
 
+pub const BLOCKED: &str = "network-blocked.json";
+
+pub fn blocked(folder: &Path) -> std::io::Result<Vec<String>> {
+    let path = folder.join(BLOCKED);
+    if !path.try_exists()? { return Ok(Vec::new()); }
+    let list: Vec<String> = serde_json::from_value(crate::state::read_json(&path)?)?;
+    if list.iter().any(|s| !Path::new(s).is_absolute() || !s.to_ascii_lowercase().ends_with(".exe")) {
+        return Err(std::io::Error::other("invalid network block list"));
+    }
+    Ok(list)
+}
+
 pub const FILE: &str = "routing-rules.json";
 
 /// Sites that live on several domains: a rule for the first covers the others (strict_gate.FAMILIES).
@@ -59,6 +71,27 @@ pub const FAMILIES: &[(&str, &[&str])] = &[
     ("gemini.google.com", &["bard.google.com"]),
 ];
 
+/// Normalize both URL and CONNECT hosts using the same Windows IDN API as Python.
+pub fn canonical_host(raw: &str) -> Option<String> {
+    let host = raw.strip_suffix('.').unwrap_or(raw);
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() { return Some(ip.to_string()); }
+    let ascii = if host.is_ascii() {
+        host.to_ascii_lowercase()
+    } else {
+        use windows::Win32::Globalization::{IdnToAscii, IDN_USE_STD3_ASCII_RULES};
+        let utf16: Vec<_> = host.encode_utf16().collect();
+        let mut out = [0u16; 256];
+        let n = unsafe { IdnToAscii(IDN_USE_STD3_ASCII_RULES, &utf16, Some(&mut out)) };
+        if n <= 0 { return None; }
+        String::from_utf16(&out[..n as usize]).ok()?.to_ascii_lowercase()
+    };
+    (ascii.len() <= 253 && ascii.split('.').all(|label|
+        !label.is_empty() && label.len() <= 63 && !label.starts_with('-') && !label.ends_with('-')
+            && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))).then_some(ascii)
+}
+
+pub const SHOP_RESOURCES: &[&str] = &["ir.ozone.ru", "cdn.ozone.ru", "cdn1.ozone.ru"];
+
 /// The host of a URL, lower case, without "www." handling (like urlsplit(url).hostname).
 pub fn hostname(url: &str) -> String {
     let rest = url.split_once("://").map(|(_, rest)| rest).unwrap_or(url);
@@ -69,7 +102,7 @@ pub fn hostname(url: &str) -> String {
     } else {
         authority.split(':').next().unwrap_or("")
     };
-    host.to_lowercase()
+    canonical_host(host).unwrap_or_default()
 }
 
 /// The domains a site rule covers: its own host (without www.) plus its family.
@@ -79,6 +112,7 @@ pub fn site_domains(rule: &Rule) -> Vec<String> {
         host = stripped.to_string();
     }
     let mut domains = vec![host.clone()];
+    if rule.direct() { return domains; }
     for (root, related) in FAMILIES {
         if host == *root || host.ends_with(&format!(".{root}")) {
             for item in *related {
@@ -92,9 +126,8 @@ pub fn site_domains(rule: &Rule) -> Vec<String> {
 }
 
 pub fn matches(host: &str, domains: &[String]) -> bool {
-    let host = host.to_lowercase();
-    let host = host.trim_matches('.');
-    domains.iter().any(|item| host == item || host.ends_with(&format!(".{item}")))
+    let Some(host) = canonical_host(host) else { return false };
+    domains.iter().any(|item| host == *item || host.ends_with(&format!(".{item}")))
 }
 
 /// Windows path comparison (os.path.normcase).
@@ -127,7 +160,9 @@ pub fn try_load(folder: &Path) -> std::io::Result<Vec<Rule>> {
     let path = folder.join(FILE);
     if !path.try_exists()? { return Ok(Vec::new()); }
     let mut rules = serde_json::from_value::<Vec<Rule>>(crate::state::read_json(&path)?)?;
-    if rules.iter().any(|r| !matches!(r.kind.as_str(), "app" | "site") || r.target.trim().is_empty()) {
+    if rules.iter().any(|r| !matches!(r.kind.as_str(), "app" | "site") || r.target.trim().is_empty()
+        || (r.kind == "site" && hostname(&r.target).is_empty())
+        || (r.kind == "app" && (!Path::new(&r.target).is_absolute() || !r.target.to_ascii_lowercase().ends_with(".exe")))) {
         return Err(std::io::Error::other("invalid routing rule"));
     }
     for rule in &mut rules {
@@ -154,7 +189,11 @@ pub fn site_rule<'a>(rules: &'a [Rule], host: &str) -> Option<&'a Rule> {
         if !matches(host, &domains) { return None; }
         let specificity = if matches(host, &domains[..1]) { domains[0].len() } else { 0 };
         Some(((!rule.direct(), specificity), rule))
-    }).max_by_key(|(score, _)| *score).map(|(_, rule)| rule)
+    }).max_by_key(|(score, _)| *score).map(|(_, rule)| rule).or_else(|| {
+        // Exact resources only. Never feed an inherited host back into suffix matching.
+        if !SHOP_RESOURCES.contains(&canonical_host(host)?.as_str()) { return None; }
+        site_rule(rules, "ozon.ru").filter(|shop| shop.direct())
+    })
 }
 
 pub fn app_rule<'a>(rules: &'a [Rule], exe: &str) -> Option<&'a Rule> {

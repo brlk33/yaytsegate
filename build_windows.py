@@ -46,6 +46,13 @@ def build_core(destination):
     import os
     import shutil
     dev = Path("D:/dev")
+    if not (dev / "cargo/bin/cargo.exe").is_file():
+        env = dict(os.environ, YG_VERSION=product.VERSION, RUSTFLAGS="-C target-feature=+crt-static")
+        subprocess.run(["cargo", "build", "--release", "--locked", "--bin", "yaytsegate-core"],
+                       cwd=ROOT / "core", env=env, check=True)
+        target = Path(env.get("CARGO_TARGET_DIR", ROOT / "core/target"))
+        shutil.copy2(target / "release/yaytsegate-core.exe", destination)
+        return
     env = dict(os.environ, RUSTUP_HOME=str(dev / "rustup"), CARGO_HOME=str(dev / "cargo"),
                CARGO_TARGET_DIR=str(dev / "target"), YG_VERSION=product.VERSION)
     env["PATH"] = os.pathsep.join([str(dev / "cargo" / "bin"), str(dev / "llvm-mingw" / "bin"), env.get("PATH", "")])

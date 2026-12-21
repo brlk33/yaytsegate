@@ -163,7 +163,9 @@ def start_quietly(log=None):
     if Path(exe).name.casefold() == gate.V2RAY_NAME.casefold():
         if gate.remembered() and not same(Path(exe).parent, gate.remembered()):
             return
-        gate.ensure_single(exe)
+        if gate.ensure_single(exe):
+            return
+        gate.configs(Path(exe).parent)
     pids = pids_of(exe)   # one look at the process list; then only window checks, which cost almost nothing
     if not pids:
         try:   # a DNS chosen while the VPN ran is written now, before the VPN app starts
@@ -175,6 +177,7 @@ def start_quietly(log=None):
             if log:
                 log(f"dns: {error}")
         pids = {subprocess.Popen([exe], cwd=str(Path(exe).parent), close_fds=True,
+                                 env=gate.launch_env(exe) if Path(exe).name.casefold() == gate.V2RAY_NAME.casefold() else None,
                                  creationflags=subprocess.DETACHED_PROCESS).pid}
     deadline = time.monotonic() + 60
     total, quiet_until = 0, None

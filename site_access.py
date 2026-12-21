@@ -33,6 +33,8 @@ def live_proxy_port(client):
     if client is None or not client.running:
         return None
     port = client.proxy_port()
+    if isinstance(client, clients.V2rayN):
+        return port  # ownership was verified live, not via a previous discovery snapshot
     if not port:
         return None
     owners = getattr(getattr(client, "info", None), "pids", None)
@@ -140,7 +142,9 @@ def reason(rule, data, browser=None, url=None):
     exe = browser if rule.kind == "site" else rule.target
     state = data.get("strict") or {}
     if rule.route == "direct":
-        if strict_gate.kill_mode(state) == "all" or strict_gate.held(exe, state):
+        if data.get("tun"):
+            return tr("TUN включён. Прямой выход не подтверждён.", "TUN active. Direct route not confirmed.")
+        if strict_gate.no_direct(state) or strict_gate.held(exe, state):
             return tr("Прямое соединение запрещено настройками kill switch. Проверьте конфликт правил.",
                       "The kill switch forbids direct access. Check the conflicting rules.")
         return ""
@@ -184,9 +188,20 @@ SUPPORTED = {"brave.exe": "Brave", "chrome.exe": "Google Chrome", "msedge.exe": 
 
 def require_route(rule, browser=None, url=None):
     if rule.route == "direct":
-        problem = reason(rule, {"strict": strict_gate.settings()}, browser, url)
+        import firewall
+        state = strict_gate.settings()
+        problem = reason(rule, {"strict": state, "tun": firewall.tun_up()}, browser, url)
         if problem:
             raise OSError(problem)
+        proxy = strict_gate.read_proxy()
+        if state.get("enabled"):
+            live = (worker_status().get("strict") or {})
+            port = state.get("port")
+            if not (port and state.get("claimed") and live.get("enabled") and live.get("port") == port
+                    and not live.get("yielded") and proxy[:2] == (1, f"127.0.0.1:{port}") and strict_gate.alive(port)):
+                raise OSError(tr("Шлюз ещё не готов.", "Gateway not ready."))
+        elif proxy[0] and (rule.kind != "site" or not bypassed(url or rule.target, proxy)):
+            raise OSError(tr("Прямое исключение Windows не подтверждено.", "Windows proxy exclusion not confirmed."))
         return
     try:
         data = current()

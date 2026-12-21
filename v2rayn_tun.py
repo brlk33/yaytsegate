@@ -44,20 +44,22 @@ def prepared(root):
     return ready, target
 
 
-def lock_code():
+def lock_code(exe):
     """While v2rayN restarts nothing but v2rayN and its core may go online: Windows Firewall blocks every other
     outgoing connection until the TUN adapter is up. What the firewall had is written to a file first: if the step
     is cut off (sleep, a killed process), the helper and the Start menu recovery put exactly that back
     (firewall.YgTunLeftover). Needs $exe and $tunfile."""
+    import integration
+    paths = [Path(exe), *gate.core_files(Path(exe).parent)]
+    allowed = ",".join(integration.literal(str(p)) for p in paths)
     return (
         "$saved=Get-NetFirewallProfile -PolicyStore PersistentStore | Select-Object Name,Enabled,DefaultOutboundAction; "
         "if(@($saved).Count -ne 3){ throw 'missing profiles' }; "
         "$profiles=@($saved | ForEach-Object { @{name=[string]$_.Name; enabled=[string]$_.Enabled; action=[string]$_.DefaultOutboundAction} }) "
         "; YgPending; $profiles | ConvertTo-Json | Set-Content -LiteralPath $tunfile -Encoding UTF8; "
         "Remove-NetFirewallRule -Group 'YaytsegateTunSwitch' -ErrorAction SilentlyContinue; "
-        "Get-ChildItem -LiteralPath (Split-Path $exe) -Recurse -Filter *.exe -ErrorAction SilentlyContinue | "
-        "ForEach-Object { New-NetFirewallRule -DisplayName 'Yaytsegate: v2rayN while TUN starts' "
-        "-Group 'YaytsegateTunSwitch' -Direction Outbound -Action Allow -Program $_.FullName | Out-Null }; "
+        f"@({allowed}) | ForEach-Object {{ New-NetFirewallRule -DisplayName 'Yaytsegate: v2rayN while TUN starts' "
+        "-Group 'YaytsegateTunSwitch' -Direction Outbound -Action Allow -Program $_ | Out-Null }; "
         # zapret (Discord Fix) sends v2rayN's packets again as "System", see firewall.YgKillSpecs
         "New-NetFirewallRule -DisplayName 'Yaytsegate: packet tools while TUN starts' -Group 'YaytsegateTunSwitch' "
         "-Direction Outbound -Action Allow -Program System -Protocol TCP -RemotePort 80,443,2053,2083,2087,2096,8443 | Out-Null; "

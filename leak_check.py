@@ -107,23 +107,39 @@ def ipv6_direct(timeout=2.5):
     return False
 
 
-def remember_exit(server_id, info):
-    """Keep only what the site cards need: the server's country and time offset, no addresses."""
-    try:
-        data = automatic.read_json(EXIT) if EXIT.exists() else {}
-    except (OSError, ValueError):
-        data = {}
-    data = data if isinstance(data, dict) else {}
-    data[server_id] = {"country": info.get("country", ""), "offset": info.get("offset")}
-    automatic.write_json(EXIT, data)
+def evidence(route):
+    import hashlib
+    return hashlib.sha256(json.dumps(route).encode()).hexdigest()
 
 
-def known_exit(server_id):
-    try:
-        data = automatic.read_json(EXIT) if EXIT.exists() else {}
-        return data.get(server_id) if isinstance(data, dict) else None
-    except (OSError, ValueError):
+def checked_exit(root, port, fetch=None, selected=None):
+    """Observe the same selected core on both sides of the network request."""
+    import gate
+    import time
+    before = gate.verified_route(root)
+    if not before or before[-1] != port or (selected and selected != before[4]):
+        raise OSError(tr("Прокси v2rayN не подтверждён.", "Unverified v2rayN proxy."))
+    info = (fetch or exit_info)(port)
+    if gate.verified_route(root) != before:
+        raise OSError(tr("Профиль или маршрут изменился. Повторите проверку.",
+                         "Profile or route changed. Check again."))
+    if info.get("country"):
+        automatic.write_json(EXIT, {before[4]: {"country": info["country"], "offset": info.get("offset"),
+                             "at": time.time(), "route": evidence(before)}})
+    return info
+
+
+def known_exit(server_id, route=None):
+    import time
+    if not route or route[4] != server_id:
         return None
+    try:
+        record = automatic.read_json(EXIT)[server_id]
+        if record["route"] == evidence(route) and 0 <= time.time() - record["at"] < 300:
+            return record
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    return None
 
 
 def zone_mismatch(offset):
@@ -145,11 +161,8 @@ def run(port, selected=None, *, strict=False, firewall=False, fetch=None):
     else:
         try:
             info = (fetch or exit_info)(port)
-            if selected and info.get("offset") is not None:
-                remember_exit(selected, info)
-            items.append(("ok", tr(f"Сайты видят: {info['country']}", f"Sites see: {info['country']}"),
-                          tr(f"Они получают адрес VPN {info['ip']}, а не ваш.",
-                             f"They get the VPN's address {info['ip']}, not yours."), None))
+            items.append(("ok", tr(f"Выход через прокси: {info['country']}", f"Proxy exit: {info['country']}"),
+                          tr("Адрес при проверке через прокси: ", "Address observed through the proxy: ") + info["ip"], None))
         except (OSError, ValueError) as error:
             import diagnostics
             diagnostics.log("leak check", f"exit: {type(error.__cause__ or error).__name__}")

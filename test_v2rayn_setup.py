@@ -20,7 +20,9 @@ class Base(unittest.TestCase):
         self.state = self.folder / "state.json"
         self.result = self.folder / "result.txt"
         self.mark = self.folder / "mark.json"
-        patches = [mock.patch.object(vs, "STATE", self.state), mock.patch.object(vs, "RESULT", self.result), mock.patch.object(vs, "MARK", self.mark),
+        patches = [mock.patch.object(vs.gate, "instance", return_value=None),
+                   mock.patch.object(vs.gate, "remembered", return_value=self.folder),
+                   mock.patch.object(vs, "STATE", self.state), mock.patch.object(vs, "RESULT", self.result), mock.patch.object(vs, "MARK", self.mark),
                    mock.patch.object(vs, "task_state", return_value="missing"),
                    mock.patch.object(vs, "file_version", return_value="7.25.6"),
                    mock.patch.object(vs, "other_autostarts", return_value=[("run", "v2rayN"),
@@ -260,7 +262,7 @@ class RollbackScriptTests(unittest.TestCase):
             (rb / "task.xml").write_text("<Task><Actions/></Task>", encoding="utf-8")
         # No real scheduler, firewall, process or adapter calls even on an elevated development machine.
         code = ("function Get-Process {}; function Get-ScheduledTask {}; "
-                "function Get-NetFirewallProfile {}; function Invoke-CimMethod { @{ReturnValue=1} }; "
+                "function Get-NetFirewallProfile {}; function Start-Process { throw 'mock start failure' }; "
                 "function Register-ScheduledTask {throw 'mock task failure'}; "
                 "function Unregister-ScheduledTask {throw 'unexpected unregister'}; " + vs.ROLLBACK_FUNCTIONS)
         invoke = f"YgVpnRollback '{rb}' 'Yaytsegate test task that does not exist 7f3a'"
@@ -329,10 +331,10 @@ class RollbackScriptTests(unittest.TestCase):
 class LauncherTests(Base):
     def test_one_copy_checked_file_no_focus(self):
         code = vs.launcher_script(self.exe, "ABC")
-        self.assertLess(code.index("Get-FileHash"), code.index("Win32_Process -MethodName Create"))
+        self.assertLess(code.index("Get-FileHash"), code.index("Start-Process -FilePath $exe"))
         self.assertIn("YgMark 'changed'; exit 4", code)
-        self.assertIn("if(YgOwn){ if((YgTunUp) -or -not $want){ YgMark 'running'; exit 0 }", code)
-        self.assertLess(code.index("[YgQuiet]::Start()"), code.index("Win32_Process -MethodName Create"))
+        self.assertIn("if(YgOwn){ YgMark 'running'; exit 0 }", code)
+        self.assertLess(code.index("[YgQuiet]::Start()"), code.index("Start-Process -FilePath $exe"))
         self.assertIn("0x08000000", vs.QUIET_TYPE)     # WS_EX_NOACTIVATE while it starts
         self.assertIn("0x80", vs.QUIET_TYPE)           # WS_EX_TOOLWINDOW: no taskbar button
         self.assertIn("0x8003", vs.QUIET_TYPE)         # put back when v2rayN hides its window
@@ -482,6 +484,21 @@ class RouteTests(unittest.TestCase):
             response.status = 302
             self.assertEqual(vs._plain_exit("2001:db8::5"), "")
 
+    def test_pinned_proxy_connect_keeps_service_hostname_and_brackets_ipv6(self):
+        import leak_check
+        from urllib.parse import urlsplit
+        host = urlsplit(leak_check.SERVICE).hostname
+        with mock.patch("http.client.HTTPConnection") as tunnel, mock.patch("ssl.create_default_context") as tls, \
+                mock.patch("http.client.HTTPSConnection") as https:
+            response = https.return_value.getresponse.return_value.__enter__.return_value
+            response.status = 200
+            response.read.return_value = b'{"ip":"2001:db8::51"}'
+            self.assertEqual(vs._plain_exit("2001:db8::5", 10808), "2001:db8::51")
+            tunnel.assert_called_once_with("127.0.0.1", 10808, timeout=12)
+            tunnel.return_value.set_tunnel.assert_called_once_with("[2001:db8::5]", 443)
+            tls.return_value.wrap_socket.assert_called_once_with(tunnel.return_value.sock, server_hostname=host)
+            self.assertEqual(https.call_args.args[0], host)
+
     def test_lost_or_changed_adapter_and_counters(self):
         initial = self.probe()([])
         for after in ({}, {"tun": None}, {"tun": {"alias": "other", "rx": 8000}},
@@ -491,6 +508,29 @@ class RouteTests(unittest.TestCase):
             end = after if isinstance(after, OSError) else dict(initial, **after)
             state, _, details = self.check(mock.Mock(side_effect=[initial, end]))
             self.assertEqual((state, details["v4"]), ("unchecked", "unchecked"))
+
+    def test_dual_stack_compares_each_family_to_its_own_proxy_exit(self):
+        targets = {"v4": ["203.0.113.5"], "v6": ["2001:db8::5"]}
+        probe = self.probe(routes={ips[0]: "tun0" for ips in targets.values()})
+
+        def exits(ip, port=None):
+            return "2001:db8::51" if ":" in ip else "192.0.2.51"
+
+        with mock.patch.object(vs, "_plain_exit", side_effect=exits) as request, \
+                mock.patch("leak_check.exit_info", return_value={"ip": "192.0.2.51"}):
+            state, _, details = vs.route_check(10808, probe=probe, addresses=targets)
+        self.assertEqual((state, details["v4"], details["v6"]), ("ok", "tun", "tun"))
+        self.assertEqual(request.call_args_list, [mock.call("203.0.113.5", 10808), mock.call("203.0.113.5"),
+                                                  mock.call("2001:db8::5", 10808), mock.call("2001:db8::5")])
+
+    def test_ipv6_proxy_mismatch_and_no_fallback_on_proxy_error(self):
+        targets = {"v4": [], "v6": ["2001:db8::5"]}
+        for replies, expected in [(["2001:db8::a", "2001:db8::b"], "bad"), ([OSError()], "unchecked")]:
+            with mock.patch.object(vs, "_plain_exit", side_effect=replies) as request, \
+                    mock.patch("leak_check.exit_info", return_value={"ip": "192.0.2.51"}):
+                result = vs.route_check(10808, probe=self.probe(routes={"2001:db8::5": "tun0"}), addresses=targets)
+                self.assertEqual(result[0], expected)
+                self.assertEqual(request.call_count, len(replies))
 
     def test_pins_both_families_and_checks_counters_for_each(self):
         addresses = dict(self.ADDR, v6=["2001:db8::5"])

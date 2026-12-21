@@ -59,7 +59,8 @@ class DialogFitTest(unittest.TestCase):
             return 0
         self.patch = mock.patch.object(interface.Dialog, "exec", fake_exec)
         self.patch.start()
-        self.window = settings_app.Window()
+        with mock.patch.object(settings_app.Snapshot, "start"):
+            self.window = settings_app.Window()
         self.window.resize(1000, 700)
         self.window.show()
         pump()
@@ -99,7 +100,9 @@ class DialogFitTest(unittest.TestCase):
 
     def test_cards(self):
         self.window.configure_rule("site")
-        self.window.configure_rule("app")
+        with mock.patch.object(settings_app.site_icons, "installed_programs", return_value=[]):
+            self.window.configure_rule("app")
+            pump()
         self.window.offer_link_router()
         self.window.edit_protected_apps()
         self.check()

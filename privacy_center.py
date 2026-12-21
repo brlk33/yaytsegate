@@ -1567,13 +1567,12 @@ class PrivacyCenter(QWidget):
         block = not all(firewall.is_blocked(exe) for exe in exes)
         if block and not confirm(self.window, tr("Без сети", "No network"),
                                  tr(f"Запретить «{group.name}» выходить в интернет?", f"Keep “{group.name}” offline?"),
-                                 tr("Брандмауэр Windows закроет программе всё, кроме этого компьютера: работа через "
-                                    "Яйцегейт и «Без VPN — без сети» не ломаются. Вернуть можно в меню «⋯» или "
-                                    "во вкладке «Изменения». Может понадобиться одно подтверждение администратора.\n\n"
-                                    + "\n".join(exes),
-                                    "Windows Firewall closes everything but this computer: Yaytsegate and the kill "
-                                    "switch keep working. Undo in the “⋯” menu or in the Changes tab. One "
-                                    "administrator prompt may appear.\n\n" + "\n".join(exes)),
+                                 tr("Запрет касается только указанных EXE и не мешает запуску. Брандмауэр закроет внешние "
+                                    "соединения, шлюз отклонит их запросы. Другие локальные прокси и дочерние EXE "
+                                    "нужно проверить отдельно.\n\n",
+                                    "Only the listed executables are affected. They can still start. Windows blocks "
+                                    "external traffic and the gateway rejects their requests. Check other local proxies "
+                                    "and child executables separately.\n\n") + "\n".join(exes),
                                  action=tr("Запретить", "Block")):
             return
 

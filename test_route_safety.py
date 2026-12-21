@@ -168,7 +168,7 @@ class Safety(unittest.TestCase):
         fake = Mock()
         with patch.object(settings_app, "run_task", inline), patch.object(settings_app, "confirm", return_value=True), \
                 patch.object(gate, "installations", return_value=[(self.b.parent, (True,"test"))]), \
-                patch.object(gate, "running_folders", return_value=[self.b.parent]), \
+                patch.object(gate, "running_folders", return_value=[self.b.parent]), patch.object(gate,"instance",return_value=(Mock(),1)), \
                 patch.object(v2rayn_setup, "load", return_value={}), patch.object(clients, "save_preferences") as save:
             settings_app.Window.find_vpn_folder(fake)
             save.assert_called_once_with(client="v2rayn",confirmed_v2ray=str(self.b))

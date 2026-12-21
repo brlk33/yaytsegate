@@ -178,6 +178,10 @@ impl Gate {
             }
             (host, port)
         };
+        let Some(host) = crate::rules::canonical_host(&host) else {
+            let _ = client.write_all(b"HTTP/1.1 400 Invalid host\r\nConnection: close\r\n\r\n").await;
+            return;
+        };
         let headers: Vec<&str> = lines
             .filter(|line| {
                 let lower = line.to_ascii_lowercase();
@@ -206,7 +210,7 @@ impl Gate {
             return;
         }
         if decision.action == Action::Block {
-            *self.last_block.lock().unwrap() = format!("{host} · {}", decision.reason);
+            *self.last_block.lock().unwrap() = "Connection blocked".to_string();
             let body = BLOCK_PAGE.replace("{reason}", &escape(&decision.reason));
             let reply = format!("HTTP/1.1 403 Forbidden\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}", body.len());
             let _ = client.write_all(reply.as_bytes()).await;
@@ -214,6 +218,11 @@ impl Gate {
         }
         let upstream = match self.open(&decision, connect, method, target, &host, port, &headers, &mut client).await {
             Ok(stream) => stream,
+            Err(_) if decision.action == Action::Direct && decision.rule.is_some() => {
+                *self.last_block.lock().unwrap() = "DIRECT: нет подтверждённого физического маршрута или узел недоступен".into();
+                let _ = client.write_all(b"HTTP/1.1 502 Direct route unavailable\r\nConnection: close\r\n\r\n").await;
+                return;
+            }
             Err(_) => {
                 let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n").await;
                 return;
@@ -272,7 +281,12 @@ impl Gate {
             }
             Ok(upstream)
         } else {
-            let mut upstream = connect_to(endpoint).await?;
+            let mut upstream = if decision.rule.is_some() {
+                timeout(Duration::from_secs(10), crate::direct::connect(host, port))
+                    .await.map_err(std::io::Error::other)??
+            } else {
+                connect_to(endpoint).await?
+            };
             let _ = upstream.set_nodelay(true);
             if connect {
                 client.write_all(b"HTTP/1.1 200 Connection established\r\n\r\n").await?;

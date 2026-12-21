@@ -1,9 +1,7 @@
 //! Where each connection goes (port of strict_gate.Policy.decide).
 //!
-//! The order is the old one: programs of neighbour tools go straight out, a private-only site in an
-//! ordinary browser is refused, trackers are refused, traffic without a rule follows the VPN when it is
-//! up, a rule's traffic needs the VPN and the rule's server (switching it when needed), and a rule site
-//! in a browser first gets the VPN country's time zone when the clock differs (see zone.rs).
+//! Explicit denies and app constraints apply before neighbour exceptions. A rule never
+//! switches the shared server, and an unavailable required route is refused.
 use crate::gate::{Decider, Decision};
 use crate::rules::{self, Rule};
 use crate::state;
@@ -113,13 +111,9 @@ impl<T> Default for Cached<T> {
 
 #[derive(Default)]
 struct Caches {
-    rules: Cached<Option<Vec<Rule>>>,
-    rules_stamp: Option<std::time::SystemTime>,
     bypass: Cached<HashSet<String>>,
     trackers_on: Cached<bool>,
     warn_on: Cached<bool>,
-    upstream: Cached<Option<u16>>,
-    selected: Cached<Option<String>>,
     private: Cached<Option<String>>,
 }
 
@@ -211,8 +205,7 @@ impl Policy {
     }
 
     pub fn selected(&self) -> Option<String> {
-        let mut caches = self.caches.lock().unwrap();
-        caches.selected.get(0.4, || (self.hooks.selected)())
+        (self.hooks.selected)()
     }
 
     /// global_mode.satisfied, and "keep the server" remembers the first fitting server.
@@ -229,11 +222,6 @@ impl Policy {
             self.remember(rule, &server);
         }
         fits
-    }
-
-    fn strict_upstream_hint(&self) -> Option<u16> {
-        let strict = file(&self.data, "strict.json");
-        strict.get("upstream").and_then(Value::as_u64).map(|port| port as u16)
     }
 
     fn bypass(&self) -> HashSet<String> {
@@ -254,13 +242,8 @@ impl Policy {
     }
 
     fn checked_rules(&self) -> Option<Vec<Rule>> {
-        let mut caches = self.caches.lock().unwrap();
-        let stamp = std::fs::metadata(self.data.join(rules::FILE)).and_then(|m| m.modified()).ok();
-        if stamp != caches.rules_stamp {
-            caches.rules.forget();
-            caches.rules_stamp = stamp;
-        }
-        caches.rules.get(2.0, || rules::try_load(&self.data).ok())
+        // A replace can preserve the modification time (including rapid UI saves).
+        rules::try_load(&self.data).ok()
     }
 
     /// The browser a rule site must open in: the private browser for "private only", else the rule's own.
@@ -309,12 +292,8 @@ impl Policy {
         }
     }
 
-    pub fn forget_selected(&self, upstream: bool) {
-        let mut caches = self.caches.lock().unwrap();
-        caches.selected.forget();
-        if upstream {
-            caches.upstream.forget();
-        }
+    pub fn policy_changed(&self) {
+        self.caches.lock().unwrap().bypass.forget();
     }
 
     /// A rule without a route of its own: it goes through v2rayN only when v2rayN's current server fits.
@@ -322,10 +301,6 @@ impl Policy {
     /// kept, its traffic is refused (never direct) and the limit is shown once.
     fn decide_rule(&self, rule: &Rule) -> Decision {
         let id = Some(rule.id.clone());
-        if self.satisfied(rule) {
-            return Decision::vpn(id);
-        }
-        self.forget_selected(false);
         if self.satisfied(rule) {
             return Decision::vpn(id);
         }
@@ -399,17 +374,26 @@ impl Policy {
 
 impl Decider for Policy {
     fn upstream(&self) -> Option<u16> {
-        let mut caches = self.caches.lock().unwrap();
-        caches.upstream.get(2.0, || {
-            let port = (self.hooks.proxy_port)().or_else(|| self.strict_upstream_hint());
-            port.filter(|&port| (self.hooks.port_alive)(port))
-        })
+        // Never reuse a previous listener after a restart or accept a stale registry hint.
+        (self.hooks.proxy_port)().filter(|&port| (self.hooks.port_alive)(port))
     }
 
     fn decide(&self, host: &str, exe: Option<&str>, pid: Option<u32>) -> Decision {
+        let Ok(denied) = rules::blocked(&self.data) else {
+            return Decision::block(self.tr("Список запретов не прочитан.".into(), "Cannot read block list.".into()), None);
+        };
+        if !denied.is_empty() && exe.is_none_or(|path| denied.iter().any(|item| rules::normcase(item) == rules::normcase(path))) {
+            return Decision::block(self.tr("Запрет сети или неизвестная программа.".into(),
+                                           "Network access denied or unknown application.".into()), None);
+        }
         let decision = self.choose(host, exe, pid);
         if decision.action == crate::gate::Action::Direct {
-            let strict = file(&self.data, "strict.json");
+            let path = self.data.join("strict.json");
+            let strict = match state::read_json(&path) {
+                Ok(value) if value.is_object() => value,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound && !path.exists() => json!({}),
+                _ => return Decision::block("Не удалось проверить kill switch.", decision.rule),
+            };
             if no_direct(&strict) || exe.is_some_and(|exe| held(&strict, exe))
                 || (exe.is_none() && strict["kill_firewall"] == true && strict["kill_mode"] == "apps") {
                 return Decision::block(self.tr("Kill switch запрещает прямое соединение.".into(),
@@ -441,11 +425,18 @@ impl Policy {
             return Decision::block(self.tr("Список правил не прочитан.".into(), "Cannot read routing rules.".into()), None);
         };
         let rule = rules::rule_for(&rules, host, exe).cloned();
-        if exe.is_none() && rule.is_none() && rules.iter().any(|r| r.kind == "app" && !r.direct()) {
+        if let (Some(site), Some(app)) = (&rule, exe.and_then(|path| rules::app_rule(&rules, path))) {
+            if site.kind == "site" && (site.direct() != app.direct() ||
+                (!site.direct() && (self.profile(site) != self.profile(app) || site.keep_server != app.keep_server))) {
+                return Decision::block(self.tr("Конфликт маршрутов сайта и программы.".into(),
+                                               "Conflicting site and application routes.".into()), Some(site.id.clone()));
+            }
+        }
+        if exe.is_none() && rules.iter().any(|r| r.kind == "app") {
             return Decision::block(self.tr("Не удалось определить программу.".into(), "Unknown application.".into()), None);
         }
         let name = exe.map(exe_name).unwrap_or_default();
-        if !name.is_empty() {
+        if rule.is_none() && !name.is_empty() {
             let bypass = self.caches.lock().unwrap().bypass.get(5.0, || self.bypass());
             if bypass.contains(&name) || exe.is_some_and(|path| bypass.contains(&rules::normcase(path))) {
                 return Decision::direct();
@@ -603,6 +594,60 @@ mod tests {
     }
 
     #[test]
+    fn exact_path_and_conflicts() {
+        let rules = json!([rule("shop", "site", "https://ozon.ru", json!({"route":"direct"})),
+                           rule("app", "app", r"C:\one\discord.exe", json!({}))]);
+        let (p, _) = policy("contract-app", rules, &[], true);
+        assert_eq!(p.decide("ozon.ru", Some(r"C:\one\discord.exe"), None).action, Action::Block);
+        assert_eq!(p.decide("ozon.ru", Some(r"C:\two\discord.exe"), None).action, Action::Direct);
+        assert_eq!(p.decide("ozon.ru", None, None).action, Action::Block);
+    }
+
+    #[test]
+    fn absolute_block_beats_proxy_and_tun() {
+        let (p, _) = policy("contract-deny", json!([]), &[("network-blocked.json",json!([r"C:\one\client.exe"]))], true);
+        assert_eq!(p.decide("host.test", Some("c:/ONE/client.exe"), None).action, Action::Block);
+        assert_eq!(p.decide("host.test", Some("c:/two/client.exe"), None).action, Action::Vpn);
+    }
+
+    #[test]
+    fn explicit_idn_beats_suffix() {
+        let rules = json!([rule("root","site","https://example.org",json!({"route":"direct"})),
+                           rule("leaf","site","https://пример.example.org:8443/path",json!({}))]);
+        let (p, _) = policy("contract-idn", rules, &[], false);
+        assert_eq!(p.decide("XN--E1AFMKFD.example.org.", None, None).action, Action::Block);
+    }
+
+    #[test]
+    fn immediate_listener_loss_and_stale_hint() {
+        let rule = rule("r","site","https://host.test",json!({}));
+        let (mut p, _) = policy("loss",json!([rule.clone()]),&[],true);
+        assert_eq!(p.decide("host.test",None,None).action, Action::Vpn);
+        p.hooks.port_alive = Box::new(|_| false);
+        assert_eq!(p.decide("host.test",None,None).action, Action::Block);
+        let (p, _) = policy("stale",json!([rule]),&[("strict.json",json!({"upstream":9000}))],false);
+        assert_eq!(p.decide("host.test",None,None).action, Action::Block);
+    }
+
+    #[test]
+    fn assets_are_exact_and_explicit_hosts_win() {
+        let store = rule("shop","site","https://www.ozon.ru:443/cart?q=x",json!({"route":"direct"}));
+        let leaf = rule("leaf","site","https://ir.ozone.ru",json!({}));
+        let chat = rule("chat","site","https://chatgpt.com",json!({}));
+        let (p, _) = policy("assets",json!([store,chat]),&[],true);
+        for h in ["ozon.ru","cdn.ozone.ru","IR.OZONE.RU.","cdn1.ozone.ru"] {
+            assert_eq!(p.decide(h,None,None).action,Action::Direct,"{h}");
+        }
+        for h in ["chatgpt.com","x.ir.ozone.ru","cdn.ozone.ru.example","ozone.ru","not-ozon.ru"] {
+            assert_eq!(p.decide(h,None,None).action,Action::Vpn,"{h}");
+        }
+        for list in [json!([store,leaf]), json!([leaf,store])] {
+            state::write_json(&p.data.join(rules::FILE), &list, false).unwrap();
+            assert_eq!(p.decide("ir.ozone.ru",None,None).action,Action::Vpn);
+        }
+    }
+
+    #[test]
     fn plain_traffic_follows_the_vpn_or_kill_switch() {
         let (on, _) = policy("plain-on", json!([]), &[], true);
         assert_eq!(on.decide("example.com", None, None).action, Action::Vpn);
@@ -664,15 +709,14 @@ mod tests {
     }
 
     #[test]
-    fn a_site_rule_holds_inside_any_app() {
+    fn a_site_rule_cannot_silently_override_direct_app() {
         let rules = json!([rule("gh", "site", "https://github.com", json!({})),
                            rule("tg", "app", r"C:\Apps\Telegram.exe", json!({"route": "direct"}))]);
         let (policy, _) = policy("anyapp", rules, &[], true);
-        for exe in [r"C:\Apps\Telegram.exe", r"C:\Edge\msedgewebview2.exe"] {
-            let decision = policy.decide("github.com", Some(exe), None);
-            assert_eq!(decision.action, Action::Vpn, "{exe}");
-            assert_eq!(decision.rule.as_deref(), Some("gh"));
-        }
+        assert_eq!(policy.decide("github.com", Some(r"C:\Apps\Telegram.exe"), None).action, Action::Block);
+        let decision = policy.decide("github.com", Some(r"C:\Edge\msedgewebview2.exe"), None);
+        assert_eq!(decision.action, Action::Vpn);
+        assert_eq!(decision.rule.as_deref(), Some("gh"));
         assert_eq!(policy.decide("telegram.org", Some(r"C:\Apps\Telegram.exe"), None).action, Action::Direct);
     }
 
@@ -692,7 +736,6 @@ mod tests {
         let pinned = state::read_json(&policy.data.join("sticky-servers.json")).unwrap();
         assert_eq!(pinned["gm"], "a");
         *world.selected.lock().unwrap() = Some("b".into());
-        std::thread::sleep(Duration::from_millis(450));
         assert_eq!(policy.decide("gmail.com", None, None).action, Action::Block,
                    "its kept server is not the shared one now: held, never direct");
         assert_eq!(world.selected.lock().unwrap().as_deref(), Some("b"), "v2rayN is not switched back");
@@ -705,7 +748,7 @@ mod tests {
                            rule("d", "app", "C:\\D\\discord.exe", json!({}))]);
         let privacy = json!({"block_trackers": true, "private_browser": "Tor Browser"});
         let (policy, _) = policy("mixed", rules, &[("privacy.json", privacy)], true);
-        assert_eq!(policy.decide("discord.com", Some("C:\\D\\Discord.exe"), None).action, Action::Direct);
+        assert_eq!(policy.decide("discord.com", Some("C:\\D\\Discord.exe"), None).action, Action::Vpn);
         assert!(policy.decide("mc.yandex.ru", Some("C:\\x\\chrome.exe"), None).tracker);
         let refused = policy.decide("secret.org", Some("C:\\x\\chrome.exe"), None);
         assert_eq!(refused.action, Action::Block);

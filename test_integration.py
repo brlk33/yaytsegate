@@ -26,7 +26,9 @@ class InstallationTests(unittest.TestCase):
                 verify.assert_called_once_with(exe.resolve())
                 self.assertEqual(automatic.preferences(), (set(), None))
                 self.assertFalse(preferences.exists())
-                integration.rollback()
+                with patch("link_router.unregister") as unregister:
+                    integration.rollback()
+                unregister.assert_called_once_with()
                 restore.assert_called_once_with(None, str(exe.resolve()))
                 self.assertFalse(state.exists())
 

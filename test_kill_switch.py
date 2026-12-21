@@ -121,7 +121,8 @@ class KillSwitchTests(unittest.TestCase):
         core.parent.mkdir(parents=True)
         core.write_bytes(b"x")
         found = clients.Detected("v2rayn", "v2rayN", "v2rayn", self.vpn)
-        with mock.patch.object(clients, "KNOWN", []), mock.patch.object(clients, "BY_PROCESS", {}), \
+        with mock.patch.object(clients.gate, "running_folders", return_value=[]), \
+                mock.patch.object(clients, "KNOWN", []), mock.patch.object(clients, "BY_PROCESS", {}), \
                 mock.patch.object(clients, "listening", return_value={}), \
                 mock.patch.object(clients, "system_proxy_port", return_value=None), \
                 mock.patch.object(clients, "uninstall_entries", return_value=[]), \

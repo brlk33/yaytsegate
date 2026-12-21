@@ -1,5 +1,4 @@
-//! Loopback integration lab. The apps are real processes, with separate inlets for deterministic
-//! identity in a container without GetExtendedTcpTable. The Windows PID lookup is tested in gate.rs.
+//! Real Windows process owners, one local gate and a synthetic relay. No external traffic.
 use serde_json::json;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream as Socket;
@@ -9,17 +8,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use ygcore::gate::{Decider, Decision, Gate};
+use ygcore::gate::Gate;
 use ygcore::policy::{Hooks, Policy};
 use ygcore::state;
-
-struct Inlet(Arc<Policy>, String);
-impl Decider for Inlet {
-    fn decide(&self, host: &str, _: Option<&str>, _: Option<u32>) -> Decision {
-        self.0.decide(host, Some(&self.1), None)
-    }
-    fn upstream(&self) -> Option<u16> { self.0.upstream() }
-}
 
 fn open(port: u16, sink: u16) -> Option<Socket> {
     let mut s = Socket::connect(("127.0.0.1", port)).unwrap();
@@ -130,8 +121,8 @@ async fn two_apps_three_losses() {
         zoned: Box::new(|_| false),
         root: Box::new(|| None),
     }));
-    let ga = Gate::start(0,Arc::new(Inlet(policy.clone(),a.display().to_string()))).await.unwrap();
-    let gb = Gate::start(0,Arc::new(Inlet(policy.clone(),b.display().to_string()))).await.unwrap();
+    let ga = Gate::start(0, policy.clone()).await.unwrap();
+    let gb = ga.clone();
     let mut protected = App::start(&a,ga.port,sink,'A');
     let mut direct = App::start(&b,gb.port,sink,'B');
     let mut relay = None::<tokio::task::JoinHandle<()>>;
@@ -157,7 +148,7 @@ async fn two_apps_three_losses() {
             let _ = task.await;
             *port.lock().unwrap() = None;
         }
-        policy.forget_selected(true);
+        // No cache invalidation from the test. The next connection has to notice the loss.
         let start = log.lock().unwrap().len();
         for _ in 0..5 {
             protected.send(if online {"V"} else {"X"});
@@ -173,12 +164,30 @@ async fn two_apps_three_losses() {
         assert_eq!(via, if online {9} else {0});
         println!("relay={online} A_via={via} A_direct=0 B_direct={}",batch.len()-via);
     }
+    // B has a live direct stream. Revoke it, prove neither old nor new data
+    // reaches the receiver, then restore and use the exact same target.
+    for _ in 0..3 {
+        state::write_json(&dir.join("network-blocked.json"), &json!([b]), false).unwrap();
+        ga.rules_changed();
+        let start = log.lock().unwrap().len();
+        for _ in 0..5 {
+            direct.send("X");
+            direct.ack();
+        }
+        assert_eq!(log.lock().unwrap().len(), start);
+        state::write_json(&dir.join("network-blocked.json"), &json!([]), false).unwrap();
+        ga.rules_changed();
+        direct.send("D");
+        direct.ack();
+        assert_eq!(&log.lock().unwrap()[start..], &[(b'B', b'D')]);
+        println!("B_blocked=0 B_positive_control=1");
+    }
     for app in [&mut protected,&mut direct] {
         app.send("end");
         assert!(app.0.wait().unwrap().success());
     }
     ga.stop();
-    gb.stop();
+
     server.abort();
     relay.unwrap().abort();
     for exe in [&a,&b] { let _ = std::fs::remove_file(exe); }

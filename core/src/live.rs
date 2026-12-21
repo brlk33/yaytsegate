@@ -4,7 +4,7 @@ use std::io::Read;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const NO_WINDOW: u32 = 0x0800_0000;
@@ -62,27 +62,18 @@ pub fn ask_old(args: &[&str], limit: Duration) -> Result<String, String> {
 
 /// Refresh immediately on a folder change, and periodically for portable installs.
 pub fn v2rayn(data: &Path) -> Hooks {
-    let root = Mutex::new((None::<Instant>, None::<PathBuf>, None));
     let find = {
-        let data = data.to_path_buf();
-        move || -> Option<PathBuf> {
-            let mut root = root.lock().unwrap();
-            let stamp = std::fs::metadata(data.join("v2ray-path.txt")).and_then(|m| m.modified()).ok();
-            if root.2 != stamp || root.0.is_none_or(|moment| moment.elapsed() > Duration::from_secs(30)) {
-                *root = (Some(Instant::now()), crate::v2rayn::root(&data), stamp);
-            }
-            root.1.clone()
-        }
+        let data = data.to_owned();
+        Arc::new(move || crate::v2rayn::root(&data))
     };
-    let find = Arc::new(find);
     let (port_root, selected_root) = (find.clone(), find.clone());
     let data_dir = data.to_path_buf();
     let listener_root = find.clone();
     Hooks {
-        proxy_port: Box::new(move || port_root().and_then(|root| crate::v2rayn::proxy_port(&root))),
+        proxy_port: Box::new(move || port_root().and_then(|root| crate::v2rayn::binding(&root).map(|b| b.2))),
         selected: Box::new(move || {
             let root = selected_root()?;
-            if crate::v2rayn::running(&root) { crate::v2rayn::selected(&root) } else { None }
+            crate::v2rayn::binding(&root).map(|b| b.1)
         }),
         port_alive: Box::new(move |port| listener_root().is_some_and(|root|
             crate::v2rayn::owns_port(&root, port) && crate::v2rayn::port_alive(port))),

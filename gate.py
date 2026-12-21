@@ -18,16 +18,190 @@ COMMON_FOLDERS = ("Program Files/v2rayN", "Program Files (x86)/v2rayN", "Program
                   "Soft/v2rayN", "Tools/v2rayN")
 
 
+LOCAL_FLAG = "V2RAYN_LOCAL_APPLICATION_DATA_V2"
+CORE_NAMES = {"xray", "sing-box", "sing-box-client", "mihomo", "mihomo-windows-amd64", "hysteria",
+              "tuic-client", "naiveproxy", "clash", "clash-meta", "v2ray"}
+
+
+def stores(root):
+    own = Path(root).resolve()
+    local = os.environ.get("LOCALAPPDATA")
+    return own, (Path(local) / "v2rayN").resolve() if local else own
+
+
+def conflict():
+    return OSError(tr("Не удалось определить копию или данные v2rayN. В «Подключении» выберите папку "
+                      "и откройте нужную копию через «Пуск» с теми же правами.",
+                      "Cannot identify v2rayN or its data. Select the folder in Connection and open the "
+                      "intended copy from Start with the same permissions."))
+
+
+def instance(root):
+    """Only one same-user process with a verified image can be controlled."""
+    expected = (Path(root) / V2RAY_NAME).resolve()
+    found = None
+    for proc in psutil.process_iter(["name"]):
+        if (proc.info.get("name") or "").casefold() != V2RAY_NAME.casefold():
+            continue
+        try:
+            image, born = process_details(proc.pid)
+            if found or image != expected or proc.username().casefold() != psutil.Process().username().casefold():
+                raise conflict()
+            found = (proc, born)
+        except (psutil.Error, Closed, OSError) as exc:
+            raise conflict() from exc
+    return found
+
+
+def live_store(root, proc, born):
+    own, local = stores(root)
+    try:
+        # AppManager.InitApp sets this process flag on write failure. Elevated
+        # processes can deny environment access. A child image is independent evidence.
+        try:
+            flag = proc.environ().get(LOCAL_FLAG)
+        except psutil.AccessDenied:
+            flag = None
+        observed = set()
+        for child in proc.children():
+            if Path(child.name()).stem.casefold() not in CORE_NAMES:
+                continue
+            image, created = process_details(child.pid)
+            if created < born:
+                raise conflict()
+            matches = {d for d in (own, local) if image.is_relative_to(d / "bin")}
+            if len(matches) != 1:
+                raise conflict()
+            observed.update(matches)
+        if flag == "1":
+            observed.add(local)
+        if len(observed) == 1:
+            return observed.pop()
+        if not observed and (local == own or not (local / "guiConfigs/guiNDB.db").exists()):
+            return own
+    except (Closed, psutil.Error, OSError) as exc:
+        raise conflict() from exc
+    raise conflict()
+
+
+def preference(root):
+    import json
+    try:
+        item = json.loads(V2RAY_PATH.with_name("v2ray-store.json").read_bytes())
+        if Path(item["root"]) == Path(root).resolve():
+            if item["mode"] not in ("local", "portable"):
+                raise ValueError("store")
+            return item["mode"]
+    except FileNotFoundError:
+        return None
+    except (OSError, KeyError, ValueError, TypeError) as exc:
+        raise conflict() from exc
+    return None
+
+
+def choose_store(root, mode):
+    import json
+    if mode not in ("local", "portable"):
+        raise ValueError(mode)
+    path = V2RAY_PATH.with_name("v2ray-store.json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps({"root": str(Path(root).resolve()), "mode": mode}), encoding="utf-8")
+    tmp.replace(path)
+
+
 def configs(root):
-    """v2rayN's settings folder. Usually next to v2rayN.exe; v2rayN 7 keeps it in %LOCALAPPDATA%\\v2rayN
-    when it can't write there (installed with winget or into Program Files)."""
-    own = Path(root) / "guiConfigs"
-    if (own / "guiNDB.db").is_file():
-        return own
-    local = Path(os.environ.get("LOCALAPPDATA", "")) / "v2rayN" / "guiConfigs"
-    if os.environ.get("LOCALAPPDATA") and (local / "guiNDB.db").is_file():
-        return local
-    return own
+    own, local = stores(root)
+    if local == own:
+        return own / "guiConfigs"
+    if (own / V2RAY_NAME).is_file():
+        live = instance(own)
+        if live:
+            store = live_store(own, *live)
+            mode = preference(own)
+            if mode and (mode == "local") != (store == local):
+                raise conflict()
+            return store / "guiConfigs"
+    mode = preference(own)
+    if mode:
+        folder = (local if mode == "local" else own) / "guiConfigs"
+        if not (folder / "guiNDB.db").is_file():
+            raise conflict()
+        return folder
+    if os.environ.get(LOCAL_FLAG) == "1" or ("Users" in str(own) and "WinGet" in str(own)):
+        return local / "guiConfigs"
+    if (local / "guiConfigs/guiNDB.db").is_file():
+        if not (own / "guiConfigs/guiNDB.db").is_file():
+            return local / "guiConfigs"
+        raise conflict()
+    return own / "guiConfigs"
+
+
+def verified_route(root):
+    """Bind the profile, configured inbound and actual listener to one process generation."""
+    import json
+    try:
+        live = instance(root)
+        if not live:
+            return None
+        proc, born = live
+        store = live_store(root, proc, born)
+        mode = preference(root)
+        if mode and (mode == "local") != (store == stores(root)[1]):
+            return None
+        cfg = store / "guiConfigs/guiNConfig.json"
+        raw = cfg.read_bytes()
+        data = json.loads(raw)
+        profile = data["IndexId"]
+        port = (data.get("Inbound") or data.get("inbound"))[0]["LocalPort"]
+        if not isinstance(profile, str) or not profile or type(port) is not int or not 0 < port < 65536:
+            return None
+        owners = {r.pid for r in tcp_table() if r.state == 2 and local_side(r) in
+                  (("127.0.0.1", port), ("0.0.0.0", port))}
+        if len(owners) != 1:
+            return None
+        pid = owners.pop()
+        image, epoch = process_details(pid)
+        if (epoch < born or image.stem.casefold() not in CORE_NAMES or image.suffix.lower() != ".exe"
+                or not image.is_relative_to(store / "bin") or psutil.Process(pid).ppid() != proc.pid
+                or process_details(proc.pid)[1] != born or raw != cfg.read_bytes()):
+            return None
+        return (str(Path(root).resolve()), proc.pid, born, str(store), profile, pid, epoch, port)
+    except (Closed, OSError, psutil.Error, ValueError, TypeError, KeyError, IndexError, AttributeError):
+        return None
+
+
+def core_files(root):
+    """Only allow known binaries inside the selected data store, including during TUN setup."""
+    folder = configs(root).parent / "bin"
+    if not folder.is_dir() or folder.resolve() != folder:
+        return
+    for path in folder.glob("*/*.exe"):
+        if (path.stem.casefold() in CORE_NAMES and path.is_file()
+                and path.resolve() == path):
+            yield path
+    for path in folder.glob("*.exe"):
+        if path.stem.casefold() in CORE_NAMES and path.is_file() and path.resolve() == path:
+            yield path
+
+
+def launch_env(exe):
+    """Match 7.25.6 Utils.HasWritePermission without touching either profile."""
+    import tempfile
+    root = Path(exe).resolve().parent
+    store = configs(root).parent
+    env = os.environ.copy()
+    if store != root:
+        env[LOCAL_FLAG] = "1"
+    else:
+        if "Users" in str(root) and "WinGet" in str(root):
+            raise conflict()
+        temp = root / "guiTemps"
+        temp.mkdir(exist_ok=True)
+        with tempfile.TemporaryFile(dir=temp):
+            pass
+        env.pop(LOCAL_FLAG, None)
+    return env
 
 
 def _shortcut_targets():
@@ -136,6 +310,10 @@ def candidates():
 def find_v2ray(deep=False):
     """deep: also look through Downloads, Desktop and drive roots (slow; at most every 10 minutes)."""
     import time
+    saved = remembered()
+    if saved:
+        # Never silently replace a user's explicit choice when the drive is offline.
+        return saved
     found = candidates()
     if deep and time.monotonic() - SEARCHED[0] > 600:
         SEARCHED[0] = time.monotonic()
@@ -165,7 +343,8 @@ def remember(root, *, required=False):
 
 def valid_v2ray(root):
     try:
-        return root.is_absolute() and (root / V2RAY_NAME).is_file() and (configs(root) / "guiNDB.db").is_file()
+        return root.is_absolute() and (root / V2RAY_NAME).is_file() and any(
+            (d / "guiConfigs/guiNDB.db").is_file() for d in stores(root))
     except OSError:
         return False
 
@@ -177,8 +356,9 @@ def root():
     """The v2rayN folder, looked up again whenever the remembered one disappears."""
     global _root, ROOT
     saved = remembered()
-    if saved and saved != _root and valid_v2ray(saved):
+    if saved:
         _root = ROOT = saved
+        return saved
     if _root is None or not valid_v2ray(_root):
         _root = find_v2ray()
         ROOT = _root
@@ -251,11 +431,10 @@ def process_details(pid):
 def ensure_single(exe):
     if Path(exe).name.casefold() != V2RAY_NAME.casefold():
         return
-    for other in running_folders():
-        if other != Path(exe).resolve().parent:
-            raise OSError(tr("Уже запущена другая копия v2rayN. Закройте её или выберите её папку.",
-                             "Another copy of v2rayN is running. Close it or select its folder.") +
-                          (f"\n{other}" if other else ""))
+    others = list(running_folders())
+    if len(others) > 1 or any(other != Path(exe).resolve().parent for other in others):
+        raise conflict()
+    return instance(Path(exe).parent)
 
 
 def profile_count(folder):
@@ -299,16 +478,10 @@ def installations():
 
 
 def v2ray_running(root):
-    expected = (root / V2RAY_NAME).resolve()
-    for process in psutil.process_iter(["name"]):
-        name = process.info.get("name")
-        if name and name.casefold() == V2RAY_NAME.casefold():
-            try:
-                if Path(process.exe()).resolve() == expected:
-                    return True
-            except (OSError, psutil.Error):
-                continue
-    return False
+    try:
+        return bool(instance(root))
+    except OSError:
+        return False
 
 
 ROOT = root()

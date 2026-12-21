@@ -49,6 +49,20 @@ END
     let source = out.join("core.rc");
     let object = out.join("core-res.o");
     std::fs::write(&source, rc).unwrap();
+    println!("cargo:rerun-if-env-changed=WINDRES");
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") && std::env::var_os("WINDRES").is_none() {
+        let resource = out.join("core.res");
+        // The SDK tool may decode absolute paths in the system code page. Use local ASCII names.
+        std::fs::copy("../gate.ico", out.join("gate.ico")).unwrap();
+        let local = std::fs::read_to_string(&source).unwrap().replace(&icon, "gate.ico");
+        std::fs::write(out.join("local.rc"), local).unwrap();
+        let result = Command::new("rc.exe").current_dir(&out)
+            .args(["/nologo", "/fo", "core.res", "local.rc"]).output();
+        if result.is_ok_and(|output| output.status.success()) && resource.is_file() {
+            println!("cargo:rustc-link-arg-bins={}", resource.display());
+            return;
+        }
+    }
     let tool = std::env::var("WINDRES").unwrap_or_else(|_| "x86_64-w64-mingw32-windres".into());
     let status = Command::new(tool).arg(&source).arg("-O").arg("coff").arg("-o").arg(&object).status();
     match status {
