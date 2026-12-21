@@ -69,7 +69,7 @@ class SetupFlowTests(unittest.TestCase):
             "configured": mock.patch.object(vs, "configured", return_value=True),
             "route": mock.patch.object(vs, "route_check", return_value=("ok", "через TUN", {"v4": "tun"})),
             "exit": mock.patch("leak_check.exit_info", return_value={"ip": "1.1.1.1", "country": "X"}),
-            "port": mock.patch("updates.vpn_port", return_value=10808),
+            "port": mock.patch("clients.listening", return_value={456: {10808}}),
             "leaks": mock.patch("privacy_audit.close_leaks"),        # never the real Windows settings
             "accept": mock.patch("privacy_audit.accept_now"),
             "guard_status": mock.patch("privacy_guard.guard_status", return_value={"Brave": True}),
@@ -240,7 +240,7 @@ class SetupFlowTests(unittest.TestCase):
     def test_all_in_place(self):
         self.window.run_setup()
         rows = self.rows()
-        self.assertEqual(rows["TUN включён"], "ok")
+        self.assertEqual(rows["Адаптер TUN поднят"], "ok")
         self.assertEqual(rows["v2rayN запускается вместе с Windows"], "ok")
         self.assertEqual((self.result()["outcome"], self.result()["mode"]), ("ok", "tun"))
         self.assertEqual(len(self.elevated), 1)

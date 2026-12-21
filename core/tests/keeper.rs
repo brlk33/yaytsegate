@@ -161,3 +161,17 @@ fn direct_sites_follow_proxy_resets_mode_changes_and_removals() {
     k.tick().unwrap();
     assert_eq!(*fake.setting.lock().unwrap(),v2rayn_proxy());
 }
+
+#[test]
+fn exception_cleanup_respects_a_replacement_proxy() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (mut k, fake) = keeper("other-override", v2rayn_proxy(), None, &rt);
+    state::write_json(&k.data.join("strict.json"), &json!({"enabled":false}), false).unwrap();
+    state::write_json(&k.data.join("routing-rules.json"), &json!([{"id":"shop","kind":"site",
+        "target":"https://shop.example","name":"shop","route":"direct"}]),false).unwrap();
+    k.tick().unwrap();
+    let replacement = Setting {enable:1, server:"other.example:10808".into(),override_:"shop.example".into()};
+    *fake.setting.lock().unwrap() = replacement.clone();
+    k.tick().unwrap();
+    assert_eq!(*fake.setting.lock().unwrap(), replacement);
+}

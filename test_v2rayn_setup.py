@@ -20,7 +20,9 @@ class Base(unittest.TestCase):
         self.state = self.folder / "state.json"
         self.result = self.folder / "result.txt"
         self.mark = self.folder / "mark.json"
-        patches = [mock.patch.object(vs, "STATE", self.state), mock.patch.object(vs, "RESULT", self.result), mock.patch.object(vs, "MARK", self.mark),
+        patches = [mock.patch.object(vs.gate, "instance", return_value=None),
+                   mock.patch.object(vs.gate, "remembered", return_value=self.folder),
+                   mock.patch.object(vs, "STATE", self.state), mock.patch.object(vs, "RESULT", self.result), mock.patch.object(vs, "MARK", self.mark),
                    mock.patch.object(vs, "task_state", return_value="missing"),
                    mock.patch.object(vs, "file_version", return_value="7.25.6"),
                    mock.patch.object(vs, "other_autostarts", return_value=[("run", "v2rayN"),
@@ -260,7 +262,7 @@ class RollbackScriptTests(unittest.TestCase):
             (rb / "task.xml").write_text("<Task><Actions/></Task>", encoding="utf-8")
         # No real scheduler, firewall, process or adapter calls even on an elevated development machine.
         code = ("function Get-Process {}; function Get-ScheduledTask {}; "
-                "function Get-NetFirewallProfile {}; function Invoke-CimMethod { @{ReturnValue=1} }; "
+                "function Get-NetFirewallProfile {}; function Start-Process { throw 'mock start failure' }; "
                 "function Register-ScheduledTask {throw 'mock task failure'}; "
                 "function Unregister-ScheduledTask {throw 'unexpected unregister'}; " + vs.ROLLBACK_FUNCTIONS)
         invoke = f"YgVpnRollback '{rb}' 'Yaytsegate test task that does not exist 7f3a'"
@@ -329,10 +331,10 @@ class RollbackScriptTests(unittest.TestCase):
 class LauncherTests(Base):
     def test_one_copy_checked_file_no_focus(self):
         code = vs.launcher_script(self.exe, "ABC")
-        self.assertLess(code.index("Get-FileHash"), code.index("Win32_Process -MethodName Create"))
+        self.assertLess(code.index("Get-FileHash"), code.index("Start-Process -FilePath $exe"))
         self.assertIn("YgMark 'changed'; exit 4", code)
-        self.assertIn("if(YgOwn){ if((YgTunUp) -or -not $want){ YgMark 'running'; exit 0 }", code)
-        self.assertLess(code.index("[YgQuiet]::Start()"), code.index("Win32_Process -MethodName Create"))
+        self.assertIn("if(YgOwn){ YgMark 'running'; exit 0 }", code)
+        self.assertLess(code.index("[YgQuiet]::Start()"), code.index("Start-Process -FilePath $exe"))
         self.assertIn("0x08000000", vs.QUIET_TYPE)     # WS_EX_NOACTIVATE while it starts
         self.assertIn("0x80", vs.QUIET_TYPE)           # WS_EX_TOOLWINDOW: no taskbar button
         self.assertIn("0x8003", vs.QUIET_TYPE)         # put back when v2rayN hides its window

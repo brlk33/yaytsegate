@@ -1,5 +1,6 @@
 //! Яйцегейт core: the background part rewritten in Rust (see docs/REWRITE.md).
 pub mod chores;
+mod direct;
 pub mod direct_sites;
 pub mod events;
 pub mod gate;

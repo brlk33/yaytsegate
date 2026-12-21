@@ -40,7 +40,7 @@ WANTED = (("TunModeItem", "EnableTun", True), ("UiItem", "AutoHideStartup", True
 QUIET_SECONDS = 60
 TUN_WAIT = QUIET_SECONDS + 5   # the launcher still waits for TUN until then; a restart before that is dropped
 BOOT_WINDOW = 300      # seconds after the start with Windows when the server is compared, not remembered
-TUN_MATCH = "wintun|tun|sing"
+TUN_MATCH = "^singbox_tun$"
 # What setup saved before its first change, for the way back (also when the step was cut off: the firewall helper
 # and the Start menu recovery finish it). Created by the elevated step, writable by administrators only.
 ROLLBACK = MARK.parent / "vpn-rollback"
@@ -146,9 +146,60 @@ def start_mark():
         return {}
 
 
+TUN_ALIAS = "singbox_tun"
+_TUN_RESULT = None
+
+
 def tun_up():
-    import firewall
-    return firewall.tun_up()
+    import psutil
+    try:
+        return any(name.casefold() == TUN_ALIAS and item.isup for name, item in psutil.net_if_stats().items())
+    except OSError:
+        return False
+
+
+def tun_identity(root, route):
+    import psutil
+    if not route or not tun_up():
+        return None
+    try:
+        for proc in psutil.Process(route[1]).children():
+            exe, started = gate.process_details(proc.pid)
+            if (exe.name.casefold() in ("sing-box.exe", "sing-box-client.exe")
+                    and exe.is_relative_to(Path(route[3]) / "bin") and started >= route[2]):
+                return route, proc.pid, started
+    except (gate.Closed, psutil.Error, OSError):
+        pass
+    return None
+
+
+def tun_state(root, route):
+    if not route:
+        return tr("прокси не подтверждён", "proxy unverified")
+    identity = tun_identity(root, route)
+    if not identity:
+        if tun_up():
+            return tr("владелец не подтверждён", "owner unverified")
+        if value(read_settings(root), "TunModeItem", "EnableTun"):
+            return tr("нет адаптера", "no adapter")
+        return tr("выкл.", "off")
+    if _TUN_RESULT and _TUN_RESULT[0] == identity and 0 <= time.monotonic() - _TUN_RESULT[1] < 60:
+        return tr("проверен", "verified")
+    return tr("маршрут не проверен", "route unverified")
+
+
+def check_tun(root, route):
+    global _TUN_RESULT
+    _TUN_RESULT = None
+    before = tun_identity(root, route)
+    if not before or gate.verified_route(root) != route:
+        return "unchecked", tr("Нет подтверждённого TUN v2rayN.", "No verified v2rayN TUN."), {}
+    result = route_check(route[-1])
+    if before != tun_identity(root, gate.verified_route(root)):
+        return "unchecked", tr("Маршрут изменился.", "Route changed."), {}
+    if result[0] == "ok":
+        _TUN_RESULT = before, time.monotonic()
+    return result
 
 
 def task_state(expected=None):
@@ -280,11 +331,9 @@ def _common(exe):
             "$_.Status -eq 'Up' -and ($_.InterfaceDescription -match $tunmatch -or $_.Name -match $tunmatch) }) }; "
             "function YgOwn { @(Get-Process -Name 'v2rayN' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }) }; "
             "function YgStop { foreach($p in (YgOwn)){ Get-CimInstance Win32_Process -Filter \"ParentProcessId=$($p.Id)\" | "
+            "Where-Object { $cores -contains [IO.Path]::GetFileNameWithoutExtension($_.Name) } | "
             "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; "
             "Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }; "
-            "Get-Process -Name $cores -ErrorAction SilentlyContinue | Where-Object { $_.Path -and "
-            "$_.Path.StartsWith((Split-Path $exe), [StringComparison]::OrdinalIgnoreCase) } | "
-            "Stop-Process -Force -ErrorAction SilentlyContinue; "
             "$d=(Get-Date).AddSeconds(8); while((YgOwn) -and (Get-Date) -lt $d){ Start-Sleep -Milliseconds 200 } }; "
             "function YgMark($s){ try { New-Item -ItemType Directory -Force -Path (Split-Path $mark) | Out-Null; "
             "(@{state=$s; at=[DateTimeOffset]::Now.ToUnixTimeSeconds()} | ConvertTo-Json -Compress) | "
@@ -304,15 +353,13 @@ def launcher_script(exe, digest, seconds=QUIET_SECONDS):
         f"$settings={integration.literal(str(settings_file(Path(exe).parent)))}; "
         "if(-not (Test-Path -LiteralPath $exe)){ YgMark 'missing'; exit 2 }; "
         "if((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ne $sum){ YgMark 'changed'; exit 4 }; "
-        # running already: one copy. Restarted only when TUN is on in its settings but the adapter is down
-        "$want=$true; try { $want=[bool]((Get-Content -LiteralPath $settings -Raw | ConvertFrom-Json).TunModeItem.EnableTun) } "
-        "catch {}; if(YgOwn){ if((YgTunUp) -or -not $want){ YgMark 'running'; exit 0 }; YgStop; "
-        "Start-Sleep -Milliseconds 500 }; "
+        "if(YgOwn){ YgMark 'running'; exit 0 }; "
+        "if(-not (Test-Path -LiteralPath $settings)){ YgMark 'missing'; exit 2 }; "
+        "$env:V2RAYN_LOCAL_APPLICATION_DATA_V2=if((Split-Path (Split-Path $settings)) -eq (Split-Path $exe)){'0'}else{'1'}; "
         f"Add-Type -TypeDefinition {integration.literal(QUIET_TYPE)}; [YgQuiet]::Start(); "
-        "$r=Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments "
-        "@{CommandLine=('\"'+$exe+'\"'); CurrentDirectory=(Split-Path $exe)}; "
-        "if($r.ReturnValue -ne 0){ YgMark 'failed'; exit 5 }; YgMark 'started'; "
-        f"[YgQuiet]::Watch([uint32]$r.ProcessId, {int(seconds)}); "
+        "try { $r=Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru -ErrorAction Stop } "
+        "catch { YgMark 'failed'; exit 5 }; YgMark 'started'; "
+        f"[YgQuiet]::Watch([uint32]$r.Id, {int(seconds)}); "
         "if(YgTunUp){ YgMark 'tun' } else { YgMark 'no-tun' }"
     )
 
@@ -407,8 +454,8 @@ function YgVpnRollback($rb, $task, $fw='none'){
   if($late -and $p.running){
    if($p.digest -and (Get-FileHash -LiteralPath $exe).Hash -ne $p.digest){ throw 'changed' }
    if($p.tun){
-    $r=Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=('"'+$exe+'"'); CurrentDirectory=(Split-Path $exe)}
-    if($r.ReturnValue -ne 0){ throw 'start' }
+    $env:V2RAYN_LOCAL_APPLICATION_DATA_V2=if((Split-Path (Split-Path $target)) -eq (Split-Path $exe)){'0'}else{'1'}
+    Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -ErrorAction Stop
    } else { Start-Process -FilePath (Join-Path $env:WINDIR 'explorer.exe') -ArgumentList ('"'+$exe+'"') }
    $done+='started'
   }
@@ -555,6 +602,15 @@ def fault_stage():
     return ""
 
 
+def run_conflict(root, data):
+    inbound = data.get("Inbound") or data.get("inbound") or []
+    if not inbound or not isinstance(inbound[0], dict):
+        return False
+    port = inbound[0].get("LocalPort")
+    return bool(port and any(r.state == 2 and gate.local_side(r) in (("127.0.0.1", port), ("0.0.0.0", port))
+                             for r in gate.tcp_table()) and not gate.verified_route(root))
+
+
 def prepare(exe, user=None, tun=True):
     """Everything the elevated step needs: (code, info); code is None when v2rayN is set up already (then no
     Windows prompt). Nothing is changed here; the prepared settings file is written next to the real one.
@@ -576,6 +632,8 @@ def prepare(exe, user=None, tun=True):
                                         "Яйцегейт ничего не поменял.",
                                         "v2rayN's settings couldn't be read: guiNConfig.json is damaged or busy. "
                                         "Yaytsegate changed nothing.")) from error
+    if run_conflict(root, data):
+        raise SetupError("port", tr("Порт v2rayN занят другим процессом.", "Another process owns the v2rayN port."))
     digest = sha256(exe)
     _program, action = task_action(exe, digest)
     info = inspect(exe)
@@ -688,9 +746,9 @@ def finish(exe, info, error):
                              tr(", и вернуть всё как было не удалось полностью: ", ", and putting everything back "
                                 "didn't fully work: ") + ", ".join(back["differs"]) + ".", stage, back) from error
         if parts[0] == "rolled-back" and stage == "adapter":
-            raise SetupError("no-tun", tr("TUN не запустился. Яйцегейт вернул прежние настройки и проверил: v2rayN "
+            raise SetupError("no-tun", tr("Истекло время ожидания адаптера TUN. Яйцегейт вернул прежние настройки и проверил: v2rayN "
                                           "работает как раньше.",
-                                          "TUN didn't start. Yaytsegate brought the old settings back and checked: "
+                                          "Timed out waiting for the TUN adapter. Yaytsegate brought the old settings back and checked: "
                                           "v2rayN works as before."), stage, back) from error
         raise SetupError("failed", tr("Настройка прервалась", "Setup stopped") +
                          (" " + stage_text(stage) if stage else "") +
@@ -794,10 +852,36 @@ def configured(exe):
 
 
 def open_window(exe):
-    """Bring up v2rayN's window: a second start of v2rayN shows the running one's window and ends."""
+    """Signal the same named event as 7.25.6 App.OnStartup. Never spawn to raise a window."""
     import subprocess
-    gate.ensure_single(exe)
-    subprocess.Popen([str(exe)], cwd=str(Path(exe).parent), close_fds=True)
+    import ctypes as ct
+    import hashlib
+    from ctypes import wintypes as wt
+    exe = Path(exe).resolve()
+    if exe.name.lower() != gate.V2RAY_NAME.lower():
+        subprocess.Popen([str(exe)], cwd=str(exe.parent), close_fds=True)
+        return
+    live = gate.ensure_single(exe)
+    if not live:
+        env = gate.launch_env(exe)
+        if not gate.ensure_single(exe):
+            subprocess.Popen([str(exe)], cwd=str(exe.parent), close_fds=True, env=env)
+            return
+        raise gate.conflict()
+    gate.configs(exe.parent)
+    api = ct.WinDLL("kernel32", use_last_error=True)
+    api.OpenEventW.argtypes = [wt.DWORD, wt.BOOL, wt.LPCWSTR]
+    api.OpenEventW.restype = wt.HANDLE
+    api.SetEvent.argtypes = api.CloseHandle.argtypes = [wt.HANDLE]
+    event = hashlib.md5(str(exe).encode(), usedforsecurity=False).hexdigest()
+    handle = api.OpenEventW(2, False, event)
+    if not handle:
+        raise gate.conflict()
+    try:
+        if not api.SetEvent(handle):
+            raise gate.conflict()
+    finally:
+        api.CloseHandle(handle)
 
 
 def remove_code():
@@ -819,7 +903,14 @@ def restart(run=None):
     import integration
     exe = load().get("exe")
     if exe:
-        gate.ensure_single(exe)
+        if gate.ensure_single(exe):
+            gate.configs(Path(exe).parent)
+            return
+        gate.configs(Path(exe).parent)
+        saved = load()
+        if not saved.get("digest") or saved.get("action") != task_action(exe, saved["digest"])[1]:
+            raise OSError(tr("Изменились параметры запуска. Повторите настройку v2rayN.",
+                             "Launch settings changed. Run v2rayN setup again."))
         if gate.remembered() and Path(exe).parent != gate.remembered():
             raise OSError(tr("Автозапуск указывает на другую папку v2rayN. Повторите настройку.",
                              "Autostart points to another v2rayN folder. Run setup again."))
@@ -1014,6 +1105,8 @@ def route_check(port, direct=None, through=None, probe=None, addresses=None):
                               "TUN is on, but Windows didn't confirm that traffic goes through it."))
         return "off", tr("TUN выключен.", "TUN is off."), details
     alias = before["tun"].get("alias")
+    if probe is None and (alias or "").casefold() != TUN_ALIAS:
+        return unknown(tr("Не тот адаптер TUN.", "Unexpected TUN adapter."))
     routes = before.get("routes") or {}
     incomplete = tr("непонятно, идёт ли трафик через VPN.", "it's unclear whether traffic goes through the VPN.")
     if not alias:
@@ -1125,6 +1218,8 @@ def watch(log=None, now=None, fetch=None, port=None):
         return None
     now = time.time() if now is None else now
     root = Path(exe).parent
+    if gate.remembered() and gate.remembered() != root:
+        return None
     remember_server(root, now=now)
     current = status(exe, now)
     if current is None or current.get("pending"):
@@ -1137,13 +1232,14 @@ def watch(log=None, now=None, fetch=None, port=None):
     if current["running"] and current["tun"] and (not problem or problem[0] == "down") and due:
         WATCH["down_checked"] = now
         try:
-            if port is None:
-                import updates
-                port = updates.vpn_port()
             import leak_check
-            if not port:
-                raise OSError("no proxy port")
-            (fetch or leak_check.exit_info)(port)
+            if fetch is None:
+                route = gate.verified_route(root)
+                if not route:
+                    raise OSError("no verified proxy")
+                leak_check.checked_exit(root, route[-1], selected=route[4])
+            else:
+                fetch(port)
             save(server_down=False)
             problem = None
         except (OSError, ValueError) as error:

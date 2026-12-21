@@ -1212,11 +1212,10 @@ def check_blocked():
     items = firewall.blocked()
     if not items:
         return []
-    return [Finding("network.blocked", "network", "ok",
-                    tr(f"Без доступа в сеть: {len(items)} программ", f"Cut off from the network: {len(items)} apps"),
-                    tr("Вы закрыли этим программам интернет. Через Яйцегейт и VPN они работать могут.",
-                       "You closed the internet to these programs. They can still work through Yaytsegate and the "
-                       "VPN."),
+    return [Finding("network.blocked", "network", "warn",
+                    tr(f"Запрошен запрет сети для EXE ({len(items)})", f"Network denies requested ({len(items)})"),
+                    tr("Проверьте применение в брандмауэре. Запуск, другие EXE и сторонние локальные прокси не блокируются.",
+                       "Check firewall enforcement. Launch, other executables and third-party local proxies are not blocked."),
                     entries=[Entry(Path(exe).stem, exe, False, lambda on, exe=exe: block(exe, not on)) for exe in items])]
 
 

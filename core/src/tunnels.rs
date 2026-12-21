@@ -48,7 +48,7 @@ struct Inner {
 
 /// When v2rayN's server list (guiNDB.db and its journal) last changed.
 fn list_stamp(root: &std::path::Path) -> Option<std::time::SystemTime> {
-    let folder = crate::v2rayn::configs(root);
+    let folder = crate::v2rayn::binding(root)?.0;
     ["guiNDB.db", "guiNDB.db-wal"].iter()
         .filter_map(|name| std::fs::metadata(folder.join(name)).and_then(|meta| meta.modified()).ok())
         .max()

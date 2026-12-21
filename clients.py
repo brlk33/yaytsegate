@@ -347,19 +347,14 @@ def scan():
     if not gate.valid_v2ray(root):
         root = gate.find_v2ray(deep=True)
     confirmed = preferences().get("confirmed_v2ray")
-    if not confirmed or not Path(confirmed).is_file():
-        running = set()
-        for process in psutil.process_iter(["name"]):
-            if (process.info.get("name") or "").casefold() == gate.V2RAY_NAME.casefold():
-                try:
-                    if process.username().casefold() == user:
-                        running.add(Path(process.exe()).resolve().parent)
-                except (psutil.Error, OSError):
-                    continue
-        if len(running) == 1:
-            active_folder = running.pop()
-            if root != active_folder and gate.valid_v2ray(active_folder):
-                root = active_folder
+    if confirmed:
+        root = Path(confirmed).parent
+    else:
+        running = set(gate.running_folders())
+        if len(running) == 1 and None not in running:
+            folder = running.pop()
+            if folder != root and gate.valid_v2ray(folder):
+                root = folder
                 gate.remember(root)
     for process in psutil.process_iter(["name"]):   # the owner is asked only for the few matches: it is slow
         known = BY_PROCESS.get((process.info.get("name") or "").casefold())
@@ -520,8 +515,8 @@ class V2rayN(Backend):
 
     def stamp(self):
         folder = gate.configs(self.root)
-        return (self.root, *((path.stat().st_mtime_ns, path.stat().st_size) if path.exists() else None
-                             for path in (folder / "guiNDB.db", folder / "guiNDB.db-wal")))
+        return (self.root, folder, *((path.stat().st_mtime_ns, path.stat().st_size) if path.exists() else None
+                             for path in (folder / "guiNConfig.json", folder / "guiNDB.db", folder / "guiNDB.db-wal")))
 
     def servers(self):
         import catalog
@@ -551,7 +546,9 @@ class V2rayN(Backend):
     def launch(self):
         import v2rayn_setup
         exe = self.root / gate.V2RAY_NAME
-        gate.ensure_single(exe)
+        if gate.ensure_single(exe):
+            return
+        gate.configs(self.root)  # refuse an ambiguous cold start
         if not self.running:
             if v2rayn_setup.configured(exe):
                 v2rayn_setup.restart()
@@ -588,16 +585,8 @@ class V2rayN(Backend):
                 time.sleep(.25)
 
     def proxy_port(self):
-        try:
-            config = json.loads((gate.configs(self.root) / "guiNConfig.json").read_bytes())
-            inbound = config.get("Inbound") or config.get("inbound") or []
-            port = inbound[0].get("LocalPort") if inbound else None
-            if isinstance(port, int) and port > 0:
-                return port
-        except (OSError, ValueError, AttributeError, IndexError):
-            pass
-        import global_mode
-        return global_mode.local_port()
+        route = gate.verified_route(self.root)
+        return route[-1] if route else None
 
 
 class Clash(Backend):

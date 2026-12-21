@@ -39,7 +39,7 @@ KILL_GROUP = product.APP_ID + " kill switch"
 TUN_PATTERN = "Wintun|WireGuard|TAP-Windows|sing-?box|Hiddify|Clash|Mihomo|xray|v2ray|OpenVPN|tun"
 LAN = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fe80::/10", "fc00::/7",
        "224.0.0.0/4", "255.255.255.255")
-EXE_PATTERN = r"^[A-Za-z]:\\[^*?\"<>|]+\.exe$"
+EXE_PATTERN = r'\A[A-Za-z]:\\(?!\.{1,2}\\)(?!.*\\\.{1,2}\\)[^:*?"<>|\x00-\x1f/%]+\.exe\z'
 REMOTE = ("0.0.0.0-126.255.255.255", "128.0.0.0-255.255.255.255",
           "::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff")
 
@@ -208,18 +208,22 @@ function YgApplyNow($p, $tunAge){
                  conflicts=@(); muted=@(); profiles=@(); damaged=@(); error=''};
  try {
   $step='read'
-  $w=YgRead $p.wanted; $list=@(); if($w){ $list=@($w | ForEach-Object { $_ }) };
-  if((Test-Path -LiteralPath $p.wanted) -and ((Get-Content -Raw -LiteralPath $p.wanted) -notmatch '^\s*\[')){ throw 'Invalid program list' }
-  if($script:ygdamaged.Count -or @($list | Where-Object { ($_ -isnot [string]) -or ($_ -notmatch $YgExe) }).Count){ throw 'Invalid program list' }
-  # with a VPN TUN adapter up, the TUN is the VPN: the apps are closed on the real adapters only, so they still
-  # go online through the TUN (blocking every adapter cut them off completely)
-  $tunUp=@(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { ($_.Status -eq 'Up') -and (($_.InterfaceDescription -match $YgTun) -or ($_.Name -match $YgTun)) }).Count -gt 0;
-  $real=@(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { -not (($_.InterfaceDescription -match $YgTun) -or ($_.Name -match $YgTun)) } | ForEach-Object { [string]$_.Name } | Sort-Object);
-  $bspecs=@(); foreach($x in $list){ if(($x -is [string]) -and ($x -match $YgExe)){
-   $b=@{DisplayName=($YgApp+': '+[IO.Path]::GetFileNameWithoutExtension($x)); Action='Block'; Program=$x; RemoteAddress=$YgRemote};
-   if($tunUp -and $real.Count){ $b.InterfaceAlias=$real };
-   $bspecs+=$b } };
-  $step='apps'; if(Test-Path -LiteralPath $p.wanted){ YgSync $p.group $bspecs; $res.blocked=$bspecs.Count }
+  # Validate the entire array before applying any difference. ConvertFrom-Json alone
+  # drops null elements when piped, turning a corrupt list into a request to unblock.
+  if(Test-Path -LiteralPath $p.wanted){
+   $raw=Get-Content -Raw -LiteralPath $p.wanted -ErrorAction Stop
+   if($raw -notmatch '^\s*\['){ throw 'Invalid program list' }
+   $list=($raw | ConvertFrom-Json -ErrorAction Stop)
+   if($null -eq $list -and $raw -notmatch '^\s*\[\s*\]\s*$'){ throw 'Invalid program list' }
+   $bspecs=@()
+   foreach($x in $list){
+    if(-not (($x -is [string]) -and ($x -match $YgExe))){ throw 'Invalid program path' }
+    # Never narrow a deny to today's physical adapters. An arriving NIC or TUN must
+    # not escape it. VPN-only clients can still reach the local gateway on loopback.
+    $bspecs+=@{DisplayName=($YgApp+': '+[IO.Path]::GetFileNameWithoutExtension($x)); Action='Block'; Program=$x; RemoteAddress=$YgRemote}
+   }
+   $step='apps'; YgSync $p.group $bspecs; $res.blocked=$bspecs.Count
+  }
   $step='tun';
   $vpnAge=$tunAge
   if($p.vpnnow -and (Test-Path -LiteralPath $p.vpnnow)){ $vpnAge=0; Remove-Item -LiteralPath $p.vpnnow -Force -ErrorAction SilentlyContinue }
@@ -504,36 +508,48 @@ def helper_install_code(user=None):
 
 
 def wanted():
-    """Executables that must not bypass the gate: app rules minus the apps neighbours keep, while enhanced
-    protection is on (off, the apps are free again), plus the apps the person cut off from the network and the
-    ones chosen for the kill switch."""
-    import neighbors
+    """Keep protections during an in-place update and across adapter changes."""
     import routing_rules
     import strict_gate
-    skip = neighbors.bypass_apps()
+    try:
+        state = automatic.read_json(strict_gate.STATE)
+        if not isinstance(state, dict):
+            raise ValueError("Invalid strict.json")
+    except FileNotFoundError:
+        state = {}
     programs = []
-    for rule in (routing_rules.load() if strict_gate.enabled() else []):
-        if (rule.kind == "app" and getattr(rule, "route", "vpn") != "direct"
-                and not neighbors.bypassed(rule.target, skip) and Path(rule.target).is_file()):
+    for rule in (routing_rules.load() if state.get("enabled") is True else []):
+        if rule.kind == "app" and rule.route != "direct":
             programs.append(rule.target)
     programs += blocked()
-    if strict_gate.kill_mode() == "apps":
-        programs += [item["exe"] for item in strict_gate.kill_apps() if Path(item["exe"]).is_file()]
-    return sorted(dict.fromkeys(programs), key=str.casefold)
+    if strict_gate.kill_mode(state) == "apps":
+        programs += [item["exe"] for item in strict_gate.kill_apps(state)]
+    return sorted({os.path.normcase(path): path for path in programs}.values(), key=str.casefold)
 
 
 def blocked():
     """Programs the user took the network from (Privacy > Apps). Same firewall rule as strict mode."""
     try:
         data = automatic.read_json(BLOCKED)
-    except (OSError, ValueError):
+    except FileNotFoundError:
+        if BLOCKED.exists():
+            raise
         return []
-    return [item for item in data if isinstance(item, str) and Path(item).is_file()] if isinstance(data, list) else []
+    if not isinstance(data, list) or not all(isinstance(item, str) and Path(item).is_absolute()
+                                             and Path(item).suffix.lower() == ".exe" for item in data):
+        raise ValueError(tr("Список сетевых запретов повреждён.", "Invalid network block list."))
+    return data
 
 
 def set_blocked(exe, on):
     """Add or remove one program; the caller then runs sync(). Returns the new list."""
-    exe = str(Path(exe))
+    import routing_rules
+    exe = routing_rules.executable(str(exe), must_exist=False)
+    with routing_rules.write_guard():
+        return _change_block(exe, on)
+
+
+def _change_block(exe, on):
     items = [item for item in blocked() if os.path.normcase(item) != os.path.normcase(exe)]
     if on:
         items.append(exe)
@@ -574,7 +590,7 @@ def sync(programs=None, *, allow_prompt=True):
     automatic.write_json(STATE, {"at": time.time(), "ok": False})
     state = helper_state()
     diagnostics.log("firewall", f"sync start: {len(programs)} apps, helper {state}, prompt {allow_prompt}")
-    if state == "ok" or (state == "old" and not allow_prompt):
+    if state == "ok":
         start = start_helper
     elif allow_prompt:
         start = install_helper   # registers the task and starts it once

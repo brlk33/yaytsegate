@@ -23,7 +23,8 @@ def refresh(port):
     if not port:
         return
     try:
-        info = leak_check.exit_info(port, timeout=10)
+        import gate
+        info = leak_check.checked_exit(gate.root(), port, lambda p: leak_check.exit_info(p, timeout=10))
     except (OSError, ValueError):
         return
     import clock

@@ -74,7 +74,42 @@ pub fn connection_owner(peer: SocketAddrV4, server: SocketAddrV4) -> Option<u32>
 
 /// The process listening on a local port (for "who holds the system proxy").
 pub fn listener(port_number: u16) -> Option<u32> {
-    rows().into_iter().find(|row| row.state == LISTEN && port(row.local_port) == port_number).map(|row| row.pid)
+    let mut ids = rows().into_iter().filter(|row| row.state == LISTEN && port(row.local_port) == port_number
+        && matches!(row.local_addr, 0 | 0x0100007f)).map(|row| row.pid);
+    let first = ids.next()?;
+    ids.all(|pid| pid == first).then_some(first)
+}
+
+/// Only accept processes of this Windows user, including their elevated tokens.
+pub fn user_process_start(pid: u32) -> Option<u64> {
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn OpenProcessToken(h: isize, rights: u32, token: *mut isize) -> i32;
+        fn GetTokenInformation(h: isize, class: u32, out: *mut usize, size: u32, used: *mut u32) -> i32;
+        fn EqualSid(a: usize, b: usize) -> i32;
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetProcessTimes(h: isize, created: *mut u64, exit: *mut u64, kernel: *mut u64, user: *mut u64) -> i32;
+    }
+    unsafe fn user(h: isize, buf: &mut [usize; 64]) -> bool {
+        let mut token = 0;
+        if OpenProcessToken(h, 8, &mut token) == 0 { return false; }
+        let mut used = 0;
+        let ok = GetTokenInformation(token, 1, buf.as_mut_ptr(), std::mem::size_of_val(buf) as u32, &mut used);
+        CloseHandle(token);
+        ok != 0
+    }
+    unsafe {
+        let h = OpenProcess(0x1000, 0, pid);
+        if h == 0 { return None; }
+        let (mut me, mut other) = ([0; 64], [0; 64]);
+        let (mut start, mut end, mut k, mut u) = (0, 0, 0, 0);
+        let ok = user(-1, &mut me) && user(h, &mut other) && EqualSid(me[0], other[0]) != 0
+            && GetProcessTimes(h, &mut start, &mut end, &mut k, &mut u) != 0 && end == 0;
+        CloseHandle(h);
+        ok.then_some(start)
+    }
 }
 
 /// Full path of a process's executable; works for elevated processes too.

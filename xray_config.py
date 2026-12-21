@@ -179,11 +179,19 @@ def write(root, ports, folder):
         return {"error": "nothing to run", "ok": [], "skipped": skipped}
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / "xray.json"
-    path.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
-    test = subprocess.run([str(exe), "run", "-test", "-c", str(path)], capture_output=True, text=True,
-                          timeout=30, creationflags=NO_WINDOW, cwd=str(exe.parent))
-    if test.returncode:
-        lines = [line for line in (test.stdout + test.stderr).splitlines() if line.strip()]
-        return {"error": (lines[-1] if lines else "xray -test failed")[:300], "ok": [],
-                "skipped": {key: "config" for key in ports}}
+    import tempfile
+    with tempfile.NamedTemporaryFile(dir=folder, suffix=".json", mode="w", encoding="utf-8",
+                                     delete=False) as draft:
+        candidate = Path(draft.name)
+    try:
+        candidate.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
+        test = subprocess.run([str(exe), "run", "-test", "-c", str(candidate)],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              timeout=30, creationflags=NO_WINDOW, cwd=str(exe.parent))
+        if test.returncode:
+            return {"error": "xray -test failed", "ok": [],
+                    "skipped": {key: "config" for key in ports}}
+        candidate.replace(path)
+    finally:
+        candidate.unlink(missing_ok=True)
     return {"xray": str(exe), "config": str(path), "ok": ok, "skipped": skipped}

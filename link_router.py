@@ -169,7 +169,7 @@ def rule_for(url, rules, *, with_browser=False):
     """The most specific site rule that covers this link, or None."""
     import strict_gate
 
-    host = (urlsplit(url).hostname or "").casefold()
+    host = urlsplit(url).hostname or ""
     if with_browser:
         rules = (r for r in rules if getattr(r, "browser", None) and Path(r.browser).is_file())
     return strict_gate.site_rule(host, rules)

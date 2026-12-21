@@ -102,7 +102,7 @@ async fn routes_blocks_and_closes() {
     let mut page = String::new();
     let _ = blocked.read_to_string(&mut page).await;
     assert!((reply + &page).contains("Нельзя &lt;сюда&gt;"));
-    assert!(gate.last_block.lock().unwrap().starts_with("bad.test"));
+    assert!(!gate.last_block.lock().unwrap().contains("bad.test"), "no host in the persisted snapshot");
 
     let (_t, reply) = ask(gate.port, "CONNECT tracker.test:443 HTTP/1.1\r\n\r\n").await;
     assert!(reply.contains("Content-Length: 0"));

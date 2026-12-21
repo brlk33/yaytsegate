@@ -169,10 +169,11 @@ class Decision:
 
 
 def site_domains(rule):
-    host = (urlsplit(rule.target).hostname or "").casefold().strip(".")
-    if host.startswith("www."):
-        host = host[4:]
+    import routing_rules
+    host = routing_rules.site_domain(rule.target)
     domains = {host}
+    if getattr(rule, "route", "vpn") == "direct":
+        return domains
     for root, related in FAMILIES.items():
         if host == root or host.endswith("." + root):
             domains |= set(related)
@@ -180,17 +181,27 @@ def site_domains(rule):
 
 
 def matches(host, domains):
-    host = host.casefold().strip(".")
+    import routing_rules
+    host = routing_rules.canonical_host(host)
     return any(host == item or host.endswith("." + item) for item in domains)
 
 
 def site_rule(host, rules):
     """Same priority as the native gateway. VPN beats direct, then the most specific site wins."""
+    import routing_rules
+    host = routing_rules.canonical_host(host)
+    rules = list(rules)
+
     def priority(rule):
-        own = (urlsplit(rule.target).hostname or "").casefold().strip(".").removeprefix("www.")
+        own = routing_rules.site_domain(rule.target)
         return getattr(rule, "route", "vpn") != "direct", len(own) if matches(host, {own}) else 0
-    return max((rule for rule in rules if rule.kind == "site" and matches(host, site_domains(rule))),
-               key=priority, default=None)
+    match = max((rule for rule in rules if rule.kind == "site" and matches(host, site_domains(rule))),
+                key=priority, default=None)
+    if not match and host in {"ir.ozone.ru", "cdn.ozone.ru", "cdn1.ozone.ru"}:
+        shop = site_rule("ozon.ru", rules)
+        if shop and shop.route == "direct":
+            return shop
+    return match
 
 
 class Policy:
@@ -212,8 +223,8 @@ class Policy:
         self.last_switch = (0.0, None)
 
     def cached(self, name, seconds, produce):
-        value, stamp = self.cache.get(name, (None, 0.0))
-        if time.monotonic() - stamp > seconds:
+        value, stamp = self.cache.get(name, (None, None))
+        if stamp is None or time.monotonic() - stamp > seconds:
             value = produce()
             self.cache[name] = (value, time.monotonic())
         return value
@@ -227,9 +238,9 @@ class Policy:
             try:
                 port = self.client().proxy_port()
             except Exception:
-                port = upstream_hint() or settings().get("upstream")
+                return None
             return port if isinstance(port, int) and self.port_alive(port) else None
-        return self.cached("upstream", 2.0, find)
+        return find()
 
     def selected(self):
         def read():
@@ -238,10 +249,10 @@ class Policy:
                 return client.selected() if client.running else None
             except Exception:
                 return None
-        return self.cached("selected", .4, read)
+        return read()
 
-    def rule_for(self, host, exe):
-        rules = self.cached("rules", 2.0, lambda: list(self.rules()))
+    def rule_for(self, host, exe, rules=None):
+        rules = list(self.rules()) if rules is None else rules
         # A site keeps its rule whichever program opens it; then the program's own rule.
         site = site_rule(host, rules)
         if site:
@@ -294,7 +305,10 @@ class Policy:
         return True
 
     def decide(self, host, exe=None):
-        decision = self.choose(host, exe)
+        try:
+            decision = self.choose(host, exe)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            return Decision("block", tr("Не удалось проверить правила.", "Cannot verify rules."))
         if decision.action == "direct":
             state = settings()
             if no_direct(state) or held(exe, state) or (not exe and kill_mode(state) == "apps"):
@@ -305,12 +319,21 @@ class Policy:
     def choose(self, host, exe=None):
         import neighbors
         name = Path(exe).name.casefold() if exe else ""
-        if name and neighbors.bypassed(exe, self.cached("bypass", 5.0, lambda: set(self.bypass()))):
-            return Decision("direct")
-        rule = self.rule_for(host, exe)
-        if not exe and not rule and any(r.kind == "app" and getattr(r, "route", "vpn") != "direct"
-                                         for r in self.cached("rules", 2.0, lambda: list(self.rules()))):
+        import firewall
+        denied = {os.path.normcase(path) for path in firewall.blocked()}
+        path = os.path.normcase(exe or "")
+        rules = list(self.rules())
+        apps = {os.path.normcase(r.target): r for r in rules if r.kind == "app"}
+        if not exe and (denied or apps):
             return Decision("block", tr("Не удалось определить программу.", "Unknown application."))
+        if path in denied:
+            return Decision("block", tr("Доступ программе запрещён.", "Application blocked."))
+        rule = self.rule_for(host, exe, rules)
+        app = apps.get(path)
+        if app and rule.kind == "site" and (rule.route, rule.profile, rule.keep_server) != (app.route, app.profile, app.keep_server):
+            return Decision("block", tr("Конфликт маршрутов сайта и программы.", "Site and app routes conflict."))
+        if rule is None and name and neighbors.bypassed(exe, self.cached("bypass", 5.0, lambda: set(self.bypass()))):
+            return Decision("direct")
         if rule is not None and name and (getattr(rule, "private_only", False) or getattr(rule, "browser", None)):
             refusal = self.not_private(rule, host, exe)
             if refusal:
@@ -336,9 +359,6 @@ class Policy:
         refusal = self.risky(rule, host, name)
         if refusal:
             return refusal
-        if self.satisfied(rule):
-            return Decision("vpn", rule=rule)
-        self.forget("selected")
         if self.satisfied(rule):
             return Decision("vpn", rule=rule)
         # v2rayN's shared server is never switched for a rule: that cut every other program's connections.
@@ -515,7 +535,7 @@ class Gate:
                 client.sendall(b"HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
                 return
             if decision.action == "block":
-                self.last_block = f"{host} · {decision.reason}"
+                self.last_block = tr("Соединение заблокировано.", "Connection blocked.")
                 body = BLOCK_PAGE.format(reason=decision.reason).encode("utf-8")
                 client.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Type: text/html; charset=utf-8\r\n"
                                b"Connection: close\r\nContent-Length: " + str(len(body)).encode() +
